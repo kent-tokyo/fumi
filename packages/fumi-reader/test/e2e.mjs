@@ -369,6 +369,102 @@ const settle = () => page.waitForTimeout(600);
   check("vertical anchor survives font size change", Array.isArray(pos.anchor) && v.top >= 0 && v.top < v.height, JSON.stringify({ pos, v }));
 }
 
+// 11. Full-text search: ruby excluded, case/width folded, jump + highlight.
+{
+  await open("neko-sjis.txt");
+  const r1 = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const cat = await r.search("猫");
+    const ruby = await r.search("わがはい");
+    return { n: cat.length, first: cat[0], last: cat.at(-1), ruby: ruby.length };
+  });
+  check("search finds matches", r1.n > 10 && r1.first.match === "猫" && r1.first.before.length > 0, JSON.stringify(r1.first));
+  check("ruby readings are not searched", r1.ruby === 0);
+  const jumped = await reader(async (hit) => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(hit);
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const hl = win.CSS.highlights.get("fumi-search");
+    // The highlighted range for this hit must be on screen.
+    const ranges = [...hl];
+    const visible = ranges.some((rg) => {
+      const b = rg.getClientRects()[0];
+      return b && b.top >= 0 && b.bottom <= win.innerHeight && b.left >= 0 && b.right <= win.innerWidth;
+    });
+    return { section: r.location.section, ranges: ranges.length, visible };
+  }, r1.last);
+  check("goTo(result) shows and highlights it", jumped.section === r1.last.section && jumped.ranges > 0 && jumped.visible, JSON.stringify(jumped));
+  await open("horizontal.epub");
+  const fold = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    return [(await r.search("QUICK")).length, (await r.search("ｑｕｉｃｋ")).length, (await r.search("quick", { limit: 5 })).length];
+  });
+  check("case and width folding", fold[0] > 50 && fold[0] === fold[1] && fold[2] === 5, JSON.stringify(fold));
+}
+
+// 12. Built-in controls: toolbar, contents, search panel, settings, slider.
+{
+  await open("vertical.epub");
+  const ui = (fn, arg) => page.evaluate(fn, arg);
+  await ui(() => document.querySelector("fumi-reader").setAttribute("controls", ""));
+  // Tap the middle of the page.
+  const box = await page.locator("fumi-reader").boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  let open1 = await ui(() => document.querySelector("fumi-reader").hasAttribute("data-ui-open"));
+  check("center tap shows the toolbar", open1);
+  if (shots) await page.screenshot({ path: `${shots}/ui-toolbar.png` });
+  await page.keyboard.press("t");
+  const toc = await ui(() => {
+    const root = document.querySelector("fumi-reader").shadowRoot;
+    return { hidden: root.querySelector(".panel").hidden, items: [...root.querySelectorAll(".toc button")].map((b) => b.textContent) };
+  });
+  check("t opens the contents panel", !toc.hidden && toc.items.length === 2, JSON.stringify(toc));
+  if (shots) await page.screenshot({ path: `${shots}/ui-toc.png` });
+  await page.locator("fumi-reader .toc button >> nth=1").click();
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.section === 1, null, { timeout: 5000 }).catch(() => {});
+  let loc = await ui(() => document.querySelector("fumi-reader").location);
+  check("contents entry jumps", loc.section === 1, JSON.stringify(loc));
+  await page.keyboard.press("/");
+  await page.keyboard.type("吾輩");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".results li").length > 0);
+  const res = await ui(() => {
+    const root = document.querySelector("fumi-reader").shadowRoot;
+    return { count: root.querySelector(".count").textContent, first: root.querySelector(".results li")?.textContent };
+  });
+  check("search panel lists results", /results/.test(res.count) && res.first.includes("吾輩"), JSON.stringify(res));
+  if (shots) await page.screenshot({ path: `${shots}/ui-search.png` });
+  await page.locator("fumi-reader .results button >> nth=0").click();
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.section === 0, null, { timeout: 5000 }).catch(() => {});
+  loc = await ui(() => document.querySelector("fumi-reader").location);
+  check("search result jumps", loc.section === 0, JSON.stringify(loc));
+  // Settings.
+  await ui(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".panel").hidden = true);
+  await page.locator('fumi-reader [data-act="settings"]').click();
+  await page.locator('fumi-reader [data-size="1"]').click();
+  await page.locator('fumi-reader select[data-attr="theme"]').selectOption("dark");
+  await page.waitForTimeout(300);
+  const st = await ui(() => {
+    const r = document.querySelector("fumi-reader");
+    const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+    return { size: r.getAttribute("font-size"), theme: r.getAttribute("theme"), color: getComputedStyle(body).color, bg: getComputedStyle(r).backgroundColor };
+  });
+  check("settings change size and theme", st.size === "110%" && st.theme === "dark" && st.color === "rgb(214, 214, 214)" && st.bg === "rgb(22, 23, 26)", JSON.stringify(st));
+  if (shots) await page.screenshot({ path: `${shots}/ui-dark.png` });
+  // Slider to the end.
+  await ui(() => {
+    const s = document.querySelector("fumi-reader").shadowRoot.querySelector(".slider");
+    s.value = "1000";
+    s.dispatchEvent(new Event("change"));
+  });
+  await page.waitForTimeout(300);
+  loc = await ui(() => ({ ...document.querySelector("fumi-reader").location, p: document.querySelector("fumi-reader").progress }));
+  check("slider goes to the end", loc.section === 1 && loc.page === loc.pages - 1 && loc.p === 1, JSON.stringify(loc));
+  await page.keyboard.press("Escape");
+  open1 = await ui(() => document.querySelector("fumi-reader").hasAttribute("data-ui-open"));
+  check("Escape hides the toolbar", !open1);
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

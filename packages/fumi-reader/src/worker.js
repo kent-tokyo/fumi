@@ -38,6 +38,8 @@ function metadata(b) {
     slots: [...b.slots()],
     // Comic page sizes as [w0, h0, w1, h1, ...].
     sizes: [...b.pageSizes()],
+    // Relative section lengths, for whole-book progress.
+    weights: [...b.sectionWeights()],
   };
 }
 
@@ -84,6 +86,11 @@ const handlers = {
     }
     // A content fingerprint keys saved positions and bookmarks.
     return { id: fingerprint(data), ...metadata(book) };
+  },
+
+  /** @param {{ query: string, limit?: number }} msg */
+  search({ query, limit = 200 }) {
+    return JSON.parse(need().search(query, limit));
   },
 
   /** @param {{ text: string }} msg */
