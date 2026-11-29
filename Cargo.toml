@@ -10,7 +10,7 @@ authors = ["kent-tokyo <kent-tokyo@users.noreply.github.com>"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/fumi"
 homepage = "https://github.com/kent-tokyo/fumi"
-keywords = ["epub", "aozora", "comic", "vertical-text", "reader"]
+keywords = ["epub", "cjk", "vertical-text", "ruby", "reader"]
 categories = ["parser-implementations", "text-processing", "wasm"]
 
 [workspace.dependencies]

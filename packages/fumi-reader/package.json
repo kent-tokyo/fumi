@@ -1,7 +1,7 @@
 {
   "name": "fumi-reader",
   "version": "0.0.1",
-  "description": "Fast, embeddable e-book and comic reader web component, with support for vertical writing, ruby and right-to-left books.",
+  "description": "Fast, embeddable e-book and comic reader web component with first-class CJK typography: vertical writing, ruby, right-to-left books and spreads.",
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "repository": {

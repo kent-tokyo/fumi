@@ -1,9 +1,19 @@
 # fumi
 
-A fast, embeddable e-book and comic reader for any language. Alongside
-ordinary horizontal, left-to-right books, it handles vertical writing, ruby
-annotations, right-to-left page progression and two-page spreads, so
-Japanese, Chinese and other CJK books and manga display correctly too.
+A fast, embeddable e-book and comic reader for every language, with
+**first-class CJK typography**.
+
+fumi reads ordinary horizontal, left-to-right books just as well, but it is
+built to get Chinese, Japanese and Korean right, where most readers fall short:
+
+- **Vertical writing** (縦書き / 直排) with correct punctuation, upright
+  numerals (縦中横) and emphasis marks (傍点)
+- **Ruby** (ルビ / 注音 / 루비) for readings and glosses
+- **Right-to-left page progression** and **two-page spreads** for
+  right-bound books and manga
+- **CJK-aware text handling**: Shift_JIS and other legacy encodings, native
+  Aozora Bunko (青空文庫) support, and CJK PDFs via
+  [harumi](https://github.com/kent-tokyo/harumi)
 
 > Status: early development (M0/M1). APIs will change.
 
