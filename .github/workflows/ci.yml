@@ -37,6 +37,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p fumi-wasm --target wasm32-unknown-unknown --release
+      - name: Parsers build for the web without native-only features
+        run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
         run: |
           f=target/wasm32-unknown-unknown/release/fumi_wasm.wasm
@@ -53,4 +55,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Benchmarks compile and run once
-        run: cargo bench --workspace -- --test
+        run: cargo bench --workspace --benches -- --test
