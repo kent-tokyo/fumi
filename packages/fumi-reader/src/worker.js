@@ -28,6 +28,21 @@ function loadPdf() {
   return pdfModule;
 }
 
+/**
+ * CBR / CB7 decoders live in their own WASM module too: it repacks the pages
+ * as a ZIP that the core opens like a CBZ.
+ * @type {Promise<typeof import("./wasm/fumi_archive_wasm.js")> | null}
+ */
+let archiveModule = null;
+
+function loadArchive() {
+  archiveModule ??= import("./wasm/fumi_archive_wasm.js").then(async (m) => {
+    await m.default({ module_or_path: new URL("./wasm/fumi_archive_wasm_bg.wasm", import.meta.url) });
+    return m;
+  });
+  return archiveModule;
+}
+
 /** @param {any} p */
 function pdfMetadata(p) {
   const n = p.pageCount;
@@ -129,6 +144,11 @@ const handlers = {
       book = Book.openAozora(decodeText(aozoraTextEntry(data)), data);
     } else if (kind === "comic" || kind === "cbz") {
       book = Book.openComic(data);
+    } else if (kind === "cbr" || kind === "cb7") {
+      const id = fingerprint(data);
+      const m = await loadArchive();
+      book = Book.openComic(m.toZip(data));
+      return { id, ...metadata(book) };
     } else if (kind === "text" || kind === "aozora") {
       book = Book.openAozora(decodeText(data), undefined);
     } else {

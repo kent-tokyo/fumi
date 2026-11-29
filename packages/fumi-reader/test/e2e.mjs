@@ -58,6 +58,8 @@ await page.addInitScript(() => {
 });
 page.on("pageerror", (e) => errors.push(e.message));
 let pdfModuleRequests = 0;
+let archiveModuleRequests = 0;
+page.on("request", (r) => r.url().endsWith("fumi_archive_wasm_bg.wasm") && archiveModuleRequests++);
 page.on("request", (r) => r.url().includes("fumi_pdf_wasm") && pdfModuleRequests++);
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
@@ -226,6 +228,20 @@ const setAttr = (name, value) => page.evaluate(([n, v]) => {
   await setAttr("direction", "ltr");
   f = await paged();
   check("direction override flips the spread", f.xs[0] < f.xs[1], JSON.stringify(f.xs));
+}
+
+// 5b. CBR (RAR 5) and CB7 (7z): repacked by the archive module, then read
+// like the CBZ.
+{
+  check("archive module not fetched for CBZ", archiveModuleRequests === 0);
+  for (const file of ["manga.cbr", "manga.cb7"]) {
+    const { meta, ms } = await open(file);
+    check(`${file} opens`, meta.format === "comic" && meta.title === "Neko #1" && meta.direction === "rtl", `${ms} ms`);
+    check(`${file} pages in order`, meta.sections.length === 10 && meta.sections[1].path === "neko/p2.png" && meta.slots[5] === 3, JSON.stringify(meta.slots));
+    const f = await paged();
+    check(`${file} cover shows`, JSON.stringify(f.loc.shown) === "[0]" && f.loaded, JSON.stringify(f));
+  }
+  check("archive module fetched for CBR / CB7", archiveModuleRequests > 0);
 }
 
 // 6. Fixed-layout EPUB with page-spread properties.

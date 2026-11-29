@@ -1,0 +1,26 @@
+[package]
+name = "fumi-archive"
+description = "RAR (CBR) and 7z (CB7) comic archives for the fumi reader, repacked as a ZIP of pages."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.93" # sevenz-rust2 needs 1.93
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cbr", "cb7", "rar", "7z", "comic"]
+categories = ["compression", "wasm"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-comic.workspace = true
+rars = { version = "0.13", default-features = false }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["bzip2", "ppmd"] }
+
+[dev-dependencies]
+fumi-core.workspace = true
+rars = { version = "0.13", default-features = false, features = ["write"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }

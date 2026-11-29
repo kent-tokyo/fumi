@@ -37,7 +37,7 @@ jobs:
       - run: cargo test --workspace
 
       - name: Build WASM modules
-        run: cargo build -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
+        run: cargo build -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm --target wasm32-unknown-unknown --release
       - name: Parsers build for the web without native-only features
         run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
@@ -52,6 +52,11 @@ jobs:
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
           echo "fumi_pdf_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$gz" -le 1048576
+          # The CBR / CB7 module loads only when one is opened. Budget: 600 KB gzipped.
+          f=target/wasm32-unknown-unknown/release/fumi_archive_wasm.wasm
+          raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
+          echo "fumi_archive_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$gz" -le 614400
 
       - name: Install wasm-bindgen-cli matching Cargo.lock
         run: |
@@ -71,6 +76,7 @@ jobs:
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
           python3 test/make_fixtures.py
+          cargo run -p fumi-archive --example fixtures -- test/fixtures
           node test/e2e.mjs
 
       - name: Benchmarks compile and run once

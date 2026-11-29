@@ -42,6 +42,13 @@ pub fn detect(bytes: &[u8]) -> String {
     {
         return "pdf".into();
     }
+    // RAR and 7z comics: repacked by the separate archive module.
+    if bytes.starts_with(b"Rar!\x1a\x07") || bytes.starts_with(b"RE~^") {
+        return "cbr".into();
+    }
+    if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
+        return "cb7".into();
+    }
     if !bytes.starts_with(b"PK\x03\x04") {
         return "text".into();
     }
@@ -558,6 +565,8 @@ mod tests {
         assert_eq!(aozora_text_entry(&aozora).unwrap(), "題".as_bytes());
         assert_eq!(detect(b"plain"), "text");
         assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
+        assert_eq!(detect(b"Rar!\x1a\x07\x01\x00"), "cbr");
+        assert_eq!(detect(b"7z\xbc\xaf\x27\x1c\x00\x04"), "cb7");
         let book =
             Book::open_aozora("t\na\n\n［＃挿絵（fig.png）入る］\n", Some(aozora.into())).unwrap();
         let base = book.section_path(0);

@@ -1068,7 +1068,7 @@ export class FumiReader extends HTMLElement {
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
    * @param {{ format?: string, position?: any }} [options] format: "epub" |
-   *   "aozora-zip" | "text" | "comic" | "pdf"; position: where to start (default: the
+   *   "aozora-zip" | "text" | "comic" | "cbr" | "cb7" | "pdf"; position: where to start (default: the
    *   saved position, else the beginning)
    */
   async open(source, options = {}) {
