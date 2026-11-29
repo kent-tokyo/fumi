@@ -117,6 +117,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   and `goTo()` / `open(src, { position })` accepting one, with id
   assertions preferred over stale steps; `fumi-epub` records the CFI steps
   of `<spine>` and each `<itemref>` ([#18]).
+- Large EPUB and CBZ files opened from a URL are read in parts with HTTP
+  range requests (`open(url, { partial })`, automatic from 16 MiB): the
+  directory and package first, then sections and pages as they are needed.
+  `fumi-core`: sparse ZIP archives (`ZipArchive::sparse`, `fill`,
+  `ZipError::Missing` naming the bytes to load), and `Epub::open_sparse` /
+  `Comic::open_sparse` ([#18]).
 
 ### Changed
 
@@ -125,6 +131,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
   writing mode ([#2]).
 - CI runs every check in a single job, so it waits for a runner once;
   documentation-only changes skip CI ([#11]).
+- ZIP-based books (EPUB, CBZ, Aozora ZIP) are fingerprinted from their
+  central directory, so a book read in parts keeps the same saved position
+  as when downloaded whole ([#18]).
 
 ### Fixed
 

@@ -119,3 +119,24 @@ with zipfile.ZipFile(out / "notes.epub", "w", zipfile.ZIP_DEFLATED) as z:
 # A small PDF (3 pages, the last landscape, with an outline).
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf", out / "box.ttf")
+
+# Larger books for reading in parts (range requests): pages padded after IEND.
+with zipfile.ZipFile(out / "big.cbz", "w", zipfile.ZIP_STORED) as z:
+    for i in range(1, 21):
+        z.writestr(f"big/{i:02}.png", png(300, 450, (10 * i, 120, 200)) + b"\0" * 150000)
+big_spine = "".join(f'<itemref idref="c{i}"/>' for i in range(1, 11))
+big_items = "".join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in range(1, 11))
+big_opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">big</dc:identifier><dc:title>Big book</dc:title><dc:language>en</dc:language></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="pic" href="pic.png" media-type="image/png"/>{big_items}</manifest><spine>{big_spine}</spine></package>"""
+with zipfile.ZipFile(out / "big.epub", "w", zipfile.ZIP_STORED) as z:
+    z.writestr("mimetype", "application/epub+zip")
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>')
+    z.writestr("OEBPS/book.opf", big_opf)
+    z.writestr("OEBPS/nav.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c5.xhtml">Five</a></li></ol></nav></body></html>')
+    z.writestr("OEBPS/pic.png", png(40, 40, (0, 160, 0)) + b"\0" * 60000)
+    for i in range(1, 11):
+        body = f"<h1>Chapter {i}</h1>" + ("<p>" + f"Words of chapter {i}. " * 400 + "</p>") * 8
+        if i == 1:
+            body += '<p><img src="pic.png" alt="pic"/></p>'
+        z.writestr(f"OEBPS/c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c{i}</title></head><body>{body}</body></html>')

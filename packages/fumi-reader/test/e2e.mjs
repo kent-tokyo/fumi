@@ -12,11 +12,23 @@ const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
 const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf" };
+// Range requests, logged per file, for books read in parts.
+const ranges = [];
 const server = http.createServer(async (req, res) => {
   const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
   try {
     const body = await fs.readFile(file);
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+    const type = TYPES[path.extname(file)] || "application/octet-stream";
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    if (m && !req.url.includes("norange")) {
+      const a = Number(m[1]);
+      const b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+      ranges.push({ file: path.basename(file), a, b });
+      res.writeHead(206, { "content-type": type, "content-range": `bytes ${a}-${b}/${body.length}` });
+      res.end(body.subarray(a, b + 1));
+      return;
+    }
+    res.writeHead(200, { "content-type": type });
     res.end(body);
   } catch {
     res.writeHead(404).end();
@@ -61,10 +73,12 @@ let pdfModuleRequests = 0;
 let archiveModuleRequests = 0;
 page.on("request", (r) => r.url().endsWith("fumi_archive_wasm_bg.wasm") && archiveModuleRequests++);
 page.on("request", (r) => r.url().includes("fumi_pdf_wasm") && pdfModuleRequests++);
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text() + (process.env.DEBUG ? ` @${m.location().url} [after: ${lastCheck}]` : "")));
 
 let failed = 0;
+let lastCheck = "";
 function check(name, cond, info = "") {
+  lastCheck = name;
   console.log(`${cond ? "ok  " : "FAIL"} ${name}${info ? ` (${info})` : ""}`);
   if (!cond) failed++;
 }
@@ -1165,6 +1179,47 @@ const settle = () => page.waitForTimeout(600);
   check("a range CFI goes to its start", hl.loc.section === 0, JSON.stringify(hl.loc));
   await open("manga.cbz");
   check("no CFI for comics", await page.evaluate(() => document.querySelector("fumi-reader").cfi) === null);
+}
+
+// 21. Large EPUB and CBZ from a URL, read in parts with range requests.
+{
+  const openUrl = (file, options) => page.evaluate(async ([src, options]) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    await r.open(src, options);
+    return r.book;
+  }, [`${base}/test/fixtures/${file}`, options]);
+  const fetched = (file) => ranges.filter((r) => r.file === file).reduce((n, r) => n + r.b - r.a + 1, 0);
+  const size = async (file) => (await fs.stat(path.join(pkg, "test/fixtures", file))).size;
+  await page.goto(`${base}/demo/index.html`);
+  ranges.length = 0;
+  const epub = await openUrl("big.epub", { partial: true });
+  const shown = await page.evaluate(() => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { h1: doc.querySelector("h1")?.textContent, img: [...doc.images].every((i) => i.complete && i.naturalWidth > 0) };
+  });
+  const epubSize = await size("big.epub");
+  check("large EPUB opens in parts", epub.partial && epub.sections.length === 10 && shown.h1 === "Chapter 1" && shown.img, JSON.stringify(shown));
+  check("only the parts needed are fetched", fetched("big.epub") < epubSize * 0.4, `${fetched("big.epub")} of ${epubSize}`);
+  const later = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(r.book.toc[0].href);
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const hits = await r.search("chapter 9.");
+    return { h1: doc.querySelector("h1")?.textContent, hits: hits.length };
+  });
+  check("other sections load when shown or searched", later.h1 === "Chapter 5" && later.hits > 0, JSON.stringify(later));
+  const whole = await openUrl("big.epub", { partial: false });
+  check("same id whether read in parts or whole", whole.id === epub.id && !whole.partial, `${whole.id} ${epub.id}`);
+  ranges.length = 0;
+  const cbz = await openUrl("big.cbz", { partial: true });
+  const f = await paged();
+  const cbzSize = await size("big.cbz");
+  check("large CBZ opens in parts", cbz.partial && cbz.sections.length === 20 && f.loaded && JSON.stringify(f.loc.shown) === "[0]", JSON.stringify(f));
+  check("CBZ pages are fetched as shown", fetched("big.cbz") < cbzSize * 0.6, `${fetched("big.cbz")} of ${cbzSize}`);
+  const plain = await openUrl("big.epub?norange", { partial: true });
+  check("servers without ranges send it whole", !plain.partial && plain.sections.length === 10);
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));

@@ -160,14 +160,30 @@ pub struct Epub<D> {
 impl<D: AsRef<[u8]>> Epub<D> {
     /// Opens an EPUB held in memory.
     pub fn open(data: D) -> Result<Self, Error> {
-        let archive = ZipArchive::new(data)?;
+        Self::from_archive(ZipArchive::new(data)?)
+    }
+
+    /// Opens a sparse EPUB (see [`ZipArchive::sparse`]). Fails with
+    /// [`ZipError::Missing`] until the package documents are loaded.
+    pub fn open_sparse(data: D, present: &[(u64, u64)]) -> Result<Self, Error> {
+        Self::from_archive(ZipArchive::sparse(data, present)?)
+    }
+
+    fn from_archive(archive: ZipArchive<D>) -> Result<Self, Error> {
+        // Bytes still to load win over a missing part.
+        let required = |what| {
+            move |e: ZipError| match e {
+                ZipError::Missing(_) => Error::Zip(e),
+                _ => Error::Missing(what),
+            }
+        };
         let container = archive
             .read_to_string("META-INF/container.xml")
-            .map_err(|_| Error::Missing("META-INF/container.xml"))?;
+            .map_err(required("META-INF/container.xml"))?;
         let opf_path = opf::rootfile(&container)?;
         let opf_text = archive
             .read_to_string(&opf_path)
-            .map_err(|_| Error::Missing("package document"))?;
+            .map_err(required("package document"))?;
         let mut package = opf::parse(&opf_text, &opf_path)?;
 
         // Navigation: EPUB 3 nav document first, then the EPUB 2 NCX.
@@ -190,6 +206,10 @@ impl<D: AsRef<[u8]>> Epub<D> {
         {
             package.toc = nav::parse_ncx(&text, &item.path);
         }
+        let missing = archive.take_missing();
+        if !missing.is_empty() {
+            return Err(Error::Zip(ZipError::Missing(missing)));
+        }
 
         Ok(Self { archive, package })
     }
@@ -197,6 +217,11 @@ impl<D: AsRef<[u8]>> Epub<D> {
     /// The underlying archive.
     pub fn archive(&self) -> &ZipArchive<D> {
         &self.archive
+    }
+
+    /// The underlying archive, to load more of a sparse one.
+    pub fn archive_mut(&mut self) -> &mut ZipArchive<D> {
+        &mut self.archive
     }
 
     /// Reads a resource by its full path inside the container.

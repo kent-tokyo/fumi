@@ -1260,9 +1260,10 @@ export class FumiReader extends HTMLElement {
    * comic from a list of image files (such as a folder picked with
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
-   * @param {{ format?: string, position?: any }} [options] format: "epub" |
+   * @param {{ format?: string, position?: any, partial?: boolean | "auto" }} [options] format: "epub" |
    *   "aozora-zip" | "text" | "comic" | "cbr" | "cb7" | "pdf"; position: where to start (default: the
-   *   saved position, else the beginning)
+   *   saved position, else the beginning); partial: for a URL, read an EPUB or
+   *   CBZ in parts with range requests ("auto": when it is 16 MiB or more)
    */
   async open(source, options = {}) {
     this.stopSpeaking();
@@ -1283,11 +1284,12 @@ export class FumiReader extends HTMLElement {
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
         return;
       }
+      this.#rpc ??= new Rpc(createWorker());
       let bytes;
       if (typeof source === "string" || source instanceof URL) {
-        const res = await fetch(source);
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-        bytes = await res.arrayBuffer();
+        // The worker fetches it: a large EPUB or CBZ only in parts.
+        const url = new URL(source, document.baseURI).href;
+        this.#book = await this.#rpc.call("openUrl", { url, format: options.format, partial: options.partial ?? "auto" });
       } else if (source instanceof Blob) {
         bytes = await source.arrayBuffer();
       } else if (ArrayBuffer.isView(source)) {
@@ -1295,8 +1297,7 @@ export class FumiReader extends HTMLElement {
       } else {
         bytes = source.slice(0);
       }
-      this.#rpc ??= new Rpc(createWorker());
-      this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
+      if (bytes) this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
       this.dataset.format = this.#book.format;
       const saved = await this.#loadSaved();
       const start = this.#position(options.position) ?? saved?.position;
@@ -2470,11 +2471,16 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     }
     for (const i of [index + 1, index + 2, index - 1]) {
       for (const p of this.#spreads[i] ?? []) {
-        this.#imageUrl(p).then((u) => {
-          const img = new Image();
-          img.src = u;
-          img.decode().catch(() => {});
-        });
+        const gen = this.#urlGen;
+        this.#imageUrl(p)
+          .then((u) => {
+            // Skip when the URLs have been revoked since (another book is opening).
+            if (!u || this.#urlGen !== gen) return;
+            const img = new Image();
+            img.src = u;
+            img.decode().catch(() => {});
+          })
+          .catch(() => {});
       }
     }
     const sections = this.#book.sections;
@@ -3039,8 +3045,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     await this.#save();
   }
 
+  /** Bumped whenever resource URLs are revoked. */
+  #urlGen = 0;
+
   #clearUrls() {
-    for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u));
+    this.#urlGen++;
+    for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u), () => {});
     this.#urls.clear();
   }
 }

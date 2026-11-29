@@ -62,12 +62,25 @@ Supported now:
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
 | `dictionary-url` | Look-up URL for selected text in the built-in menu; `{text}` is replaced by the selection, e.g. `https://jisho.org/search/{text}` |
 
+## Large books from a URL
+
+An EPUB or CBZ opened from a URL of 16 MiB or more is read in parts when the
+server answers range requests: the start and end of the file (with the ZIP
+directory) first, then the package documents, then each section, image and
+comic page as it is shown, searched or prefetched. Comics also fetch the
+first 64 KiB of every page when they open, for the page sizes that decide
+spreads. Servers without range support simply send the whole file.
+Cross-origin servers must allow the `Range` request header and expose
+`Content-Range`. `partial: true` reads in parts whatever the size,
+`partial: false` never.
+
 ## API
 
 ```js
 const reader = document.querySelector("fumi-reader");
 await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
+await reader.open(url, { partial: true });   // EPUB / CBZ in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
 reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
