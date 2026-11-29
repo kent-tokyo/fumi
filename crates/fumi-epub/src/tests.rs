@@ -164,7 +164,7 @@ fn epub2_ncx_and_defaults() {
 
 #[test]
 fn errors() {
-    assert!(matches!(Epub::open(b"nope"), Err(Error::Zip(_))));
+    assert!(matches!(Epub::open(&b"nope"[..]), Err(Error::Zip(_))));
     let data = build(&[("mimetype", b"application/epub+zip")], false);
     assert_eq!(
         Epub::open(&data).unwrap_err(),

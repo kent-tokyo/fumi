@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fumi reader demo</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  #meta { color: #666; font-size: 13px; }
+  fumi-reader { height: 100%; }
+</style>
+<script type="module" src="../dist/fumi-reader.js"></script>
+</head>
+<body>
+<header>
+  <h1>fumi</h1>
+  <input type="file" id="file" accept=".epub,.zip,.txt,.html">
+  <select id="toc"><option value="">Contents</option></select>
+  <button id="prev">Prev</button><button id="next">Next</button>
+  <label>Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
+  <label>Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
+  <span id="meta"></span>
+</header>
+<fumi-reader id="reader"></fumi-reader>
+<script type="module">
+  const reader = document.getElementById("reader");
+  const $ = (id) => document.getElementById(id);
+  $("file").onchange = (e) => e.target.files[0] && reader.open(e.target.files[0]);
+  $("prev").onclick = () => reader.prev();
+  $("next").onclick = () => reader.next();
+  $("size").onchange = (e) => reader.setAttribute("font-size", e.target.value);
+  $("mode").onchange = (e) => e.target.value ? reader.setAttribute("writing-mode", e.target.value) : reader.removeAttribute("writing-mode");
+  $("toc").onchange = (e) => e.target.value && reader.goTo(e.target.value);
+  reader.addEventListener("fumi-load", (e) => {
+    const b = e.detail;
+    $("meta").textContent = `${b.title} — ${b.author} (${b.format}, ${b.direction})`;
+    const toc = $("toc");
+    toc.length = 1;
+    const add = (items, depth) => items.forEach((t) => {
+      if (t.href) toc.add(new Option("  ".repeat(depth) + t.label, t.href));
+      add(t.children, depth + 1);
+    });
+    add(b.toc, 0);
+  });
+  reader.addEventListener("fumi-error", (e) => { $("meta").textContent = `Error: ${e.detail.message}`; });
+  const src = new URLSearchParams(location.search).get("src");
+  if (src) reader.open(src);
+</script>
+</body>
+</html>

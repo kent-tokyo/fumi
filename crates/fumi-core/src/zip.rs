@@ -73,13 +73,17 @@ impl ZipEntry {
 }
 
 /// A ZIP archive held in memory.
-pub struct ZipArchive<'a> {
-    data: &'a [u8],
+///
+/// `D` is any byte container: a borrowed `&[u8]`, or an owned `Vec<u8>` /
+/// `Box<[u8]>` when the archive must outlive the caller's buffer (as in the
+/// WebAssembly bindings).
+pub struct ZipArchive<D> {
+    data: D,
     entries: Vec<ZipEntry>,
     by_name: HashMap<String, usize>,
 }
 
-impl fmt::Debug for ZipArchive<'_> {
+impl<D> fmt::Debug for ZipArchive<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ZipArchive")
             .field("entries", &self.entries.len())
@@ -87,85 +91,20 @@ impl fmt::Debug for ZipArchive<'_> {
     }
 }
 
-impl<'a> ZipArchive<'a> {
+impl<D: AsRef<[u8]>> ZipArchive<D> {
     /// Parses the central directory of `data`.
-    pub fn new(data: &'a [u8]) -> Result<Self, ZipError> {
-        let eocd =
-            find_eocd(data).ok_or(ZipError::Malformed("end of central directory not found"))?;
-        let mut count = u64::from(le16(data, eocd + 10)?);
-        let mut cd_size = u64::from(le32(data, eocd + 12)?);
-        let mut cd_offset = u64::from(le32(data, eocd + 16)?);
-
-        if (count == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF)
-            && eocd >= 20
-            && le32(data, eocd - 20)? == SIG_EOCD64_LOCATOR
-        {
-            let e64 = usize::try_from(le64(data, eocd - 20 + 8)?)
-                .map_err(|_| ZipError::Malformed("zip64 offset"))?;
-            if le32(data, e64)? != SIG_EOCD64 {
-                return Err(ZipError::Malformed("zip64 end of central directory"));
-            }
-            count = le64(data, e64 + 32)?;
-            cd_size = le64(data, e64 + 40)?;
-            cd_offset = le64(data, e64 + 48)?;
-        }
-
-        let start = to_usize(cd_offset)?;
-        let end = start
-            .checked_add(to_usize(cd_size)?)
-            .filter(|&e| e <= data.len())
-            .ok_or(ZipError::Malformed("central directory out of bounds"))?;
-
-        // Cap the pre-allocation so a hostile count cannot exhaust memory.
-        let mut entries = Vec::with_capacity(count.min(65_536) as usize);
-        let mut by_name = HashMap::with_capacity(entries.capacity());
-        let mut p = start;
-        while p + 46 <= end && le32(data, p)? == SIG_CENTRAL {
-            let flags = le16(data, p + 8)?;
-            let method = le16(data, p + 10)?;
-            let mut compressed_size = u64::from(le32(data, p + 20)?);
-            let mut uncompressed_size = u64::from(le32(data, p + 24)?);
-            let name_len = usize::from(le16(data, p + 28)?);
-            let extra_len = usize::from(le16(data, p + 30)?);
-            let comment_len = usize::from(le16(data, p + 32)?);
-            let mut local_header_offset = u64::from(le32(data, p + 42)?);
-
-            let name_start = p + 46;
-            let extra_start = name_start + name_len;
-            let next = extra_start + extra_len + comment_len;
-            if next > end {
-                return Err(ZipError::Malformed("central directory entry out of bounds"));
-            }
-            let raw_name = data[name_start..extra_start].to_vec();
-            parse_zip64_extra(
-                &data[extra_start..extra_start + extra_len],
-                &mut uncompressed_size,
-                &mut compressed_size,
-                &mut local_header_offset,
-            );
-
-            let name = match String::from_utf8(raw_name.clone()) {
-                Ok(s) => s,
-                Err(_) => String::from_utf8_lossy(&raw_name).into_owned(),
-            };
-            by_name.insert(name.clone(), entries.len());
-            entries.push(ZipEntry {
-                name,
-                raw_name,
-                method,
-                compressed_size,
-                uncompressed_size,
-                flags,
-                local_header_offset,
-            });
-            p = next;
-        }
-
+    pub fn new(data: D) -> Result<Self, ZipError> {
+        let (entries, by_name) = parse_central_directory(data.as_ref())?;
         Ok(Self {
             data,
             entries,
             by_name,
         })
+    }
+
+    /// The underlying bytes.
+    pub fn data(&self) -> &[u8] {
+        self.data.as_ref()
     }
 
     /// All entries in central-directory order.
@@ -179,28 +118,29 @@ impl<'a> ZipArchive<'a> {
     }
 
     /// Reads an entry by name.
-    pub fn read(&self, name: &str) -> Result<Cow<'a, [u8]>, ZipError> {
+    pub fn read(&self, name: &str) -> Result<Cow<'_, [u8]>, ZipError> {
         let entry = self.entry(name).ok_or(ZipError::NotFound)?;
         self.read_entry(entry)
     }
 
     /// Reads an entry's data. Stored entries are borrowed without copying.
-    pub fn read_entry(&self, entry: &ZipEntry) -> Result<Cow<'a, [u8]>, ZipError> {
+    pub fn read_entry(&self, entry: &ZipEntry) -> Result<Cow<'_, [u8]>, ZipError> {
+        let data = self.data.as_ref();
         if entry.flags & 1 != 0 {
             return Err(ZipError::Encrypted);
         }
         let off = to_usize(entry.local_header_offset)?;
-        if le32(self.data, off)? != SIG_LOCAL {
+        if le32(data, off)? != SIG_LOCAL {
             return Err(ZipError::Malformed("local header signature"));
         }
-        let name_len = usize::from(le16(self.data, off + 26)?);
-        let extra_len = usize::from(le16(self.data, off + 28)?);
+        let name_len = usize::from(le16(data, off + 26)?);
+        let extra_len = usize::from(le16(data, off + 28)?);
         let start = off + 30 + name_len + extra_len;
         let end = start
             .checked_add(to_usize(entry.compressed_size)?)
-            .filter(|&e| e <= self.data.len())
+            .filter(|&e| e <= data.len())
             .ok_or(ZipError::Malformed("entry data out of bounds"))?;
-        let raw = &self.data[start..end];
+        let raw = &data[start..end];
 
         match entry.method {
             0 => Ok(Cow::Borrowed(raw)),
@@ -215,6 +155,82 @@ impl<'a> ZipArchive<'a> {
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
         String::from_utf8(bytes.to_vec()).map_err(|_| ZipError::Malformed("entry is not UTF-8"))
     }
+}
+
+type Directory = (Vec<ZipEntry>, HashMap<String, usize>);
+
+fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
+    let eocd = find_eocd(data).ok_or(ZipError::Malformed("end of central directory not found"))?;
+    let mut count = u64::from(le16(data, eocd + 10)?);
+    let mut cd_size = u64::from(le32(data, eocd + 12)?);
+    let mut cd_offset = u64::from(le32(data, eocd + 16)?);
+
+    if (count == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF)
+        && eocd >= 20
+        && le32(data, eocd - 20)? == SIG_EOCD64_LOCATOR
+    {
+        let e64 = usize::try_from(le64(data, eocd - 20 + 8)?)
+            .map_err(|_| ZipError::Malformed("zip64 offset"))?;
+        if le32(data, e64)? != SIG_EOCD64 {
+            return Err(ZipError::Malformed("zip64 end of central directory"));
+        }
+        count = le64(data, e64 + 32)?;
+        cd_size = le64(data, e64 + 40)?;
+        cd_offset = le64(data, e64 + 48)?;
+    }
+
+    let start = to_usize(cd_offset)?;
+    let end = start
+        .checked_add(to_usize(cd_size)?)
+        .filter(|&e| e <= data.len())
+        .ok_or(ZipError::Malformed("central directory out of bounds"))?;
+
+    // Cap the pre-allocation so a hostile count cannot exhaust memory.
+    let mut entries = Vec::with_capacity(count.min(65_536) as usize);
+    let mut by_name = HashMap::with_capacity(entries.capacity());
+    let mut p = start;
+    while p + 46 <= end && le32(data, p)? == SIG_CENTRAL {
+        let flags = le16(data, p + 8)?;
+        let method = le16(data, p + 10)?;
+        let mut compressed_size = u64::from(le32(data, p + 20)?);
+        let mut uncompressed_size = u64::from(le32(data, p + 24)?);
+        let name_len = usize::from(le16(data, p + 28)?);
+        let extra_len = usize::from(le16(data, p + 30)?);
+        let comment_len = usize::from(le16(data, p + 32)?);
+        let mut local_header_offset = u64::from(le32(data, p + 42)?);
+
+        let name_start = p + 46;
+        let extra_start = name_start + name_len;
+        let next = extra_start + extra_len + comment_len;
+        if next > end {
+            return Err(ZipError::Malformed("central directory entry out of bounds"));
+        }
+        let raw_name = data[name_start..extra_start].to_vec();
+        parse_zip64_extra(
+            &data[extra_start..extra_start + extra_len],
+            &mut uncompressed_size,
+            &mut compressed_size,
+            &mut local_header_offset,
+        );
+
+        let name = match String::from_utf8(raw_name.clone()) {
+            Ok(s) => s,
+            Err(_) => String::from_utf8_lossy(&raw_name).into_owned(),
+        };
+        by_name.insert(name.clone(), entries.len());
+        entries.push(ZipEntry {
+            name,
+            raw_name,
+            method,
+            compressed_size,
+            uncompressed_size,
+            flags,
+            local_header_offset,
+        });
+        p = next;
+    }
+
+    Ok((entries, by_name))
 }
 
 fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>, ZipError> {
