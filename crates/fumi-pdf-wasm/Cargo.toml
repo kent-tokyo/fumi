@@ -1,0 +1,23 @@
+[package]
+name = "fumi-pdf-wasm"
+description = "WebAssembly bindings for PDF in the fumi reader, loaded only when a PDF is opened."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["pdf", "cjk", "reader", "wasm"]
+categories = ["rendering", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-pdf = { path = "../fumi-pdf", version = "0.0.1" }
+wasm-bindgen = "0.2"

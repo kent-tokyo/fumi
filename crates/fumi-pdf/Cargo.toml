@@ -1,0 +1,20 @@
+[package]
+name = "fumi-pdf"
+description = "PDF support for the fumi reader: page sizes, outline, text search and rendering, built on harumi."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["pdf", "cjk", "reader", "render"]
+categories = ["parser-implementations", "rendering", "wasm"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+harumi = { version = "1.25.0", default-features = false, features = ["render"] }

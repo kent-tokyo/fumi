@@ -27,6 +27,12 @@ Supported now:
   cover and landscape (already two-page) scans are shown alone; right-to-left
   reading comes from `ComicInfo.xml` (`Manga` = `YesAndRightToLeft`) or the
   `direction` attribute.
+- PDF, rendered in pure Rust by [harumi](https://github.com/kent-tokyo/harumi):
+  pages scaled to fit and re-rendered sharp at the screen's resolution,
+  two-page spreads (landscape pages alone), the outline as the contents, and
+  full-text search with the matches marked on the page. The PDF engine is a
+  separate WASM module (about 0.9 MB gzipped), downloaded only when a PDF is
+  opened. Fonts the PDF does not embed are not drawn yet.
 
 ## Attributes
 
@@ -48,7 +54,7 @@ Supported now:
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
 reader.next(); reader.prev();

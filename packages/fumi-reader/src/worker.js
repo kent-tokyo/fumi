@@ -10,6 +10,45 @@ const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.
 /** @type {Book | null} */
 let book = null;
 
+/**
+ * PDF lives in its own WASM module, fetched the first time a PDF is opened.
+ * @type {Promise<typeof import("./wasm/fumi_pdf_wasm.js")> | null}
+ */
+let pdfModule = null;
+/** @type {any} */
+let pdf = null;
+
+function loadPdf() {
+  pdfModule ??= import("./wasm/fumi_pdf_wasm.js").then(async (m) => {
+    await m.default({ module_or_path: new URL("./wasm/fumi_pdf_wasm_bg.wasm", import.meta.url) });
+    return m;
+  });
+  return pdfModule;
+}
+
+/** @param {any} p */
+function pdfMetadata(p) {
+  const n = p.pageCount;
+  const sizes = [...p.pageSizes()];
+  /** @param {any[]} items @returns {any[]} */
+  const toc = (items) => items.map((t) => ({ label: t.label, href: `page-${t.page + 1}`, children: toc(t.children) }));
+  return {
+    format: "pdf",
+    title: p.title,
+    author: p.author,
+    language: "",
+    direction: "ltr",
+    fixedLayout: true,
+    sections: Array.from({ length: n }, (_, i) => ({ path: `page-${i + 1}`, linear: true })),
+    toc: toc(JSON.parse(p.outlineJson())),
+    // Landscape pages stand alone in two-page view.
+    slots: Array.from({ length: n }, (_, i) => (sizes[2 * i] > sizes[2 * i + 1] ? 3 : 0)),
+    // Page sizes in points.
+    sizes,
+    weights: Array.from({ length: n }, () => 1),
+  };
+}
+
 /** Decodes text that may be UTF-8 or Shift_JIS. @param {Uint8Array} bytes */
 function decodeText(bytes) {
   try {
@@ -68,11 +107,19 @@ const handlers = {
   },
 
   /** @param {{ bytes: ArrayBuffer, format?: string }} msg */
-  open({ bytes, format }) {
+  async open({ bytes, format }) {
     const data = new Uint8Array(bytes);
     const kind = format || detect(data);
     book?.free();
     book = null;
+    pdf?.free();
+    pdf = null;
+    if (kind === "pdf") {
+      const id = fingerprint(data);
+      const m = await loadPdf();
+      pdf = m.PdfBook.open(data);
+      return { id, ...pdfMetadata(pdf) };
+    }
     if (kind === "epub") {
       book = Book.openEpub(data);
     } else if (kind === "aozora-zip") {
@@ -90,7 +137,31 @@ const handlers = {
 
   /** @param {{ query: string, limit?: number }} msg */
   search({ query, limit = 200 }) {
-    return JSON.parse(need().search(query, limit));
+    return JSON.parse((pdf ?? need()).search(query, limit));
+  },
+
+  /**
+   * Renders a PDF page to fit width × height pixels.
+   * @param {{ index: number, width: number, height: number }} msg
+   */
+  async render({ index, width, height }) {
+    if (!pdf) throw new Error("no PDF is open");
+    const r = pdf.render(index, width, height);
+    const w = r.width;
+    const h = r.height;
+    const pixels = r.take();
+    r.free();
+    const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h));
+    return { width: w, height: h, bitmap };
+  },
+
+  /** Match rectangles on a PDF page, as page fractions. @param {{ index: number, query: string }} msg */
+  rects({ index, query }) {
+    if (!pdf) return [];
+    const flat = pdf.matchRects(index, query);
+    const out = [];
+    for (let i = 0; i < flat.length; i += 4) out.push([flat[i], flat[i + 1], flat[i + 2], flat[i + 3]]);
+    return out;
   },
 
   /** @param {{ text: string }} msg */
@@ -115,6 +186,10 @@ const handlers = {
 
   /** @param {{ base: string, href: string }} msg */
   locate({ base, href }) {
+    if (pdf) {
+      const m = /^page-(\d+)/.exec(href);
+      return { section: m ? Number(m[1]) - 1 : -1, fragment: "" };
+    }
     const b = need();
     const path = b.resolve(base, href);
     const hash = path.indexOf("#");
@@ -131,8 +206,8 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
   const { id, type, ...msg } = e.data;
   try {
     await ready;
-    const value = /** @type {any} */ (handlers)[type](msg);
-    const transfer = value && value.bytes instanceof ArrayBuffer ? [value.bytes] : [];
+    const value = await /** @type {any} */ (handlers)[type](msg);
+    const transfer = value?.bytes instanceof ArrayBuffer ? [value.bytes] : value?.bitmap ? [value.bitmap] : [];
     self.postMessage({ id, ok: true, value }, { transfer });
   } catch (err) {
     self.postMessage({ id, ok: false, error: String(err instanceof Error ? err.message : err) });
