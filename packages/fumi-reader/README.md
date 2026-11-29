@@ -13,7 +13,7 @@ npm yet; see the [repository README](../../README.md).
 With `controls`, tapping the middle of the page shows a toolbar with the
 table of contents, page thumbnails (comics and PDF), bookmarks, highlights
 and notes, full-text search, read-aloud, a position
-slider and display settings (text size, font, line spacing, margins,
+slider and display settings (pages or scrolling, text size, font, line spacing, margins,
 alignment, writing mode, one or two pages,
 light / sepia / dark / system, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
@@ -43,6 +43,7 @@ Supported now:
 | --- | --- |
 | `src` | URL of the book to open |
 | `writing-mode` | `vertical` or `horizontal` to override the book; omit to follow it |
+| `flow` | `paginated` (default) or `scrolled`: reflowable books scroll through each section (down for horizontal text, leftwards for vertical text) instead of turning pages; comics and PDF become one vertical strip of pages (webtoon style), loaded as they scroll into view |
 | `font-family` | `serif` (Mincho), `sans-serif` (Gothic) or a CSS font list; omit to follow the book. Code keeps its own font |
 | `line-height` | Line spacing, e.g. `1.8` (1–4); omit to follow the book |
 | `margin` | Page margins of reflowable books: `narrow`, `normal` (default), `wide`, or a CSS inset such as `24px 48px` |

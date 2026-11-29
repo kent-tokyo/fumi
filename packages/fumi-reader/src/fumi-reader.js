@@ -20,7 +20,8 @@
  * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
  * pdf-font (URL of a TrueType/OpenType font for text in fonts a PDF does
  * not embed; see also the pdfFonts property),
- * font-family ("serif" | "sans-serif" | a CSS font list), line-height
+ * flow ("paginated" | "scrolled": scroll through each section instead of
+ * turning pages; comics and PDF become one vertical strip of pages), font-family ("serif" | "sans-serif" | a CSS font list), line-height
  * (number), margin ("narrow" | "normal" | "wide" | CSS inset), text-align
  * ("justify" | "start"), dictionary-url (lookup URL for selected text, "{text}" is replaced),
  * no-status, no-persist.
@@ -118,6 +119,11 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page canvas { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page .hit { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
 .fxl-page { position: relative; overflow: hidden; flex: none; }
+.strip { position: absolute; inset: 0; overflow: hidden auto; display: none; overscroll-behavior: contain; }
+:host([data-strip]) .strip { display: block; }
+:host([data-strip]) .spread { display: none; }
+.strip > div { width: var(--fumi-strip-width, min(100%, 820px)); aspect-ratio: var(--r, 0.7); margin: 0 auto; position: relative; }
+.strip > div > img, .strip > div > canvas { display: block; width: 100%; height: 100%; }
 .fxl-page iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 `;
 
@@ -393,7 +399,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font"];
+  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font"];
 
   /** The theme in effect: `auto` resolved against the system setting. */
   get resolvedTheme() {
@@ -425,8 +431,19 @@ export class FumiReader extends HTMLElement {
   #section = 0;
   #page = 0;
   #pages = 1;
-  #vertical = false;
-  #rtlColumns = false;
+  /**
+   * The direction the section advances in on screen: "y" (down: vertical
+   * text when paginated, horizontal text when scrolled), "x" (rightwards) or
+   * "-x" (leftwards: right-to-left text when paginated, vertical-rl text
+   * when scrolled).
+   * @type {"y" | "x" | "-x"}
+   */
+  #axis = "x";
+  /** Distance between the starts of two pages along the axis, in pixels. */
+  #stride = 1;
+  #scrolled = false;
+  #scrollTimer = 0;
+  #lastScroll = 0;
   #token = 0;
   #docUrl = "";
   /** @type {Map<string, Promise<string>>} resource path -> blob URL */
@@ -487,7 +504,7 @@ export class FumiReader extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="status" part="status"></div>`;
+    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status"></div>`;
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
       if (this.#gesture.moved) return;
@@ -507,6 +524,15 @@ export class FumiReader extends HTMLElement {
     this.spreadBox.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
     this.#wirePointers(this.spreadBox);
     this.#wireSwipe(this.spreadBox);
+    this.stripBox = /** @type {HTMLElement} */ (root.querySelector(".strip"));
+    this.stripBox.addEventListener("scroll", () => this.#onStripScroll(), { passive: true });
+    this.stripBox.addEventListener("click", (e) => {
+      const r = this.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) this.#turn("left");
+      else if (x > 2 / 3) this.#turn("right");
+      else this.#controls?.toggle();
+    });
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
@@ -549,7 +575,7 @@ export class FumiReader extends HTMLElement {
     if (name === "theme") return this.#applyTheme();
     if (name === "margin") this.#applyMargin();
     if (name === "src" && value) this.open(value).catch(() => {});
-    else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
+    else if (this.#book && this.#paged && (name === "direction" || name === "spread" || name === "flow")) this.#repaginate();
     else if (this.#book) this.#relayout();
   }
 
@@ -1024,9 +1050,11 @@ export class FumiReader extends HTMLElement {
   async next() {
     if (!this.#book || !this.#canTurn(1)) return;
     this.stopSpeaking();
+    if (this.#scrolled && !this.#paged && !this.#atEdge(1)) return this.#scrollStep(1);
+    if (this.#strip) return this.#stripStep(1);
     await this.#animate(1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread + 1);
-      if (this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
+      if (!this.#scrolled && this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
       await this.#render(this.#step(this.#section, 1), 0);
     });
   }
@@ -1035,23 +1063,27 @@ export class FumiReader extends HTMLElement {
   async prev() {
     if (!this.#book || !this.#canTurn(-1)) return;
     this.stopSpeaking();
+    if (this.#scrolled && !this.#paged && !this.#atEdge(-1)) return this.#scrollStep(-1);
+    if (this.#strip) return this.#stripStep(-1);
     await this.#animate(-1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread - 1);
-      if (this.#page > 0) return this.#show(this.#page - 1);
+      if (!this.#scrolled && this.#page > 0) return this.#show(this.#page - 1);
       await this.#render(this.#step(this.#section, -1), "last");
     });
   }
 
   /** @param {number} dir */
   #canTurn(dir) {
+    if (this.#strip) return !this.#stripAtEdge(dir);
     if (this.#paged) return this.#spread + dir >= 0 && this.#spread + dir < this.#spreads.length;
+    if (this.#scrolled && !this.#atEdge(dir)) return true;
     if (dir > 0 ? this.#page + 1 < this.#pages : this.#page > 0) return true;
     return this.#step(this.#section, dir) >= 0;
   }
 
   #animates() {
     const a = this.getAttribute("animation");
-    if (a === "none" || this.#animating) return false;
+    if (a === "none" || this.#animating || (this.#scrolled && !this.#paged)) return false;
     return typeof this.pageBox.animate === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
@@ -1300,18 +1332,39 @@ export class FumiReader extends HTMLElement {
     // columns run along the body's inline axis.
     const body = doc.body || doc.documentElement;
     const wm = getComputedStyle(body).writingMode;
-    this.#vertical = wm.startsWith("vertical") || wm.startsWith("sideways");
-    this.#rtlColumns = !this.#vertical && getComputedStyle(body).direction === "rtl";
-    css += `html { writing-mode: ${wm} !important; margin: 0 !important; padding: 0 !important;
-  width: ${W}px !important; height: ${H}px !important; overflow: hidden !important;
-  column-width: ${this.#vertical ? H : W}px !important; column-gap: ${GAP}px !important; column-fill: auto !important; }
+    const vertical = wm.startsWith("vertical") || wm.startsWith("sideways");
+    this.#scrolled = this.getAttribute("flow") === "scrolled";
+    clearTimeout(this.#scrollTimer);
+    if (this.#scrolled) {
+      // One long strip along the block axis, scrolled by the reader.
+      this.#axis = !vertical ? "y" : wm.endsWith("lr") ? "x" : "-x";
+      css += `html { writing-mode: ${wm} !important; margin: 0 !important; padding: 0 !important; scrollbar-width: none;
+  ${vertical ? `height: ${H}px !important; width: auto !important; overflow: auto hidden !important;` : `width: ${W}px !important; height: auto !important; overflow: hidden auto !important;`}
+  columns: auto !important; }
+html::-webkit-scrollbar { display: none; }
 body { margin: 0 !important; }
 img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\n`;
+    } else {
+      this.#axis = vertical ? "y" : getComputedStyle(body).direction === "rtl" ? "-x" : "x";
+      css += `html { writing-mode: ${wm} !important; margin: 0 !important; padding: 0 !important;
+  width: ${W}px !important; height: ${H}px !important; overflow: hidden !important;
+  column-width: ${vertical ? H : W}px !important; column-gap: ${GAP}px !important; column-fill: auto !important; }
+body { margin: 0 !important; }
+img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\n`;
+    }
     style.textContent = css;
 
     const root = /** @type {Element} */ (doc.scrollingElement || doc.documentElement);
-    const extent = this.#vertical ? root.scrollHeight : root.scrollWidth;
-    this.#pages = Math.max(1, Math.round((extent + GAP) / ((this.#vertical ? H : W) + GAP)));
+    const span = this.#axis === "y" ? H : W;
+    const extent = this.#axis === "y" ? root.scrollHeight : root.scrollWidth;
+    if (this.#scrolled) {
+      // A page is a screen, less a little overlap so that a line is not lost between them.
+      this.#stride = Math.max(1, span - Math.min(48, Math.round(span * 0.08)));
+      this.#pages = Math.max(1, Math.ceil(Math.max(0, extent - span) / this.#stride) + 1);
+    } else {
+      this.#stride = span + GAP;
+      this.#pages = Math.max(1, Math.round((extent + GAP) / this.#stride));
+    }
     this.#host = { W, H };
   }
 
@@ -1326,30 +1379,92 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** @param {Element} el */
   #pageOf(el) {
-    const win = /** @type {Window} */ (this.iframe.contentWindow);
     const r = el.getBoundingClientRect();
-    const { W, H } = this.#host;
-    const p = this.#vertical
-      ? Math.floor((r.top + win.scrollY) / (H + GAP))
-      : Math.floor(Math.abs(r.left + win.scrollX) / (W + GAP));
+    return this.#pageAt(this.#axis === "-x" ? r.right : this.#axis === "x" ? r.left : r.top);
+  }
+
+  /**
+   * The page holding a point, given by its viewport coordinate along the
+   * axis (x for "x"/"-x", y for "y").
+   * @param {number} c
+   */
+  #pageAt(c) {
+    const p = Math.floor((this.#offsetOf(c) + 0.5) / this.#stride);
     return Math.min(this.#pages - 1, Math.max(0, p));
+  }
+
+  /** Distance of a viewport coordinate from the start of the section, along the axis. @param {number} c */
+  #offsetOf(c) {
+    const win = /** @type {Window} */ (this.iframe.contentWindow);
+    if (this.#axis === "y") return c + win.scrollY;
+    if (this.#axis === "x") return c + win.scrollX;
+    return this.#host.W - c - win.scrollX;
+  }
+
+  /** How far the section is scrolled along the axis. */
+  #scrollPos() {
+    const win = this.iframe.contentWindow;
+    if (!win) return 0;
+    return this.#axis === "y" ? win.scrollY : this.#axis === "x" ? win.scrollX : -win.scrollX;
+  }
+
+  /** @param {number} pos */
+  #scrollTo(pos) {
+    const win = this.iframe.contentWindow;
+    if (!win) return;
+    if (this.#axis === "y") win.scrollTo({ top: pos, left: 0, behavior: "instant" });
+    else win.scrollTo({ left: this.#axis === "-x" ? -pos : pos, top: 0, behavior: "instant" });
+  }
+
+  /** Whether a scrolled section is at its start (-1) or end (1). @param {number} dir */
+  #atEdge(dir) {
+    const doc = this.iframe.contentDocument;
+    if (!doc) return true;
+    const root = /** @type {Element} */ (doc.scrollingElement || doc.documentElement);
+    const max = this.#axis === "y" ? root.scrollHeight - root.clientHeight : root.scrollWidth - root.clientWidth;
+    const pos = this.#scrollPos();
+    return dir > 0 ? pos >= max - 2 : pos <= 2;
   }
 
   /** @param {number} page */
   #show(page) {
-    const win = this.iframe.contentWindow;
-    if (!win) return;
+    if (!this.iframe.contentWindow) return;
     this.#page = Math.min(this.#pages - 1, Math.max(0, page));
-    const { W, H } = this.#host;
-    if (this.#vertical) win.scrollTo({ top: this.#page * (H + GAP), left: 0, behavior: "instant" });
-    else win.scrollTo({ left: (this.#rtlColumns ? -1 : 1) * this.#page * (W + GAP), top: 0, behavior: "instant" });
+    this.#scrollTo(this.#page * this.#stride);
+    this.#located();
+  }
+
+  /** Updates the status line after moving, and reports and saves the place. */
+  #located() {
     const n = this.#book.sections.length;
     this.status.textContent = `${this.#page + 1} / ${this.#pages}` + (n > 1 ? ` · ${this.#section + 1} / ${n}` : "");
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
     this.#scheduleSave();
   }
 
+  /** Scrolled flow: the reader scrolled; work out the page from where it is now. */
+  #onScroll() {
+    if (!this.#scrolled) return;
+    this.#lastScroll = performance.now();
+    clearTimeout(this.#scrollTimer);
+    this.#scrollTimer = window.setTimeout(() => {
+      if (!this.#scrolled || this.#paged) return;
+      const page = this.#atEdge(1) ? this.#pages - 1 : Math.min(this.#pages - 1, Math.floor((this.#scrollPos() + 2) / this.#stride));
+      this.#page = page;
+      this.#located();
+    }, 120);
+  }
+
+  /** Scrolled flow: moves a screen forward or back within the section. @param {number} dir */
+  #scrollStep(dir) {
+    const pos = Math.max(0, this.#scrollPos() + dir * this.#stride);
+    this.#scrollTo(pos);
+    this.#page = this.#atEdge(1) ? this.#pages - 1 : Math.min(this.#pages - 1, Math.floor((pos + 2) / this.#stride));
+    this.#located();
+  }
+
   #relayout() {
+    if (this.#strip) return;
     if (this.#paged) {
       const mode = this.getAttribute("spread") || "auto";
       if (mode === "auto" && this.#wantsDouble() !== this.#double) this.#repaginate();
@@ -1388,6 +1503,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     });
     doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
     doc.addEventListener("selectionchange", () => this.#onSelectionChange());
+    doc.addEventListener("scroll", () => this.#onScroll(), { passive: true });
     // Copy what the reader sees: without ruby readings in between.
     doc.addEventListener("copy", (e) => {
       const range = this.#liveSelection();
@@ -1420,8 +1536,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       this.#touch = { x: t.clientX, y: t.clientY, t: performance.now() };
     }, { passive: true });
     target.addEventListener("touchend", (e) => {
-      // Not while zoomed in (dragging pans) or pinching.
+      // Not while zoomed in (dragging pans), pinching, or scrolling a scrolled section.
       if (this.#zoom > 1 || /** @type {TouchEvent} */ (e).touches.length || this.#gesture.dist) return;
+      if (this.#scrolled && !this.#paged) return;
       const t = /** @type {TouchEvent} */ (e).changedTouches[0];
       const dx = t.clientX - this.#touch.x;
       const dy = t.clientY - this.#touch.y;
@@ -1434,6 +1551,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** @param {WheelEvent} e */
   #onWheel(e) {
+    if (this.#scrolled && !this.#paged && !e.ctrlKey) return this.#onScrollWheel(e);
+    if (this.#strip) return;
     e.preventDefault();
     if (this.#paged && e.ctrlKey) {
       // Ctrl+wheel, and trackpad pinches, zoom at the pointer.
@@ -1450,6 +1569,26 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (d > 0) this.next();
     else if (d < 0) this.prev();
+  }
+
+  /**
+   * Scrolled flow: the wheel scrolls the section (a vertical wheel moves
+   * vertical text along its lines' axis), and at either end, once the
+   * scrolling has settled, moves on to the next or previous section.
+   * @param {WheelEvent} e
+   */
+  #onScrollWheel(e) {
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (this.#axis !== "y" && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      e.preventDefault();
+      this.iframe.contentWindow?.scrollBy({ left: this.#axis === "-x" ? -e.deltaY : e.deltaY, top: 0, behavior: "instant" });
+    }
+    const dir = d > 0 ? 1 : d < 0 ? -1 : 0;
+    const now = performance.now();
+    if (!dir || !this.#atEdge(dir) || now - this.#lastScroll < 400 || now - this.#lastWheel < 700) return;
+    this.#lastWheel = now;
+    e.preventDefault();
+    dir > 0 ? this.next() : this.prev();
   }
 
   /** @param {string} href */
@@ -1487,6 +1626,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       case "ArrowRight":
         this.#turn("right");
         break;
+      case "ArrowDown":
+      case "ArrowUp": {
+        if (this.#strip) {
+          this.stripBox.scrollTop += e.key === "ArrowDown" ? 48 : -48;
+          break;
+        }
+        if (!this.#scrolled || this.#paged) return;
+        const step = (e.key === "ArrowDown" ? 1 : -1) * 48;
+        if (this.#atEdge(Math.sign(step))) step > 0 ? this.next() : this.prev();
+        else this.#scrollTo(Math.max(0, this.#scrollPos() + step));
+        break;
+      }
       case "PageDown":
       case " ":
         this.next();
@@ -1563,7 +1714,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    * @param {number} z @param {number} [clientX] @param {number} [clientY]
    */
   #setZoom(z, clientX, clientY) {
-    if (!this.#paged) return;
+    if (!this.#paged || this.#strip) return;
     const zoom = Math.min(5, Math.max(1, z));
     const r = this.getBoundingClientRect();
     // The point relative to the spread's centre, which the scale is about.
@@ -1667,7 +1818,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   async #computeSpreads() {
-    this.#double = this.#wantsDouble();
+    this.#setupStrip();
+    this.#double = !this.#strip && this.#wantsDouble();
     const n = this.#book.sections.length;
     this.#spreads = this.#double
       ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: true })
@@ -1688,6 +1840,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** Shows spread `index` (clamped). @param {number} index */
   async #renderSpread(index) {
     if (index < 0 || index >= this.#spreads.length) return;
+    if (this.#strip) return this.#stripGoTo(index);
     const token = ++this.#token;
     const pages = this.#spreads[index];
     const box = this.spreadBox;
@@ -2027,6 +2180,192 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#pdfPages.clear();
     this.#reportedFonts.clear();
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+    this.#teardownStrip();
+  }
+
+  // ---- Comics and PDF as one vertical strip (flow="scrolled") ----
+
+  /** @type {IntersectionObserver | null} */
+  #stripObserver = null;
+  /** Pages of the strip with an image or canvas, by index. @type {Set<number>} */
+  #stripLoaded = new Set();
+  #stripTimer = 0;
+  #stripToken = 0;
+
+  get #strip() {
+    return Boolean(this.#stripObserver);
+  }
+
+  /** Comics, image folders and PDF scroll as a strip; fixed-layout EPUB keeps pages. */
+  #wantsStrip() {
+    const f = this.#book?.format;
+    return this.#paged && this.getAttribute("flow") === "scrolled" && (f === "comic" || f === "images" || f === "pdf");
+  }
+
+  /** Builds or removes the strip to match the `flow` attribute. */
+  #setupStrip() {
+    if (this.#wantsStrip() === this.#strip) return;
+    if (this.#strip) return this.#teardownStrip();
+    this.#zoom = 1;
+    this.#applyZoom();
+    for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+    const sizes = this.#book.sizes || [];
+    const box = this.stripBox;
+    box.replaceChildren(
+      ...this.#book.sections.map((/** @type {any} */ _, /** @type {number} */ i) => {
+        const el = document.createElement("div");
+        el.dataset.index = String(i);
+        const w = sizes[2 * i];
+        const h = sizes[2 * i + 1];
+        if (w > 0 && h > 0) el.style.setProperty("--r", String(w / h));
+        if (this.#book.format === "pdf") el.className = "pdf-page";
+        return el;
+      }),
+    );
+    this.#stripObserver = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (e.isIntersecting) this.#stripLoad(Number(/** @type {HTMLElement} */ (e.target).dataset.index));
+      },
+      { root: box, rootMargin: "150% 0px" },
+    );
+    for (const el of box.children) this.#stripObserver.observe(el);
+    this.toggleAttribute("data-strip", true);
+  }
+
+  #teardownStrip() {
+    this.#stripObserver?.disconnect();
+    this.#stripObserver = null;
+    ++this.#stripToken;
+    for (const i of this.#stripLoaded) this.#stripRelease(i);
+    this.#stripLoaded.clear();
+    this.stripBox.replaceChildren();
+    this.removeAttribute("data-strip");
+  }
+
+  /** Puts a page's image into the strip. @param {number} index */
+  async #stripLoad(index) {
+    if (this.#stripLoaded.has(index)) return;
+    const el = /** @type {HTMLElement | undefined} */ (this.stripBox.children[index]);
+    if (!el) return;
+    this.#stripLoaded.add(index);
+    const token = this.#stripToken;
+    try {
+      if (this.#book.format === "pdf") {
+        const scale = Math.min(3, globalThis.devicePixelRatio || 1);
+        const w = Math.max(1, Math.round(el.clientWidth * scale));
+        const h = Math.max(1, Math.round(el.clientHeight * scale)) + 1;
+        const { width, height, bitmap, missing } = await this.#call("render", { index, width: w, height: h });
+        if (missing.length) this.#needFonts(missing);
+        if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return bitmap.close();
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        el.replaceChildren(canvas);
+      } else {
+        const img = new Image();
+        img.alt = "";
+        img.draggable = false;
+        img.src = await this.#imageUrl(index);
+        if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return;
+        el.replaceChildren(img);
+        if (!el.style.getPropertyValue("--r")) {
+          await img.decode().catch(() => {});
+          if (img.naturalWidth) el.style.setProperty("--r", String(img.naturalWidth / img.naturalHeight));
+        }
+      }
+    } catch (err) {
+      this.#stripLoaded.delete(index);
+      this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
+    }
+  }
+
+  /** Frees a page's image (its box keeps the page's size). @param {number} index */
+  #stripRelease(index) {
+    const el = this.stripBox.children[index];
+    const img = el?.querySelector("img");
+    el?.replaceChildren();
+    // Revoke only once a still-loading image is done with its URL.
+    const settled = img && !img.complete ? img.decode().catch(() => {}) : Promise.resolve();
+    const url = this.#fileUrls.get(index);
+    if (url) {
+      this.#fileUrls.delete(index);
+      settled.then(() => URL.revokeObjectURL(url));
+    }
+    const key = `\n${this.#book?.sections[index]?.path}`;
+    const blob = this.#urls.get(key);
+    if (blob) {
+      this.#urls.delete(key);
+      settled.then(() => blob).then((u) => u && URL.revokeObjectURL(u));
+    }
+  }
+
+  /** The first page whose bottom is below the top of the strip. */
+  #stripTop() {
+    const top = this.stripBox.getBoundingClientRect().top + 1;
+    const kids = /** @type {HTMLElement[]} */ ([...this.stripBox.children]);
+    // Pages are stacked in order: binary search for the first one still on screen.
+    let lo = 0;
+    let hi = kids.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  #onStripScroll() {
+    clearTimeout(this.#stripTimer);
+    this.#stripTimer = window.setTimeout(() => {
+      if (!this.#strip) return;
+      const index = this.#stripTop();
+      // Release pages far from the screen; the observer loads them again.
+      for (const i of [...this.#stripLoaded]) {
+        if (Math.abs(i - index) > 2 * KEEP + 2) {
+          this.#stripLoaded.delete(i);
+          this.#stripRelease(i);
+          const el = this.stripBox.children[i];
+          if (el) {
+            this.#stripObserver?.unobserve(el);
+            this.#stripObserver?.observe(el);
+          }
+        }
+      }
+      if (index !== this.#section) this.#stripLocated(index);
+    }, 120);
+  }
+
+  /** @param {number} index */
+  #stripLocated(index) {
+    this.#section = index;
+    this.#spread = index;
+    this.status.textContent = `${index + 1} / ${this.#book.sections.length}`;
+    this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
+    this.#scheduleSave();
+  }
+
+  /** Scrolls the strip to the top of a page. @param {number} index */
+  #stripGoTo(index) {
+    const el = /** @type {HTMLElement | undefined} */ (this.stripBox.children[index]);
+    if (!el) return;
+    this.stripBox.scrollTop = el.offsetTop;
+    this.#stripLocated(index);
+  }
+
+  /** Whether the strip is scrolled to its start (-1) or end (1). @param {number} dir */
+  #stripAtEdge(dir) {
+    const b = this.stripBox;
+    return dir > 0 ? b.scrollTop >= b.scrollHeight - b.clientHeight - 2 : b.scrollTop <= 2;
+  }
+
+  /** Scrolls the strip by about a screen. @param {number} dir */
+  #stripStep(dir) {
+    const b = this.stripBox;
+    b.scrollTop += dir * Math.max(1, b.clientHeight - Math.min(48, Math.round(b.clientHeight * 0.08)));
+    const index = this.#stripTop();
+    if (index !== this.#section) this.#stripLocated(index);
   }
 
   // ---- Read aloud ----
@@ -2136,11 +2475,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const doc = this.iframe.contentDocument;
     if (this.#paged || !doc?.body) return null;
     const { W, H } = this.#host;
-    // Whether a box lies entirely on an earlier page.
+    const axis = this.#axis;
+    // Whether a box lies entirely before (or after) what is on screen.
     const before = (/** @type {DOMRect} */ r) =>
-      this.#vertical ? r.bottom <= 0.5 : this.#rtlColumns ? r.left >= W - 0.5 : r.right <= 0.5;
+      axis === "y" ? r.bottom <= 0.5 : axis === "-x" ? r.left >= W - 0.5 : r.right <= 0.5;
     const after = (/** @type {DOMRect} */ r) =>
-      this.#vertical ? r.top >= H - 0.5 : this.#rtlColumns ? r.right <= 0.5 : r.left >= W - 0.5;
+      axis === "y" ? r.top >= H - 0.5 : axis === "-x" ? r.right <= 0.5 : r.left >= W - 0.5;
     const range = doc.createRange();
 
     /** @param {Node} parent @param {number[]} path */
@@ -2212,12 +2552,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** @param {DOMRect} r */
   #pageOfRect(r) {
-    const win = /** @type {Window} */ (this.iframe.contentWindow);
-    const { W, H } = this.#host;
-    const p = this.#vertical
-      ? Math.floor((r.top + r.height / 2 + win.scrollY) / (H + GAP))
-      : Math.floor(Math.abs(r.left + r.width / 2 + win.scrollX - (this.#rtlColumns ? W : 0)) / (W + GAP));
-    return Math.min(this.#pages - 1, Math.max(0, p));
+    return this.#pageAt(this.#axis === "y" ? r.top + r.height / 2 : r.left + r.width / 2);
   }
 
   /** A short text from the top of the current page, for bookmark labels. */

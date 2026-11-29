@@ -913,6 +913,113 @@ const settle = () => page.waitForTimeout(600);
   check("typography settings only for reflowable books", ui.epub === 4 && ui.comic === 0, JSON.stringify(ui));
 }
 
+// 16. Scrolled flow: one long strip per section instead of pages.
+{
+  const state = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const root = win.document.scrollingElement;
+    return { loc: r.location, x: win.scrollX, y: win.scrollY, sw: root.scrollWidth, sh: root.scrollHeight, cw: root.clientWidth, ch: root.clientHeight, cols: getComputedStyle(root).columnWidth };
+  });
+  await open("horizontal.epub");
+  await reader(() => document.querySelector("fumi-reader").setAttribute("flow", "scrolled"));
+  await settle();
+  let st = await state();
+  check("horizontal text scrolls down", st.cols === "auto" && st.sh > st.ch * 2 && st.sw === st.cw && st.loc.pages > 1, JSON.stringify(st));
+  await reader(() => document.querySelector("fumi-reader").next());
+  st = await state();
+  check("next() scrolls about a screen", st.y > st.ch * 0.8 && st.y < st.ch && st.loc.page === 1, JSON.stringify(st));
+  // Scrolling by hand updates the location.
+  const moved = relocated();
+  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentWindow.scrollTo(0, 100000));
+  const end = await moved;
+  check("scrolling to the end updates the page", end.page === end.pages - 1, JSON.stringify(end));
+  const before = (await state()).loc.section;
+  await reader(() => document.querySelector("fumi-reader").next());
+  st = await state();
+  check("next() at the end opens the next section at its top", st.loc.section === before + 1 && st.y === 0, JSON.stringify(st));
+  await reader(() => document.querySelector("fumi-reader").prev());
+  st = await state();
+  check("prev() at the top opens the previous section at its end", st.loc.section === before && st.y > 0 && st.y >= st.sh - st.ch - 2, JSON.stringify(st));
+  // The place on screen survives switching back to pages.
+  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentWindow.scrollTo(0, 0));
+  for (let i = 0; i < 3; i++) await reader(() => document.querySelector("fumi-reader").next());
+  const anchor = await reader(() => document.querySelector("fumi-reader").position);
+  await reader(() => document.querySelector("fumi-reader").removeAttribute("flow"));
+  await settle();
+  const paged = await reader(() => document.querySelector("fumi-reader").position);
+  st = await state();
+  check("switching to pages keeps the place", st.cols !== "auto" && paged.section === anchor.section && st.loc.page === 2, JSON.stringify({ anchor, paged, loc: st.loc }));
+
+  // Vertical text scrolls leftwards; the wheel moves it.
+  await open("neko-sjis.txt");
+  await reader(() => document.querySelector("fumi-reader").setAttribute("flow", "scrolled"));
+  await settle();
+  st = await state();
+  check("vertical text scrolls sideways", st.sw > st.cw * 2 && st.sh === st.ch && st.x === 0, JSON.stringify(st));
+  await reader(() => document.querySelector("fumi-reader").next());
+  st = await state();
+  check("next() moves vertical text left", st.x < -st.cw * 0.8 && st.loc.page === 1, JSON.stringify(st));
+  const box = await page.locator("fumi-reader").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const x0 = st.x;
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(300);
+  st = await state();
+  check("wheel scrolls vertical text", Math.abs(st.x - (x0 - 200)) < 2, `${x0} -> ${st.x}`);
+}
+
+// 17. Comics and PDF as one vertical strip (flow="scrolled").
+{
+  await open("manga.cbz");
+  const strip = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const box = r.shadowRoot.querySelector(".strip");
+    return {
+      on: r.hasAttribute("data-strip"),
+      pages: box.children.length,
+      loaded: [...box.children].filter((c) => c.querySelector("img, canvas")).length,
+      top: box.scrollTop,
+      max: box.scrollHeight - box.clientHeight,
+      loc: r.location,
+      spreadShown: getComputedStyle(r.shadowRoot.querySelector(".spread")).display,
+    };
+  });
+  await reader(() => document.querySelector("fumi-reader").setAttribute("flow", "scrolled"));
+  await page.waitForTimeout(500);
+  let st = await strip();
+  check("comic strip shows every page", st.on && st.pages === 10 && st.loaded >= 2 && st.loaded < 10 && st.spreadShown === "none" && st.max > 0, JSON.stringify(st));
+  if (shots) await page.screenshot({ path: `${shots}/strip.png` });
+  await reader(() => document.querySelector("fumi-reader").next());
+  await page.waitForTimeout(300);
+  st = await strip();
+  check("next() scrolls the strip", st.top > 100 && st.loc.section >= 0, JSON.stringify(st));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 6 }));
+  await page.waitForTimeout(500);
+  st = await strip();
+  check("goTo a page scrolls to it and loads it", st.loc.section === 6 && st.loaded >= 2, JSON.stringify(st));
+  const saved = await reader(() => document.querySelector("fumi-reader").position);
+  check("strip position", saved.section === 6, JSON.stringify(saved));
+  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".strip").scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  st = await strip();
+  check("scrolling the strip updates the location", st.loc.section === 0, JSON.stringify(st.loc));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 4 }));
+  await reader(() => document.querySelector("fumi-reader").removeAttribute("flow"));
+  await page.waitForTimeout(500);
+  st = await strip();
+  check("back to pages keeps the page", !st.on && st.pages === 0 && st.loc.shown.includes(4), JSON.stringify(st));
+
+  await open("sample.pdf");
+  await reader(() => document.querySelector("fumi-reader").setAttribute("flow", "scrolled"));
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".strip canvas"), null, { timeout: 10000 }).catch(() => {});
+  const pdf = await reader(() => {
+    const c = document.querySelector("fumi-reader").shadowRoot.querySelector(".strip canvas");
+    return { w: c?.width ?? 0, h: c?.height ?? 0, cls: c?.parentElement.className };
+  });
+  check("PDF strip renders pages", pdf.w > 100 && pdf.h > 50 && pdf.cls === "pdf-page", JSON.stringify(pdf));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

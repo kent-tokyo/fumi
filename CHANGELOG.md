@@ -93,6 +93,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - Typography settings for reflowable books: `font-family` (Mincho / Gothic
   presets or a font list), `line-height`, `margin` and `text-align`
   attributes, with matching rows in the display settings ([#15]).
+- Scrolled flow for reflowable books (`flow="scrolled"`): each section is
+  one strip scrolled down (horizontal text) or leftwards (vertical text),
+  with the wheel, keys, `next()` / `prev()` moving a screen at a time and
+  carrying on into the next or previous section at either end. Comics,
+  image folders and PDF scroll as one vertical strip of pages (webtoon
+  style), loading pages near the screen and releasing distant ones ([#16]).
 
 ### Changed
 
@@ -115,3 +121,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#11]: https://github.com/kent-tokyo/fumi/pull/11
 [#14]: https://github.com/kent-tokyo/fumi/pull/14
 [#15]: https://github.com/kent-tokyo/fumi/pull/15
+[#16]: https://github.com/kent-tokyo/fumi/pull/16
