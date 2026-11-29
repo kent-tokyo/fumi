@@ -1117,6 +1117,56 @@ const settle = () => page.waitForTimeout(600);
   check("no shift row in one-page view", !s.can && !s.row, JSON.stringify(s));
 }
 
+// 20. EPUB CFI: read, followed, and accepted by open().
+{
+  const { meta } = await open("horizontal.epub");
+  check("sections carry their spine CFI", meta.sections[0].cfi === "/6/2[c1]" && meta.sections[1].cfi === "/6/4[c2]", JSON.stringify(meta.sections));
+  const at = (cfi) => page.evaluate(async (c) => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(c);
+    return r.location;
+  }, cfi);
+  let loc = await at("epubcfi(/6/4[c2]!/4/2[s2])");
+  check("goTo an element CFI", loc.section === 1 && loc.page === 0, JSON.stringify(loc));
+  loc = await at("epubcfi(/6/2[c2]!/4/2)");
+  check("the id assertion wins over a stale step", loc.section === 1, JSON.stringify(loc));
+  const here = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo({ section: 1, page: 3 });
+    return { cfi: r.cfi, pos: r.position, loc: r.location };
+  });
+  check("cfi of the current page", /^epubcfi\(\/6\/4\[c2\]!\/4\/\d+\/1:\d+\)$/.test(here.cfi) && here.pos.cfi === here.cfi, JSON.stringify(here));
+  await at({ section: 0 });
+  loc = await at({ cfi: here.cfi });
+  check("goTo({ cfi }) returns to the page", loc.section === 1 && loc.page === here.loc.page, JSON.stringify(loc));
+  const reopened = await page.evaluate(async ([src, cfi]) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    await r.open(src, { position: cfi });
+    return r.location;
+  }, [`${base}/test/fixtures/horizontal.epub`, here.cfi]);
+  check("open() starts at a CFI", reopened.section === 1 && reopened.page === here.loc.page, JSON.stringify(reopened));
+  const hl = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo({ section: 0 });
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const text = doc.querySelector("p").firstChild;
+    const range = doc.createRange();
+    range.setStart(text, 4);
+    range.setEnd(text, 9);
+    doc.getSelection().removeAllRanges();
+    doc.getSelection().addRange(range);
+    const h = await r.addHighlight();
+    await r.goTo({ section: 1 });
+    await r.goTo(h.cfi);
+    return { cfi: h.cfi, text: h.text, loc: r.location };
+  });
+  check("highlights carry a range CFI", hl.cfi === "epubcfi(/6/2[c1]!/4/4,/1:4,/1:9)" && hl.text === "quick", JSON.stringify(hl));
+  check("a range CFI goes to its start", hl.loc.section === 0, JSON.stringify(hl.loc));
+  await open("manga.cbz");
+  check("no CFI for comics", await page.evaluate(() => document.querySelector("fumi-reader").cfi) === null);
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

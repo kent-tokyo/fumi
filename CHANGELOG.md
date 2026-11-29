@@ -112,6 +112,11 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - `spreadShift`: two-page spreads can pair one page later (the cover joins
   page 2), for scans whose spreads come out split; remembered per book, with
   a "Page pairs" row in the display settings ([#18]).
+- EPUB CFI for exchanging positions with other EPUB readers: `cfi` (and
+  `position.cfi`) for the current place, a range CFI on each new highlight,
+  and `goTo()` / `open(src, { position })` accepting one, with id
+  assertions preferred over stale steps; `fumi-epub` records the CFI steps
+  of `<spine>` and each `<itemref>` ([#18]).
 
 ### Changed
 

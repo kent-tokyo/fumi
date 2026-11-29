@@ -79,7 +79,8 @@ function decodeText(bytes) {
 function metadata(b) {
   const sections = [];
   for (let i = 0; i < b.sectionCount; i++) {
-    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i) });
+    const cfi = b.sectionCfi(i);
+    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(cfi && { cfi }) });
   }
   return {
     format: b.format,

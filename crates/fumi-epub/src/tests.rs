@@ -103,6 +103,10 @@ fn epub3_spine() {
     assert_eq!(s[2].spread, Some(PageSpread::Right));
     assert!(s[0].fixed_layout && !s[2].fixed_layout);
     assert!(!s[3].linear);
+    // CFI steps count every itemref, including the one with a missing item.
+    let steps: Vec<_> = s.iter().map(|i| i.cfi_step).collect();
+    assert_eq!(steps, [2, 4, 6, 10]);
+    assert_eq!(book.package.spine_cfi_step, 6);
     assert_eq!(&*book.read_spine(1).unwrap(), b"<html>2</html>");
     assert_eq!(book.page_progression(), PageProgression::Rtl);
 }

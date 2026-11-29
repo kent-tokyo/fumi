@@ -267,6 +267,132 @@ function nodeAt(root, path) {
   return node;
 }
 
+// ---- EPUB CFI (https://idpf.org/epub/linking/cfi/) ----
+
+/** @param {string} s */
+const cfiEscape = (s) => s.replace(/[\^[\](),;=]/g, "^$&");
+
+/** @param {Node} n */
+const isText = (n) => n.nodeType === Node.TEXT_NODE || n.nodeType === Node.CDATA_SECTION_NODE;
+
+/**
+ * CFI steps from the document element down to a point: an element, or a
+ * character in a text node (adjacent text nodes count as one chunk).
+ * @param {Node} node @param {number} offset
+ * @returns {{ steps: string[], offset: number | null }}
+ */
+function cfiSteps(node, offset) {
+  /** @type {string[]} */
+  const steps = [];
+  /** @type {Node | null} */
+  let n = node;
+  let chars = null;
+  if (n.nodeType === Node.ELEMENT_NODE && n.childNodes.length && offset > 0) {
+    // A boundary inside an element: the child after it.
+    const child = n.childNodes[Math.min(offset, n.childNodes.length) - 1];
+    if (offset < n.childNodes.length) {
+      n = n.childNodes[offset];
+      offset = 0;
+    } else if (isText(child)) {
+      n = child;
+      offset = /** @type {Text} */ (child).length;
+    }
+  }
+  if (isText(n)) {
+    let before = 0;
+    for (let p = n.previousSibling; p && isText(p); p = p.previousSibling) before += /** @type {Text} */ (p).length;
+    let elements = 0;
+    for (let p = n.previousSibling; p; p = p.previousSibling) if (p.nodeType === Node.ELEMENT_NODE) elements++;
+    steps.push(`/${2 * elements + 1}`);
+    chars = before + offset;
+    n = n.parentNode;
+  }
+  for (; n && n.nodeType === Node.ELEMENT_NODE && n.parentNode?.nodeType === Node.ELEMENT_NODE; n = n.parentNode) {
+    const el = /** @type {Element} */ (n);
+    let k = 1;
+    for (let p = el.previousElementSibling; p; p = p.previousElementSibling) k++;
+    steps.push(`/${2 * k}${el.id ? `[${cfiEscape(el.id)}]` : ""}`);
+  }
+  return { steps: steps.reverse(), offset: chars };
+}
+
+/**
+ * Splits a CFI on a separator outside assertions and escapes.
+ * @param {string} s @param {string} sep
+ */
+function cfiSplit(s, sep) {
+  const out = [""];
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "^") {
+      out[out.length - 1] += c + (s[++i] ?? "");
+      continue;
+    }
+    if (c === "[") depth++;
+    if (c === "]") depth--;
+    if (c === sep && !depth) out.push("");
+    else out[out.length - 1] += c;
+  }
+  return out;
+}
+
+/**
+ * Parses a path such as `/4/2[intro]/1:12` into steps and a character offset.
+ * Spatial and temporal offsets and side bias are ignored.
+ * @param {string} path
+ */
+function cfiParse(path) {
+  /** @type {{ index: number, id: string }[]} */
+  const steps = [];
+  let offset = 0;
+  const re = /\/(\d+)(?:\[((?:\^.|[^\]])*)\])?|:(\d+)(?:\[(?:\^.|[^\]])*\])?|[~@][\d.:]+/gy;
+  let m;
+  while ((m = re.exec(path))) {
+    if (m[1] !== undefined) steps.push({ index: Number(m[1]), id: (m[2] ?? "").split(";")[0].replace(/\^(.)/g, "$1") });
+    else if (m[3] !== undefined) offset = Number(m[3]);
+    if (re.lastIndex === path.length) break;
+  }
+  return { steps, offset };
+}
+
+/**
+ * Finds the point a CFI path names in a document.
+ * @param {Document} doc @param {{ index: number, id: string }[]} steps @param {number} offset
+ * @returns {{ node: Node, offset: number } | null}
+ */
+function cfiResolve(doc, steps, offset) {
+  /** @type {Node | null} */
+  let node = doc.documentElement;
+  for (const step of steps) {
+    if (!node) return null;
+    if (step.index % 2 === 0) {
+      const el = /** @type {Element} */ (node).children[step.index / 2 - 1];
+      // The id assertion wins when the structure has drifted.
+      node = el && (!step.id || el.id === step.id) ? el : (step.id && doc.getElementById(step.id)) || el || null;
+      continue;
+    }
+    // A text chunk: after the ((index - 1) / 2)th element child.
+    let elements = (step.index - 1) / 2;
+    /** @type {Node | null} */
+    let n = node.firstChild;
+    while (n && elements > 0) {
+      if (n.nodeType === Node.ELEMENT_NODE) elements--;
+      n = n.nextSibling;
+    }
+    /** @type {Text | null} */
+    let last = null;
+    for (; n && n.nodeType !== Node.ELEMENT_NODE; n = n.nextSibling) {
+      if (!isText(n)) continue;
+      last = /** @type {Text} */ (n);
+      if (offset <= last.length) return { node: last, offset };
+      offset -= last.length;
+    }
+    return last ? { node: last, offset: last.length } : { node, offset: 0 };
+  }
+  return node ? { node, offset: 0 } : null;
+}
+
 /**
  * The text of a range as a reader sees it: ruby readings (<rt>, <rp>)
  * left out, runs of white space collapsed.
@@ -710,12 +836,60 @@ export class FumiReader extends HTMLElement {
     if (this.#paged) return { section: this.#section, progress: n > 1 ? this.#section / (n - 1) : 0 };
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
     const anchor = this.#captureAnchor();
+    const cfi = this.#cfiAt(this.#section, anchor && cfiSteps(anchor.node, anchor.offset));
     return {
       section: this.#section,
       fraction,
       ...(anchor && { anchor: anchor.path, offset: anchor.offset }),
+      ...(cfi && { cfi }),
       progress: this.progress,
     };
+  }
+
+  /**
+   * The current location as an EPUB CFI (`epubcfi(/6/4[ch1]!/4/2/1:10)`),
+   * for exchanging positions with other EPUB readers; null for other formats.
+   * `goTo()` and `open(src, { position })` accept one back.
+   */
+  get cfi() {
+    if (!this.#book) return null;
+    if (this.#paged) return this.#cfiAt(this.location.section, null);
+    const anchor = this.#captureAnchor();
+    return this.#cfiAt(this.#section, anchor && cfiSteps(anchor.node, anchor.offset));
+  }
+
+  /**
+   * @param {number} section
+   * @param {{ steps: string[], offset: number | null } | null} point
+   */
+  #cfiAt(section, point) {
+    const base = this.#book?.sections[section]?.cfi;
+    if (!base) return null;
+    if (!point) return `epubcfi(${base})`;
+    return `epubcfi(${base}!${point.steps.join("")}${point.offset === null ? "" : `:${point.offset}`})`;
+  }
+
+  /**
+   * An EPUB CFI as a position: the section, plus the path in its document,
+   * resolved once the document is loaded. A range CFI names its start.
+   * @param {string} cfi
+   * @returns {{ section: number, cfi: string } | null}
+   */
+  #fromCfi(cfi) {
+    const m = /^\s*epubcfi\((.*)\)\s*$/s.exec(cfi);
+    if (!m || !this.#book) return null;
+    const parts = cfiSplit(m[1], ",");
+    const [pkg, ...rest] = cfiSplit(parts.length === 3 ? parts[0] + parts[1] : parts[0], "!");
+    const spine = cfiParse(pkg).steps;
+    const item = spine[1];
+    if (!item) return null;
+    const sections = this.#book.sections;
+    let section = sections.findIndex((/** @type {any} */ s) => s.cfi && cfiParse(s.cfi).steps[1]?.index === item.index);
+    if (item.id) {
+      const byId = sections.findIndex((/** @type {any} */ s) => s.cfi && cfiParse(s.cfi).steps[1]?.id === item.id);
+      if (byId >= 0) section = byId;
+    }
+    return section < 0 ? null : { section, cfi: rest.join("!") };
   }
 
   /** How far through the book the current page is, from 0 to 1. */
@@ -908,6 +1082,7 @@ export class FumiReader extends HTMLElement {
       note,
       created: new Date().toISOString(),
       position: { section: this.#section, anchor: start, offset: range.startOffset },
+      ...(this.#rangeCfi(range) && { cfi: this.#rangeCfi(range) }),
     };
     this.#highlights.push(highlight);
     this.#sortHighlights();
@@ -951,6 +1126,22 @@ export class FumiReader extends HTMLElement {
     this.dispatchEvent(new CustomEvent("fumi-highlights", { detail: this.highlights }));
     clearTimeout(this.#saveTimer);
     await this.#save();
+  }
+
+  /**
+   * A range CFI (`epubcfi(/6/4!/4/2,/1:3,/1:9)`) for a range in the current section.
+   * @param {Range} range
+   */
+  #rangeCfi(range) {
+    const base = this.#book?.sections[this.#section]?.cfi;
+    if (!base) return null;
+    const a = cfiSteps(range.startContainer, range.startOffset);
+    const b = cfiSteps(range.endContainer, range.endOffset);
+    let common = 0;
+    // Keep at least one step on each side.
+    while (common < a.steps.length - 1 && common < b.steps.length - 1 && a.steps[common] === b.steps[common]) common++;
+    const local = (/** @type {typeof a} */ p) => p.steps.slice(common).join("") + (p.offset === null ? "" : `:${p.offset}`);
+    return `epubcfi(${base}!${a.steps.slice(0, common).join("")},${local(a)},${local(b)})`;
   }
 
   /** The DOM range of a highlight in the current section's document. @param {any} h @param {Document} doc */
@@ -1088,7 +1279,7 @@ export class FumiReader extends HTMLElement {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
         this.dataset.format = this.#book.format;
         const saved = await this.#loadSaved();
-        await this.#startPaged(options.position ?? saved?.position);
+        await this.#startPaged(this.#position(options.position) ?? saved?.position);
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
         return;
       }
@@ -1108,7 +1299,7 @@ export class FumiReader extends HTMLElement {
       this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
       this.dataset.format = this.#book.format;
       const saved = await this.#loadSaved();
-      const start = options.position ?? saved?.position;
+      const start = this.#position(options.position) ?? saved?.position;
       if (this.#book.fixedLayout) {
         await this.#startPaged(start);
       } else if (start && this.#book.sections[start.section]) {
@@ -1122,6 +1313,17 @@ export class FumiReader extends HTMLElement {
       this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
       throw err;
     }
+  }
+
+  /**
+   * A position as given to `open()` or `goTo()`, with an EPUB CFI (a string
+   * or `{ cfi }`) turned into a section and a path to resolve.
+   * @param {any} pos
+   */
+  #position(pos) {
+    if (typeof pos === "string") return this.#fromCfi(pos);
+    if (pos && typeof pos.cfi === "string" && typeof pos.section !== "number") return this.#fromCfi(pos.cfi);
+    return pos;
   }
 
   /** Turns to the next page (or the start of the next section). */
@@ -1197,13 +1399,19 @@ export class FumiReader extends HTMLElement {
   }
 
   /**
-   * Goes to a section and page, a saved `position` (or a bookmark's), or a
-   * path such as a TOC entry's href.
-   * @param {{ section: number, page?: number, fraction?: number, anchor?: number[], offset?: number } | string} target
+   * Goes to a section and page, a saved `position` (or a bookmark's), a
+   * path such as a TOC entry's href, or an EPUB CFI (`"epubcfi(…)"` or
+   * `{ cfi }`).
+   * @param {{ section: number, page?: number, fraction?: number, anchor?: number[], offset?: number } | { cfi: string } | string} target
    */
   async goTo(target) {
     if (!this.#book) return;
     this.stopSpeaking();
+    if ((typeof target === "string" && target.trimStart().startsWith("epubcfi(")) || (typeof target === "object" && target && "cfi" in target && !("section" in target))) {
+      const pos = this.#position(target);
+      if (!pos) return;
+      target = pos;
+    }
     if (typeof target === "string") {
       // TOC hrefs are full paths inside the book.
       const { section, fragment } = await this.#call("locate", { base: "", href: target });
@@ -1217,7 +1425,7 @@ export class FumiReader extends HTMLElement {
       return this.#renderSpread(this.#spreadOf(target.section));
     }
     if ("occurrence" in target && "query" in target) await this.#render(target.section, target);
-    else if ("anchor" in target || "fraction" in target) await this.#render(target.section, target);
+    else if ("anchor" in target || "fraction" in target || "cfi" in target) await this.#render(target.section, target);
     else await this.#render(target.section, target.page ?? 0);
   }
 
@@ -2718,10 +2926,16 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /**
    * The page of the current section that a saved position points at.
-   * @param {{ fraction?: number, anchor?: number[], offset?: number }} pos
+   * @param {{ fraction?: number, anchor?: number[], offset?: number, cfi?: string }} pos
    */
   #pageOfPosition(pos) {
     const doc = this.iframe.contentDocument;
+    if (doc?.body && typeof pos.cfi === "string" && !Array.isArray(pos.anchor)) {
+      const at = pos.cfi.includes("!") || pos.cfi.startsWith("/") ? cfiParse(pos.cfi.slice(pos.cfi.indexOf("!") + 1)) : null;
+      const hit = at && at.steps.length ? cfiResolve(doc, at.steps, at.offset) : null;
+      const path = hit && (doc.body.contains(hit.node) ? nodePath(doc.body, hit.node) : null);
+      if (hit && path) pos = { ...pos, anchor: path, offset: hit.offset };
+    }
     if (doc?.body && Array.isArray(pos.anchor)) {
       /** @type {Node | null} */
       let node = doc.body;

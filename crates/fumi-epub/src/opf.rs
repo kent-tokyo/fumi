@@ -38,6 +38,8 @@ enum Field {
 
 struct RawItemref {
     idref: String,
+    /// EPUB CFI step of the `<itemref>` within `<spine>`.
+    step: usize,
     linear: bool,
     properties: Vec<String>,
 }
@@ -57,12 +59,23 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
     let mut field_id: Option<String> = None;
     let mut text = String::new();
     let mut in_metadata = false;
+    // Element depth (the root is 1) and element children of the root, for
+    // EPUB CFI steps.
+    let mut depth = 0usize;
+    let mut root_children = 0usize;
+    let mut in_spine = false;
 
     loop {
         let ev = r.read_event().map_err(|e| Error::Xml(e.to_string()))?;
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(ev, Event::Empty(_));
+                if depth == 1 {
+                    root_children += 1;
+                }
+                if !empty {
+                    depth += 1;
+                }
                 match local(e.name().into_inner()) {
                     b"package" => {
                         pkg.version = attr(e, "version").unwrap_or_default();
@@ -100,11 +113,14 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                         });
                     }
                     b"spine" => {
+                        pkg.spine_cfi_step = 2 * root_children;
+                        in_spine = !empty;
                         pkg.page_progression = attr(e, "page-progression-direction")
                             .and_then(|v| PageProgression::from_epub_attr(&v));
                     }
-                    b"itemref" => itemrefs.push(RawItemref {
+                    b"itemref" if in_spine => itemrefs.push(RawItemref {
                         idref: attr(e, "idref").unwrap_or_default(),
+                        step: 2 * (itemrefs.len() + 1),
                         linear: attr(e, "linear").as_deref() != Some("no"),
                         properties: split(attr(e, "properties")),
                     }),
@@ -119,7 +135,11 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
             Event::CData(t) if field != Field::None => text.push_str(&t.xml10_content()),
             Event::GeneralRef(r) if field != Field::None => push_ref(&mut text, &r),
             Event::End(e) => {
+                depth = depth.saturating_sub(1);
                 let name = local(e.name().into_inner()).to_vec();
+                if name == b"spine" {
+                    in_spine = false;
+                }
                 let value = text.trim().to_owned();
                 match field {
                     Field::Title if meta.title.is_empty() => meta.title = value,
@@ -178,6 +198,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
         pkg.spine.push(SpineItem {
             manifest,
             linear: it.linear,
+            cfi_step: it.step,
             spread,
             fixed_layout,
         });

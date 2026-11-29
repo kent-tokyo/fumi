@@ -347,6 +347,31 @@ impl Book {
         }
     }
 
+    /// The EPUB CFI path to spine item `index` in the package document, such
+    /// as `/6/4[chap01]`; empty for other formats.
+    #[wasm_bindgen(js_name = sectionCfi)]
+    pub fn section_cfi(&self, index: usize) -> String {
+        let Inner::Epub(e) = &self.inner else {
+            return String::new();
+        };
+        let Some(item) = e.package.spine.get(index) else {
+            return String::new();
+        };
+        let id = &e.package.manifest[item.manifest].id;
+        let mut out = format!("/{}/{}", e.package.spine_cfi_step, item.cfi_step);
+        if !id.is_empty() {
+            out.push('[');
+            for c in id.chars() {
+                if matches!(c, '^' | '[' | ']' | '(' | ')' | ',' | ';' | '=') {
+                    out.push('^');
+                }
+                out.push(c);
+            }
+            out.push(']');
+        }
+        out
+    }
+
     /// Resolves `href` against `base` (both paths inside the book).
     pub fn resolve(&self, base: &str, href: &str) -> String {
         fumi_epub::resolve(base, href)

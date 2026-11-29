@@ -73,6 +73,8 @@ reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
 reader.location;    // { section, page, pages }; fixed layout adds { spread, spreads, shown }
 reader.position;    // JSON-serializable position, for goTo() or open(src, { position })
+reader.cfi;         // EPUB: the position as an EPUB CFI, e.g. "epubcfi(/6/4[ch1]!/4/2/1:10)"
+reader.goTo("epubcfi(/6/4[ch1]!/4/2/1:10)"); // or { cfi }, or open(src, { position: cfi })
 reader.progress;    // 0–1 through the whole book (sections weighted by length)
 await reader.goToProgress(0.5);
 reader.zoom = 2;    // comics, PDF and fixed layout: 1 fits the page, up to 5
@@ -96,7 +98,7 @@ reader.goTo(bookmark.position);
 // Highlights and notes (reflowable books: EPUB and Aozora Bunko)
 reader.selection;                            // { text, rect } of the selected text, or null
 await reader.addHighlight({ color: "green", note: "" }); // from the selection; yellow, green, blue or pink
-reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position }]
+reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position, cfi }]
 await reader.updateHighlight(id, { color, note });
 await reader.removeHighlight(id);
 reader.goTo(highlight.position);

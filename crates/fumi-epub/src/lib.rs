@@ -101,6 +101,9 @@ pub struct SpineItem {
     pub manifest: usize,
     /// `linear="no"` items are auxiliary content outside the main flow.
     pub linear: bool,
+    /// The EPUB CFI step of this item's `<itemref>` within `<spine>` (2 for
+    /// the first, counting items whose manifest entry is missing).
+    pub cfi_step: usize,
     /// Requested spread position, if any.
     pub spread: Option<PageSpread>,
     /// Whether this page is fixed-layout (from the package default or the
@@ -133,6 +136,8 @@ pub struct Package {
     pub manifest: Vec<ManifestItem>,
     /// Reading order.
     pub spine: Vec<SpineItem>,
+    /// The EPUB CFI step of `<spine>` within `<package>` (usually 6).
+    pub spine_cfi_step: usize,
     /// `page-progression-direction` on `<spine>`, if declared.
     pub page_progression: Option<PageProgression>,
     /// Whether the whole book is fixed-layout (`rendition:layout` =
