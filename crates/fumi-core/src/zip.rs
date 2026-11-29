@@ -245,8 +245,10 @@ fn parse_zip64_extra(
         };
         if id == 0x0001 {
             let mut fields = body
-                .chunks_exact(8)
-                .map(|c| u64::from_le_bytes(c.try_into().unwrap_or([0; 8])));
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| u64::from_le_bytes(*c));
             for target in [uncompressed, compressed, offset] {
                 if *target == 0xFFFF_FFFF {
                     match fields.next() {
