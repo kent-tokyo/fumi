@@ -11,7 +11,7 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 - **Ruby** (ルビ / 注音 / 루비) for readings and glosses
 - **Right-to-left page progression** and **two-page spreads** for
   right-bound books and manga
-- **CJK-aware text handling**: Shift_JIS and other legacy encodings, native
+- **CJK-aware text handling**: Shift_JIS text, native
   Aozora Bunko (青空文庫) support, and CJK PDFs via
   [harumi](https://github.com/kent-tokyo/harumi)
 
