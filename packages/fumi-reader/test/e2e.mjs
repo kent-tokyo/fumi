@@ -37,8 +37,9 @@ function check(name, cond, info = "") {
   if (!cond) failed++;
 }
 
-async function open(file) {
+async function open(file, { keepStorage = false } = {}) {
   await page.goto(`${base}/demo/index.html`);
+  if (!keepStorage) await page.evaluate(() => localStorage.clear());
   const t0 = Date.now();
   const meta = await page.evaluate(async (src) => {
     const r = document.querySelector("fumi-reader");
@@ -230,6 +231,142 @@ const setAttr = (name, value) => page.evaluate(([n, v]) => {
   check("folder of images", meta.format === "images" && meta.sections.map((s) => s.path).join() === "p1.png,p2.png,p10.png", JSON.stringify(meta.sections));
   const f = await paged();
   check("folder page shown", f.loaded && f.kinds[0] === "IMG");
+}
+
+// 8. Reading position: saved, restored, stable across font size changes.
+const reader = (fn, arg) => page.evaluate(fn, arg);
+const settle = () => page.waitForTimeout(600);
+{
+  const { meta } = await open("horizontal.epub");
+  check("book id", /^[0-9a-f]{16}$/.test(meta.id), meta.id);
+  for (let i = 0; i < 3; i++) await reader(() => document.querySelector("fumi-reader").next());
+  await settle();
+  const saved = await reader((id) => JSON.parse(localStorage.getItem(`fumi:${id}`)), meta.id);
+  check("position saved", saved?.position?.section === 0 && Array.isArray(saved.position.anchor), JSON.stringify(saved?.position));
+  const { meta: again } = await open("horizontal.epub", { keepStorage: true });
+  let loc = await reader(() => document.querySelector("fumi-reader").location);
+  check("position restored", again.id === meta.id && loc.page === 3, JSON.stringify(loc));
+
+  // The first character on screen stays on screen when the font grows.
+  const visible = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const pos = r.position;
+    return { pos, page: r.location.page };
+  });
+  const before = await visible();
+  await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return new Promise((res) => {
+      r.addEventListener("fumi-relocate", res, { once: true });
+      r.setAttribute("font-size", "150%");
+    });
+  });
+  const stillVisible = await reader((pos) => {
+    const r = document.querySelector("fumi-reader");
+    const frame = r.shadowRoot.querySelector("iframe");
+    const doc = frame.contentDocument;
+    let node = doc.body;
+    for (const i of pos.anchor) node = node.childNodes[i];
+    const range = doc.createRange();
+    range.setStart(node, pos.offset);
+    range.setEnd(node, pos.offset + 1);
+    const rect = range.getClientRects()[0];
+    return { left: rect.left, width: frame.clientWidth, page: r.location.page, pages: r.location.pages };
+  }, before.pos);
+  check("anchor survives font size change", stillVisible.left >= 0 && stillVisible.left < stillVisible.width && stillVisible.page !== before.page, JSON.stringify(stillVisible));
+
+  // Bookmarks.
+  const bm = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const events = [];
+    r.addEventListener("fumi-bookmarks", (e) => events.push(e.detail.length));
+    const b = await r.addBookmark("note");
+    const again = await r.addBookmark();
+    return { b, same: again.id === b.id, here: !!r.bookmarkHere(), events, count: r.bookmarks.length };
+  });
+  check("bookmark added", bm.count === 1 && bm.same && bm.here && bm.b.label.length > 5 && bm.b.note === "note", JSON.stringify(bm));
+  check("fumi-bookmarks event", JSON.stringify(bm.events) === "[1]", JSON.stringify(bm.events));
+  const moved = await reader(async (b) => {
+    const r = document.querySelector("fumi-reader");
+    await r.next();
+    const away = r.bookmarkHere();
+    await r.goTo(b.position);
+    return { away, back: r.bookmarkHere()?.id === b.id };
+  }, bm.b);
+  check("goTo(bookmark.position)", moved.away === null && moved.back, JSON.stringify(moved));
+  await open("horizontal.epub", { keepStorage: true });
+  const kept = await reader(() => document.querySelector("fumi-reader").bookmarks.length);
+  check("bookmarks persist", kept === 1, `${kept}`);
+  const toggled = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(r.bookmarks[0].position);
+    const off = await r.toggleBookmark();
+    return { off, n: r.bookmarks.length };
+  });
+  check("toggleBookmark removes", toggled.off === false && toggled.n === 0, JSON.stringify(toggled));
+}
+
+// 9. Comics remember the page; no-persist and custom storage.
+{
+  await open("manga.cbz");
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 7 }));
+  await settle();
+  await open("manga.cbz", { keepStorage: true });
+  const loc = await reader(() => document.querySelector("fumi-reader").location);
+  check("comic page restored", loc.shown.includes(7), JSON.stringify(loc));
+
+  await page.goto(`${base}/demo/index.html`);
+  const res = await reader(async (src) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("no-persist", "");
+    await r.open(src);
+    await r.next();
+    await r.addBookmark();
+    await new Promise((res) => setTimeout(res, 600));
+    const plain = localStorage.length;
+    r.removeAttribute("no-persist");
+    const calls = [];
+    const db = new Map([[`fumi:${r.book.id}`, { position: { section: 1 }, bookmarks: [] }]]);
+    r.storage = {
+      get: async (k) => (calls.push(`get ${k.slice(0, 5)}`), db.get(k)),
+      set: async (k, v) => (calls.push(`set ${v.position.section}`), db.set(k, v)),
+    };
+    await r.open(src);
+    const start = r.location.section;
+    await r.next();
+    await new Promise((res) => setTimeout(res, 600));
+    return { plain, start, calls };
+  }, `${base}/test/fixtures/vertical.epub`);
+  check("no-persist stores nothing", res.plain === 0, `${res.plain}`);
+  check("custom storage", res.start === 1 && res.calls[0] === "get fumi:" && res.calls.at(-1)?.startsWith("set"), JSON.stringify(res));
+}
+
+// 10. Vertical text: the anchor also survives a font size change.
+{
+  await open("neko-sjis.txt");
+  await reader(() => document.querySelector("fumi-reader").next());
+  const pos = await reader(() => document.querySelector("fumi-reader").position);
+  await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return new Promise((res) => {
+      r.addEventListener("fumi-relocate", res, { once: true });
+      r.setAttribute("font-size", "140%");
+    });
+  });
+  const v = await reader((pos) => {
+    const r = document.querySelector("fumi-reader");
+    const frame = r.shadowRoot.querySelector("iframe");
+    const doc = frame.contentDocument;
+    let node = doc.body;
+    for (const i of pos.anchor) node = node.childNodes[i];
+    const range = doc.createRange();
+    range.setStart(node, pos.offset);
+    range.setEnd(node, pos.offset + 1);
+    const rect = range.getClientRects()[0];
+    return { top: rect.top, height: frame.clientHeight, loc: r.location };
+  }, pos);
+  check("vertical anchor survives font size change", Array.isArray(pos.anchor) && v.top >= 0 && v.top < v.height, JSON.stringify({ pos, v }));
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));

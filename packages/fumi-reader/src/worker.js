@@ -2,7 +2,7 @@
 // Runs the Rust/WASM core off the main thread. Every message is answered
 // with { id, ok, value } or { id, ok: false, error }.
 
-import init, { Book, detect, aozoraTextEntry, imageSize, pairSpreads, sortNatural } from "./wasm/fumi_wasm.js";
+import init, { Book, detect, aozoraTextEntry, fingerprint, imageSize, pairSpreads, sortNatural } from "./wasm/fumi_wasm.js";
 
 /** @type {Promise<unknown>} */
 const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
@@ -82,7 +82,13 @@ const handlers = {
     } else {
       throw new Error(`unsupported format: ${kind}`);
     }
-    return metadata(book);
+    // A content fingerprint keys saved positions and bookmarks.
+    return { id: fingerprint(data), ...metadata(book) };
+  },
+
+  /** @param {{ text: string }} msg */
+  fingerprint({ text }) {
+    return fingerprint(new TextEncoder().encode(text));
   },
 
   /** @param {{ index: number }} msg */
