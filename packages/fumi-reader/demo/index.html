@@ -17,11 +17,14 @@
 <body>
 <header>
   <h1>fumi</h1>
-  <input type="file" id="file" accept=".epub,.zip,.txt,.html">
+  <input type="file" id="file" accept=".epub,.zip,.cbz,.txt,.html" title="Open a book">
+  <label>Folder <input type="file" id="folder" webkitdirectory multiple title="Open a folder of images"></label>
   <select id="toc"><option value="">Contents</option></select>
   <button id="prev">Prev</button><button id="next">Next</button>
   <label>Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
   <label>Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
+  <label>Spread <select id="spread"><option value="">auto</option><option>single</option><option>double</option></select></label>
+  <label>Direction <select id="dir"><option value="">book</option><option>rtl</option><option>ltr</option></select></label>
   <span id="meta"></span>
 </header>
 <fumi-reader id="reader"></fumi-reader>
@@ -29,6 +32,10 @@
   const reader = document.getElementById("reader");
   const $ = (id) => document.getElementById(id);
   $("file").onchange = (e) => e.target.files[0] && reader.open(e.target.files[0]);
+  $("folder").onchange = (e) => e.target.files.length && reader.open(e.target.files);
+  const attr = (name) => (e) => e.target.value ? reader.setAttribute(name, e.target.value) : reader.removeAttribute(name);
+  $("spread").onchange = attr("spread");
+  $("dir").onchange = attr("direction");
   $("prev").onclick = () => reader.prev();
   $("next").onclick = () => reader.next();
   $("size").onchange = (e) => reader.setAttribute("font-size", e.target.value);

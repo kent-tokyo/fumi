@@ -57,3 +57,38 @@ with zipfile.ZipFile(out / "horizontal.epub", "w", zipfile.ZIP_DEFLATED) as z:
     for n in ("ch1", "ch2"):
         z.writestr(f"OEBPS/text/{n}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>{n}</title></head><body><h1 id="s2">{n}</h1>{eng * 20}</body></html>')
 print("fixtures written to", out)
+
+# Comic: right-to-left manga CBZ with a cover, a landscape two-page scan and
+# naturally numbered pages (p2 before p10).
+info = """<?xml version="1.0"?>
+<ComicInfo><Series>Neko</Series><Number>1</Number><Writer>fumi</Writer>
+<LanguageISO>ja</LanguageISO><Manga>YesAndRightToLeft</Manga></ComicInfo>"""
+with zipfile.ZipFile(out / "manga.cbz", "w", zipfile.ZIP_STORED) as z:
+    z.writestr("ComicInfo.xml", info)
+    for i in range(1, 11):
+        wide = i == 6
+        z.writestr(f"neko/p{i}.png", png(600 if wide else 300, 450, (20 * i, 100, 255 - 20 * i)))
+    z.writestr("neko/.DS_Store", b"junk")
+
+# Fixed-layout EPUB: right-to-left, explicit page-spread properties.
+pages = [("left", 1), ("right", 2), ("left", 3), ("right", 4), ("left", 5)]
+fxl_items = "".join(
+    f'<item id="p{n}" href="p{n}.xhtml" media-type="application/xhtml+xml"/><item id="i{n}" href="i{n}.png" media-type="image/png"/>'
+    for _, n in pages
+)
+fxl_spine = "".join(f'<itemref idref="p{n}" properties="page-spread-{side}"/>' for side, n in pages)
+fxl_opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" prefix="rendition: http://www.idpf.org/vocab/rendition/#">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">fxl</dc:identifier><dc:title>固定レイアウト</dc:title><dc:language>ja</dc:language>
+<meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">landscape</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{fxl_items}</manifest>
+<spine page-progression-direction="rtl">{fxl_spine}</spine></package>"""
+fxl_nav = '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="p3.xhtml">Three</a></li></ol></nav></body></html>'
+with zipfile.ZipFile(out / "fxl.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="item/book.opf"/></rootfiles></container>')
+    z.writestr("item/book.opf", fxl_opf)
+    z.writestr("item/nav.xhtml", fxl_nav)
+    for _, n in pages:
+        z.writestr(f"item/i{n}.png", png(60, 80, (40 * n, 200, 40)))
+        z.writestr(f"item/p{n}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=600, height=800"/><style>body{{margin:0}} img{{width:600px;height:800px}}</style></head><body><img src="i{n}.png" alt="page {n}"/></body></html>')

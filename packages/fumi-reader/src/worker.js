@@ -2,7 +2,7 @@
 // Runs the Rust/WASM core off the main thread. Every message is answered
 // with { id, ok, value } or { id, ok: false, error }.
 
-import init, { Book, detect, aozoraTextEntry } from "./wasm/fumi_wasm.js";
+import init, { Book, detect, aozoraTextEntry, imageSize, pairSpreads, sortNatural } from "./wasm/fumi_wasm.js";
 
 /** @type {Promise<unknown>} */
 const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
@@ -34,10 +34,37 @@ function metadata(b) {
     fixedLayout: b.fixedLayout,
     sections,
     toc: JSON.parse(b.tocJson()),
+    // Spread placement per section: 0 auto, 1 left, 2 right, 3 alone.
+    slots: [...b.slots()],
+    // Comic page sizes as [w0, h0, w1, h1, ...].
+    sizes: [...b.pageSizes()],
   };
 }
 
+const FORMATS = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"];
+
 const handlers = {
+  /** Pairs pages into spreads. @param {{ slots: number[], rtl: boolean, cover: boolean }} msg */
+  spreads({ slots, rtl, cover }) {
+    const flat = pairSpreads(new Uint8Array(slots), rtl, cover);
+    const out = [];
+    for (let i = 0; i < flat.length; i += 2) out.push(flat[i + 1] >= 0 ? [flat[i], flat[i + 1]] : [flat[i]]);
+    return out;
+  },
+
+  /** @param {{ names: string[] }} msg */
+  sort({ names }) {
+    return sortNatural(names);
+  },
+
+  /** Image sizes from leading bytes. @param {{ heads: ArrayBuffer[] }} msg */
+  probe({ heads }) {
+    return heads.map((h) => {
+      const r = imageSize(new Uint8Array(h));
+      return r ? { type: FORMATS[r[0]], width: r[1], height: r[2] } : null;
+    });
+  },
+
   /** @param {{ bytes: ArrayBuffer, format?: string }} msg */
   open({ bytes, format }) {
     const data = new Uint8Array(bytes);
@@ -48,6 +75,8 @@ const handlers = {
       book = Book.openEpub(data);
     } else if (kind === "aozora-zip") {
       book = Book.openAozora(decodeText(aozoraTextEntry(data)), data);
+    } else if (kind === "comic" || kind === "cbz") {
+      book = Book.openComic(data);
     } else if (kind === "text" || kind === "aozora") {
       book = Book.openAozora(decodeText(data), undefined);
     } else {

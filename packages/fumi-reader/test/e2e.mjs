@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain" };
+const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain" };
 const server = http.createServer(async (req, res) => {
   const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
   try {
@@ -138,6 +138,98 @@ const relocated = () => page.evaluate(() => new Promise((r) => {
   f = await frame();
   check("ArrowRight goes forward in ltr", f.loc.page === 1 && f.scroll[1] > 0, JSON.stringify(f.scroll));
   if (shots) await page.screenshot({ path: `${shots}/epub-horizontal.png` });
+}
+
+// 5. Right-to-left manga CBZ: spreads, cover alone, landscape page alone.
+const paged = () => page.evaluate(() => {
+  const r = document.querySelector("fumi-reader");
+  const box = r.shadowRoot.querySelector(".spread");
+  const shown = [...box.children].filter((e) => !e.classList.contains("pending"));
+  return {
+    loc: r.location,
+    status: r.shadowRoot.querySelector(".status").textContent,
+    kinds: shown.map((e) => e.tagName),
+    xs: shown.map((e) => Math.round(e.getBoundingClientRect().left)),
+    sizes: shown.map((e) => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]),
+    loaded: shown.every((e) => e.tagName !== "IMG" || (e.complete && e.naturalWidth > 0)),
+    fxl: shown.filter((e) => e.tagName === "DIV").map((e) => {
+      const img = e.querySelector("iframe").contentDocument?.images[0];
+      return !!img && img.complete && img.naturalWidth > 0;
+    }),
+  };
+});
+const setAttr = (name, value) => page.evaluate(([n, v]) => {
+  const r = document.querySelector("fumi-reader");
+  return new Promise((res) => {
+    r.addEventListener("fumi-relocate", () => res(), { once: true });
+    v === null ? r.removeAttribute(n) : r.setAttribute(n, v);
+  });
+}, [name, value]);
+{
+  const { meta, ms } = await open("manga.cbz");
+  check("cbz opens", meta.format === "comic" && meta.title === "Neko #1" && meta.author === "fumi", `${ms} ms`);
+  check("cbz is rtl and fixed", meta.direction === "rtl" && meta.fixedLayout && meta.sections.length === 10);
+  check("natural page order", meta.sections[1].path === "neko/p2.png" && meta.sections[9].path === "neko/p10.png");
+  let f = await paged();
+  check("cover alone", JSON.stringify(f.loc.shown) === "[0]" && f.loaded, JSON.stringify(f));
+  if (shots) await page.screenshot({ path: `${shots}/manga-cover.png` });
+  const p = relocated();
+  await page.keyboard.press("ArrowLeft");
+  await p;
+  f = await paged();
+  check("ArrowLeft opens the 2-3 spread", JSON.stringify(f.loc.shown) === "[1,2]" && f.loaded, JSON.stringify(f.loc));
+  check("first page on the right in rtl", f.xs[0] > f.xs[1], JSON.stringify(f.xs));
+  check("status shows the pair", f.status === "2–3 / 10", f.status);
+  if (shots) await page.screenshot({ path: `${shots}/manga-spread.png` });
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 5 }));
+  f = await paged();
+  check("landscape page alone", JSON.stringify(f.loc.shown) === "[5]", JSON.stringify(f.loc));
+  check("spreads", f.loc.spreads === 6, `${f.loc.spreads}`);
+  await setAttr("spread", "single");
+  f = await paged();
+  check("single mode keeps the page", f.loc.spreads === 10 && JSON.stringify(f.loc.shown) === "[5]", JSON.stringify(f.loc));
+  await setAttr("spread", null);
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await setAttr("direction", "ltr");
+  f = await paged();
+  check("direction override flips the spread", f.xs[0] < f.xs[1], JSON.stringify(f.xs));
+}
+
+// 6. Fixed-layout EPUB with page-spread properties.
+{
+  const { meta } = await open("fxl.epub");
+  check("fxl epub", meta.fixedLayout && meta.direction === "rtl" && JSON.stringify(meta.slots) === "[1,2,1,2,1]");
+  let f = await paged();
+  check("fxl cover alone", JSON.stringify(f.loc.shown) === "[0]" && f.fxl.every(Boolean), JSON.stringify(f));
+  await page.evaluate(() => document.querySelector("fumi-reader").next());
+  f = await paged();
+  check("fxl spread", JSON.stringify(f.loc.shown) === "[1,2]" && f.fxl.length === 2 && f.fxl.every(Boolean), JSON.stringify(f));
+  check("fxl pages scaled to fit", f.sizes.every(([w, h]) => h <= 640 && Math.abs(w / h - 0.75) < 0.02), JSON.stringify(f.sizes));
+  check("fxl right page first", f.xs[0] > f.xs[1], JSON.stringify(f.xs));
+  if (shots) await page.screenshot({ path: `${shots}/fxl-spread.png` });
+  await page.evaluate((h) => document.querySelector("fumi-reader").goTo(h), meta.toc[0].href);
+  f = await paged();
+  check("fxl toc jump", f.loc.shown.includes(2), JSON.stringify(f.loc));
+}
+
+// 7. A folder of loose images.
+{
+  await page.goto(`${base}/demo/index.html`);
+  const meta = await page.evaluate(async () => {
+    const make = async (name, w, h) => {
+      const c = new OffscreenCanvas(w, h);
+      c.getContext("2d").fillRect(0, 0, w, h);
+      return new File([await c.convertToBlob({ type: "image/png" })], name, { type: "image/png" });
+    };
+    const files = [await make("p10.png", 30, 40), await make("p2.png", 30, 40), await make("p1.png", 30, 40), new File(["x"], "notes.txt")];
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("spread", "single");
+    await r.open(files);
+    return r.book;
+  });
+  check("folder of images", meta.format === "images" && meta.sections.map((s) => s.path).join() === "p1.png,p2.png,p10.png", JSON.stringify(meta.sections));
+  const f = await paged();
+  check("folder page shown", f.loaded && f.kinds[0] === "IMG");
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));
