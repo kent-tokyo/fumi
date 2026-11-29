@@ -20,11 +20,13 @@
  * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
  * pdf-font (URL of a TrueType/OpenType font for text in fonts a PDF does
  * not embed; see also the pdfFonts property),
+ * dictionary-url (lookup URL for selected text, "{text}" is replaced),
  * no-status, no-persist.
- * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-speech,
- * fumi-missing-fonts, fumi-error.
+ * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-highlights,
+ * fumi-selection, fumi-highlight-click, fumi-speech, fumi-missing-fonts,
+ * fumi-error.
  *
- * The reading position and bookmarks of each book are saved (by default in
+ * The reading position, bookmarks and highlights of each book are saved (by default in
  * localStorage, keyed by a fingerprint of the file's contents) and the
  * position is restored when the same book is opened again. Positions point
  * at a character in the text, so they survive font size and window changes.
@@ -215,6 +217,49 @@ function findText(doc, query, occurrence) {
   return null;
 }
 
+/** Highlight colours: background painted over the text, by name. */
+export const HIGHLIGHT_COLORS = /** @type {Record<string, string>} */ ({
+  yellow: "rgba(255, 212, 0, 0.42)",
+  green: "rgba(98, 214, 120, 0.40)",
+  blue: "rgba(96, 165, 250, 0.40)",
+  pink: "rgba(255, 112, 170, 0.36)",
+});
+
+/**
+ * The child-index path from `root` to `node`, or null if `node` is not inside.
+ * @param {Node} root @param {Node} node
+ */
+function nodePath(root, node) {
+  /** @type {number[]} */
+  const path = [];
+  for (let n = node; n !== root; ) {
+    const parent = n.parentNode;
+    if (!parent) return null;
+    path.unshift(Array.prototype.indexOf.call(parent.childNodes, n));
+    n = parent;
+  }
+  return path;
+}
+
+/** @param {Node} root @param {number[]} path */
+function nodeAt(root, path) {
+  /** @type {Node | null} */
+  let node = root;
+  for (const i of path) node = node?.childNodes[i] ?? null;
+  return node;
+}
+
+/**
+ * The text of a range as a reader sees it: ruby readings (<rt>, <rp>)
+ * left out, runs of white space collapsed.
+ * @param {Range} range
+ */
+function rangeText(range) {
+  const frag = range.cloneContents();
+  for (const el of frag.querySelectorAll("rt, rp, script, style")) el.remove();
+  return (frag.textContent || "").replace(/\s+/g, " ").trim();
+}
+
 const BLOCKS = new Set(["p", "div", "li", "dd", "dt", "blockquote", "figcaption", "td", "th", "pre", "section", "article", "aside", "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr", "tr"]);
 const SENTENCE_END = /[。．！？!?…]/;
 const CLOSERS = /[」』）)】〕"'”’]/;
@@ -395,6 +440,11 @@ export class FumiReader extends HTMLElement {
   #storage = undefined;
   /** @type {any[]} */
   #bookmarks = [];
+  /** @type {any[]} */
+  #highlights = [];
+  /** The last non-empty text selection in the book. @type {Range | null} */
+  #selRange = null;
+  #selTimer = 0;
   #saveTimer = 0;
   /** @type {{ query: string } | null} */
   #search = null;
@@ -665,6 +715,217 @@ export class FumiReader extends HTMLElement {
     return null;
   }
 
+  // ---- Highlights and notes ----
+
+  /** Highlights of the open book, in reading order. */
+  get highlights() {
+    return this.#highlights.map((h) => ({ ...h }));
+  }
+
+  /**
+   * The text selected in the book (reflowable books only), or null:
+   * `{ text, rect }` with the rect relative to the reader element.
+   */
+  get selection() {
+    const range = this.#liveSelection() ?? this.#selRange;
+    if (!range) return null;
+    const text = rangeText(range);
+    return text ? { text, rect: this.#hostRect(range) } : null;
+  }
+
+  /** The selection inside the current section, if any. */
+  #liveSelection() {
+    const doc = this.iframe.contentDocument;
+    const sel = doc?.getSelection();
+    if (this.#paged || !doc?.body || !sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    return doc.body.contains(range.commonAncestorContainer) ? range : null;
+  }
+
+  /** Clears the text selection in the book. */
+  clearSelection() {
+    this.iframe.contentDocument?.getSelection()?.removeAllRanges();
+    if (this.#selRange) {
+      this.#selRange = null;
+      this.dispatchEvent(new CustomEvent("fumi-selection", { detail: null }));
+    }
+  }
+
+  /**
+   * Highlights the selected text and returns the new highlight
+   * (`{ id, section, start, end, text, color, note, created, position }`),
+   * or null when nothing is selected. Reflowable books only.
+   * @param {{ color?: string, note?: string }} [options] color: a key of
+   *   HIGHLIGHT_COLORS (default "yellow")
+   */
+  async addHighlight({ color = "yellow", note = "" } = {}) {
+    const doc = this.iframe.contentDocument;
+    const range = this.#liveSelection() ?? this.#selRange;
+    if (!this.#book || !doc?.body || !range) return null;
+    const start = nodePath(doc.body, range.startContainer);
+    const end = nodePath(doc.body, range.endContainer);
+    const text = rangeText(range);
+    if (!start || !end || !text) return null;
+    const highlight = {
+      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      section: this.#section,
+      start: { path: start, offset: range.startOffset },
+      end: { path: end, offset: range.endOffset },
+      text: text.length > 500 ? `${text.slice(0, 500)}…` : text,
+      color: HIGHLIGHT_COLORS[color] ? color : "yellow",
+      note,
+      created: new Date().toISOString(),
+      position: { section: this.#section, anchor: start, offset: range.startOffset },
+    };
+    this.#highlights.push(highlight);
+    this.#sortHighlights();
+    this.clearSelection();
+    await this.#highlightsChanged();
+    return { ...highlight };
+  }
+
+  /**
+   * Changes a highlight's colour or note.
+   * @param {string} id @param {{ color?: string, note?: string }} changes
+   */
+  async updateHighlight(id, { color, note } = {}) {
+    const h = this.#highlights.find((x) => x.id === id);
+    if (!h) return null;
+    if (color && HIGHLIGHT_COLORS[color]) h.color = color;
+    if (typeof note === "string") h.note = note;
+    await this.#highlightsChanged();
+    return { ...h };
+  }
+
+  /** @param {string} id */
+  async removeHighlight(id) {
+    const before = this.#highlights.length;
+    this.#highlights = this.#highlights.filter((h) => h.id !== id);
+    if (this.#highlights.length !== before) await this.#highlightsChanged();
+  }
+
+  #sortHighlights() {
+    /** @param {number[]} a @param {number[]} b */
+    const cmp = (a, b) => {
+      for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];
+      return a.length - b.length;
+    };
+    this.#highlights.sort((a, b) => a.section - b.section || cmp(a.start.path, b.start.path) || a.start.offset - b.start.offset);
+  }
+
+  async #highlightsChanged() {
+    const doc = this.iframe.contentDocument;
+    if (doc && !this.#paged) this.#paintHighlights(doc);
+    this.dispatchEvent(new CustomEvent("fumi-highlights", { detail: this.highlights }));
+    clearTimeout(this.#saveTimer);
+    await this.#save();
+  }
+
+  /** The DOM range of a highlight in the current section's document. @param {any} h @param {Document} doc */
+  #rangeOf(h, doc) {
+    if (h.section !== this.#section || !doc.body) return null;
+    const a = nodeAt(doc.body, h.start.path);
+    const b = nodeAt(doc.body, h.end.path);
+    if (!a || !b) return null;
+    try {
+      const range = doc.createRange();
+      range.setStart(a, h.start.offset);
+      range.setEnd(b, h.end.offset);
+      return range;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Paints this section's highlights with the CSS Custom Highlight API. @param {Document} doc */
+  #paintHighlights(doc) {
+    const win = /** @type {any} */ (doc.defaultView);
+    if (!win?.CSS?.highlights || !win.Highlight) return;
+    /** @type {Record<string, Range[]>} */
+    const byColor = {};
+    const noted = [];
+    for (const h of this.#highlights) {
+      const range = this.#rangeOf(h, doc);
+      if (!range) continue;
+      (byColor[h.color] ??= []).push(range);
+      if (h.note) noted.push(range);
+    }
+    for (const color of Object.keys(HIGHLIGHT_COLORS)) {
+      const ranges = byColor[color];
+      if (ranges?.length) win.CSS.highlights.set(`fumi-mark-${color}`, new win.Highlight(...ranges));
+      else win.CSS.highlights.delete(`fumi-mark-${color}`);
+    }
+    if (noted.length) win.CSS.highlights.set("fumi-note", new win.Highlight(...noted));
+    else win.CSS.highlights.delete("fumi-note");
+  }
+
+  /** The highlight under a point of the content document, if any. @param {Document} doc @param {number} x @param {number} y */
+  #highlightAt(doc, x, y) {
+    const d = /** @type {any} */ (doc);
+    let node = null;
+    let offset = 0;
+    const pos = d.caretPositionFromPoint?.(x, y);
+    if (pos) {
+      node = pos.offsetNode;
+      offset = pos.offset;
+    } else {
+      const r = d.caretRangeFromPoint?.(x, y);
+      if (r) {
+        node = r.startContainer;
+        offset = r.startOffset;
+      }
+    }
+    if (!node) return null;
+    for (const h of this.#highlights) {
+      const range = this.#rangeOf(h, doc);
+      if (!range) continue;
+      try {
+        // The caret only says which character is near; the boxes say whether
+        // the click was on the highlighted text itself.
+        if (range.isPointInRange(node, offset)) {
+          for (const rect of range.getClientRects()) {
+            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return { h, range };
+          }
+        }
+      } catch {
+        // Point in another document or detached node.
+      }
+    }
+    return null;
+  }
+
+  /** A range's bounding box relative to the reader element. @param {Range} range */
+  #hostRect(range) {
+    const r = range.getBoundingClientRect();
+    const f = this.iframe.getBoundingClientRect();
+    const h = this.getBoundingClientRect();
+    const { W, H } = this.#host;
+    // Clip to the visible page (a selection may run onto the next one).
+    const left = Math.max(0, r.left);
+    const top = Math.max(0, r.top);
+    const right = Math.min(W, r.right);
+    const bottom = Math.min(H, r.bottom);
+    const ox = f.left - h.left;
+    const oy = f.top - h.top;
+    return { x: ox + left, y: oy + top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  }
+
+  /** Reports selection changes, settled, as fumi-selection events. */
+  #onSelectionChange() {
+    clearTimeout(this.#selTimer);
+    this.#selTimer = window.setTimeout(() => {
+      const range = this.#liveSelection();
+      const text = range ? rangeText(range) : "";
+      if (range && text) {
+        this.#selRange = range.cloneRange();
+        this.dispatchEvent(new CustomEvent("fumi-selection", { detail: { text, rect: this.#hostRect(range) } }));
+      } else if (this.#selRange) {
+        this.#selRange = null;
+        this.dispatchEvent(new CustomEvent("fumi-selection", { detail: null }));
+      }
+    }, 200);
+  }
+
   /** Effective page progression: the `direction` attribute or the book's. */
   get direction() {
     const d = this.getAttribute("direction");
@@ -687,6 +948,8 @@ export class FumiReader extends HTMLElement {
       this.#clearPaged();
       this.#clearUrls();
       this.#bookmarks = [];
+      this.#highlights = [];
+      this.#selRange = null;
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
         this.dataset.format = this.#book.format;
@@ -872,6 +1135,11 @@ export class FumiReader extends HTMLElement {
       }
     }
     this.#highlight(doc);
+    this.#paintHighlights(doc);
+    if (this.#selRange) {
+      this.#selRange = null;
+      this.dispatchEvent(new CustomEvent("fumi-selection", { detail: null }));
+    }
     const target = fragment ? doc.getElementById(fragment) : null;
     if (target) p = this.#pageOf(target);
     this.#show(p);
@@ -993,6 +1261,8 @@ export class FumiReader extends HTMLElement {
     if (size) css += `html { font-size: ${size} !important; }\n`;
     css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
+    for (const [name, bg] of Object.entries(HIGHLIGHT_COLORS)) css += `::highlight(fumi-mark-${name}) { background-color: ${bg}; color: inherit; }\n`;
+    css += "::highlight(fumi-note) { text-decoration: underline dotted 2px; text-underline-offset: 3px; }\n";
     style.textContent = css;
 
     // Paginate on the root: give it the body's writing mode so that the
@@ -1068,12 +1338,25 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         return;
       }
       if (doc.getSelection()?.toString()) return;
+      const hit = this.#highlightAt(doc, e.clientX, e.clientY);
+      if (hit) {
+        this.dispatchEvent(new CustomEvent("fumi-highlight-click", { detail: { highlight: { ...hit.h }, rect: this.#hostRect(hit.range) } }));
+        return;
+      }
       const x = e.clientX / this.#host.W;
       if (x < 1 / 3) this.#turn("left");
       else if (x > 2 / 3) this.#turn("right");
       else this.#controls?.toggle();
     });
     doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
+    doc.addEventListener("selectionchange", () => this.#onSelectionChange());
+    // Copy what the reader sees: without ruby readings in between.
+    doc.addEventListener("copy", (e) => {
+      const range = this.#liveSelection();
+      if (!range || !e.clipboardData) return;
+      e.clipboardData.setData("text/plain", rangeText(range));
+      e.preventDefault();
+    });
     this.#wireSwipe(doc);
   }
 
@@ -1930,6 +2213,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     try {
       const saved = await store.get(key);
       this.#bookmarks = Array.isArray(saved?.bookmarks) ? saved.bookmarks : [];
+      this.#highlights = Array.isArray(saved?.highlights) ? saved.highlights : [];
       return saved;
     } catch {
       return null;
@@ -1958,6 +2242,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         title: this.#book.title,
         position: this.position,
         bookmarks: this.#bookmarks,
+        highlights: this.#highlights,
         updated: new Date().toISOString(),
       });
     } catch {

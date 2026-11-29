@@ -84,6 +84,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   `+` / `-` / `0`, panning) with sharp PDF re-rendering, and `reader.zoom`.
   Page thumbnails tab in the controls panel and `reader.thumbnail(index)`
   ([#10]).
+- Highlights and notes for reflowable books: `addHighlight`,
+  `updateHighlight`, `removeHighlight`, `highlights`, saved with the
+  position; a menu over selected text (four colours, note, copy, search,
+  dictionary look-up via `dictionary-url`, share), a Highlights tab, and
+  `fumi-selection` / `fumi-highlight-click` events. Copying leaves out ruby
+  readings ([#14]).
 
 ### Changed
 
@@ -104,3 +110,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#9]: https://github.com/kent-tokyo/fumi/pull/9
 [#10]: https://github.com/kent-tokyo/fumi/pull/10
 [#11]: https://github.com/kent-tokyo/fumi/pull/11
+[#14]: https://github.com/kent-tokyo/fumi/pull/14

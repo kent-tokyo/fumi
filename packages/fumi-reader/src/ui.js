@@ -2,7 +2,9 @@
 /**
  * Built-in reader chrome for <fumi-reader controls>: a toolbar shown by
  * tapping the middle of the page, a side panel with the table of contents,
- * bookmarks and search, a position slider and display settings.
+ * bookmarks, highlights and search, a position slider, display settings,
+ * and a menu over selected text (highlight, note, copy, search, look up,
+ * share).
  *
  * It only uses the reader's public API, so it doubles as an example for
  * embedders who build their own UI.
@@ -16,7 +18,15 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   speak: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  note: '<path d="M5 4h14v12l-4 4H5z"/><path d="M15 20v-4h4M8 9h8M8 13h5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  lookup: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>',
+  trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
 };
+
+/** Swatch colours for the highlight menu (the page paints them translucent). */
+const SWATCHES = { yellow: "#f5c400", green: "#3fb55a", blue: "#3b82f6", pink: "#f0508f" };
 
 /** @param {keyof typeof ICONS} name */
 const icon = (name) =>
@@ -76,6 +86,23 @@ const STYLE = `
 :host([data-format="pdf"][data-theme="dark"]:not([pdf-colors="original"])) .pages .thumb img { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
 :host([data-format="pdf"][data-theme="sepia"]:not([pdf-colors="original"])) .pages .thumb img { mix-blend-mode: multiply; }
 .settings select { padding: 4px; border-radius: 6px; border: 1px solid var(--ui-line); background: var(--fumi-background, #fff); }
+.selmenu { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; max-width: calc(100% - 16px);
+  background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.selmenu[hidden], .selmenu [hidden] { display: none; }
+.selmenu .swatch { width: 30px; height: 30px; justify-content: center; }
+.selmenu .swatch::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--c); }
+.selmenu .swatch[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--ui-bg), 0 0 0 4px var(--c); }
+.selmenu .sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--ui-line); }
+.selmenu form { display: grid; gap: 6px; width: min(280px, 70vw); padding: 2px; }
+.selmenu textarea { font: inherit; color: inherit; min-height: 4.5em; resize: vertical; padding: 6px 8px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--fumi-background, #fff); }
+.selmenu form .row { display: flex; justify-content: end; gap: 4px; }
+.selmenu form button { padding: 5px 10px; }
+.selmenu form button[type="submit"] { background: var(--ui-line); }
+.notes li > div { display: flex; align-items: start; }
+.notes .go { flex: 1; min-width: 0; border-inline-start: 4px solid var(--c); border-radius: 0 6px 6px 0; }
+.notes .quote { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.notes .memo { display: block; margin-top: 2px; white-space: pre-wrap; }
+.notes small { display: block; color: var(--fumi-muted, #888); }
 `;
 
 export class Controls {
@@ -109,12 +136,14 @@ export class Controls {
     <button role="tab" data-tab="toc">Contents</button>
     <button role="tab" data-tab="pages" hidden>Pages</button>
     <button role="tab" data-tab="marks">Bookmarks</button>
+    <button role="tab" data-tab="notes">Highlights</button>
     <button role="tab" data-tab="search">Search</button>
     <button class="close" aria-label="Close">${icon("close")}</button>
   </div>
   <div class="pane toc" data-pane="toc"></div>
   <div class="pane pages" data-pane="pages"></div>
   <div class="pane marks" data-pane="marks"></div>
+  <div class="pane notes" data-pane="notes"></div>
   <div class="pane search" data-pane="search">
     <form><input type="search" placeholder="Search this book" aria-label="Search this book" enterkeyhint="search"></form>
     <div class="count" aria-live="polite"></div>
@@ -129,6 +158,19 @@ export class Controls {
   <label class="pdf-colors" hidden>PDF colors <select data-attr="pdf-colors"><option value="">Match theme</option><option value="original">Original</option></select></label>
   <label>Turn <select data-attr="animation"><option value="">Slide</option><option value="none">None</option></select></label>
   <label>Voice speed <select data-attr="speech-rate"><option value="0.8">0.8×</option><option value="">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+</div>
+<div class="selmenu" hidden role="toolbar" aria-label="Selected text">
+  <span class="tools">
+    ${Object.entries(SWATCHES).map(([k, c]) => `<button class="swatch" data-color="${k}" style="--c:${c}" aria-label="Highlight ${k}" title="Highlight (h)" aria-pressed="false"></button>`).join("")}
+    <span class="sep"></span>
+    <button data-sel="note" aria-label="Add note" title="Note">${icon("note")}</button>
+    <button data-sel="copy" aria-label="Copy" title="Copy">${icon("copy")}</button>
+    <button data-sel="search" aria-label="Search the book" title="Search the book">${icon("search")}</button>
+    <button data-sel="lookup" aria-label="Look up" title="Look up">${icon("lookup")}</button>
+    <button data-sel="share" aria-label="Share" title="Share">${icon("share")}</button>
+    <button data-sel="remove" aria-label="Remove highlight" title="Remove highlight">${icon("trash")}</button>
+  </span>
+  <form hidden><textarea aria-label="Note" placeholder="Note"></textarea><span class="row"><button type="button" data-sel="cancel">Cancel</button><button type="submit">Save</button></span></form>
 </div>`;
     root.append(ui);
     this.ui = ui;
@@ -138,6 +180,15 @@ export class Controls {
     this.settings = $(".settings");
     this.slider = /** @type {HTMLInputElement} */ ($(".slider"));
     this.input = /** @type {HTMLInputElement} */ ($(".search input"));
+    this.menu = $(".selmenu");
+    this.noteForm = /** @type {HTMLFormElement} */ ($(".selmenu form"));
+    this.noteText = /** @type {HTMLTextAreaElement} */ ($(".selmenu textarea"));
+    /** What the selection menu acts on. @type {{ text: string, rect: any, highlight?: any } | null} */
+    this.target = null;
+    this.noteForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.#saveNote();
+    });
 
     ui.addEventListener("click", (e) => this.#onClick(e));
     this.slider.addEventListener("input", () => this.#showPct(Number(this.slider.value) / 1000));
@@ -158,11 +209,20 @@ export class Controls {
     reader.addEventListener("fumi-relocate", () => this.#onRelocate());
     reader.addEventListener("fumi-bookmarks", () => this.#renderMarks());
     reader.addEventListener("fumi-speech", () => this.#onSpeech());
+    reader.addEventListener("fumi-highlights", () => this.#renderNotes());
+    reader.addEventListener("fumi-selection", (/** @type {CustomEvent} */ e) => {
+      if (e.detail) this.#showMenu(e.detail);
+      else if (!this.target?.highlight && this.noteForm.hidden) this.hideMenu();
+    });
+    reader.addEventListener("fumi-highlight-click", (/** @type {CustomEvent} */ e) =>
+      this.#showMenu({ text: e.detail.highlight.text, rect: e.detail.rect, highlight: e.detail.highlight }),
+    );
     if (reader.book) this.#onLoad();
   }
 
   /** Shows or hides the toolbars. @param {boolean} [open] */
   toggle(open) {
+    this.hideMenu();
     const on = open ?? !this.reader.hasAttribute("data-ui-open");
     this.reader.toggleAttribute("data-ui-open", on);
     if (!on) this.settings.hidden = true;
@@ -177,6 +237,11 @@ export class Controls {
     const t = /** @type {HTMLElement} */ (e.composedPath()[0]);
     if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) {
       if (e.key === "Escape") {
+        if (!this.menu.hidden) {
+          this.hideMenu();
+          this.reader.focus();
+          return "handled";
+        }
         this.#closeAll();
         return "handled";
       }
@@ -202,7 +267,15 @@ export class Controls {
       case "m":
         this.toggle();
         return "handled";
+      case "h":
+        if (!this.reader.selection) return "";
+        this.#highlight("yellow");
+        return "handled";
       case "Escape":
+        if (!this.menu.hidden) {
+          this.hideMenu();
+          return "handled";
+        }
         if (!this.panel.hidden || !this.settings.hidden || this.reader.hasAttribute("data-ui-open")) {
           this.#closeAll();
           return "handled";
@@ -213,7 +286,7 @@ export class Controls {
     }
   }
 
-  /** Opens the side panel on a tab. @param {"toc" | "pages" | "marks" | "search"} tab */
+  /** Opens the side panel on a tab. @param {"toc" | "pages" | "marks" | "notes" | "search"} tab */
   openPanel(tab) {
     this.settings.hidden = true;
     this.panel.hidden = false;
@@ -235,6 +308,7 @@ export class Controls {
   }
 
   #closeAll() {
+    this.hideMenu();
     this.panel.hidden = true;
     this.settings.hidden = true;
     this.toggle(false);
@@ -245,6 +319,7 @@ export class Controls {
   #onClick(e) {
     const el = /** @type {HTMLElement} */ (e.target).closest("button");
     if (!el) return;
+    if (this.menu.contains(el)) return void this.#onMenu(el);
     const { act, tab, size } = el.dataset;
     if (act === "toc") this.panel.hidden ? this.openPanel("toc") : this.closePanel();
     else if (act === "search") this.openPanel("search");
@@ -270,6 +345,8 @@ export class Controls {
     this.#renderToc();
     this.#renderPages();
     this.#renderMarks();
+    this.#renderNotes();
+    this.hideMenu();
     /** @type {HTMLElement} */ (this.ui.querySelector(".results")).replaceChildren();
     /** @type {HTMLElement} */ (this.ui.querySelector(".count")).textContent = "";
     this.input.value = "";
@@ -298,6 +375,7 @@ export class Controls {
   #onRelocate() {
     const r = this.reader;
     if (!r.book) return;
+    if (this.target && this.noteForm.hidden) this.hideMenu();
     const p = r.progress;
     if (document.activeElement !== r || r.shadowRoot.activeElement !== this.slider) this.slider.value = String(Math.round(p * 1000));
     this.#showPct(p);
@@ -437,6 +515,163 @@ export class Controls {
       pane.replaceChildren(ol);
     }
     this.#onRelocate();
+  }
+
+  // ---- Selection menu and highlights ----
+
+  /** @param {{ text: string, rect: any, highlight?: any }} target */
+  #showMenu(target) {
+    this.target = target;
+    const h = target.highlight;
+    const $$ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (this.menu.querySelector(sel));
+    for (const b of this.menu.querySelectorAll(".swatch")) {
+      b.setAttribute("aria-pressed", String(Boolean(h) && /** @type {HTMLElement} */ (b).dataset.color === h.color));
+    }
+    $$('[data-sel="note"]').setAttribute("aria-label", h?.note ? "Edit note" : "Add note");
+    $$('[data-sel="search"]').hidden = Boolean(h);
+    $$('[data-sel="lookup"]').hidden = Boolean(h) || !this.reader.getAttribute("dictionary-url");
+    $$('[data-sel="share"]').hidden = Boolean(h) || typeof navigator.share !== "function";
+    $$('[data-sel="remove"]').hidden = !h;
+    $$(".tools").hidden = false;
+    this.noteForm.hidden = true;
+    this.menu.hidden = false;
+    this.#placeMenu();
+  }
+
+  /** Puts the menu above the text (below when there is no room), inside the reader. */
+  #placeMenu() {
+    const rect = this.target?.rect;
+    if (!rect) return;
+    const W = this.reader.clientWidth;
+    const H = this.reader.clientHeight;
+    const w = this.menu.offsetWidth;
+    const h = this.menu.offsetHeight;
+    const x = Math.min(Math.max(8, rect.x + rect.width / 2 - w / 2), Math.max(8, W - w - 8));
+    let y = rect.y - h - 10;
+    if (y < 8) y = rect.y + rect.height + 10;
+    y = Math.min(Math.max(8, y), Math.max(8, H - h - 8));
+    this.menu.style.left = `${x}px`;
+    this.menu.style.top = `${y}px`;
+  }
+
+  hideMenu() {
+    if (!this.menu) return;
+    this.menu.hidden = true;
+    this.noteForm.hidden = true;
+    this.target = null;
+  }
+
+  /** @param {HTMLElement} el */
+  async #onMenu(el) {
+    const t = this.target;
+    if (!t) return;
+    const r = this.reader;
+    const { color, sel } = el.dataset;
+    if (color) {
+      if (t.highlight) {
+        await r.updateHighlight(t.highlight.id, { color });
+        this.hideMenu();
+      } else {
+        await this.#highlight(color);
+      }
+    } else if (sel === "note") {
+      // A note belongs to a highlight: make one first for plain selected text.
+      const h = t.highlight ?? (await r.addHighlight());
+      if (!h) return this.hideMenu();
+      this.#showMenu({ ...t, highlight: h });
+      this.menu.querySelector(".tools")?.setAttribute("hidden", "");
+      this.noteForm.hidden = false;
+      this.noteText.value = h.note ?? "";
+      this.#placeMenu();
+      this.noteText.focus();
+    } else if (sel === "cancel") {
+      this.hideMenu();
+      r.focus();
+    } else if (sel === "copy") {
+      await navigator.clipboard?.writeText(t.text).catch(() => {});
+      this.hideMenu();
+    } else if (sel === "search") {
+      r.clearSelection();
+      this.hideMenu();
+      this.openPanel("search");
+      this.input.value = t.text.slice(0, 100);
+      this.#runSearch();
+    } else if (sel === "lookup") {
+      const tpl = r.getAttribute("dictionary-url") || "";
+      const url = tpl.includes("{text}") ? tpl.replace("{text}", encodeURIComponent(t.text)) : tpl + encodeURIComponent(t.text);
+      open(url, "_blank", "noopener");
+      this.hideMenu();
+    } else if (sel === "share") {
+      const title = r.book?.title || "";
+      await navigator.share?.({ text: title ? `“${t.text}” — ${title}` : t.text }).catch(() => {});
+      this.hideMenu();
+    } else if (sel === "remove" && t.highlight) {
+      await r.removeHighlight(t.highlight.id);
+      this.hideMenu();
+      r.focus();
+    }
+  }
+
+  /** Highlights the selection. @param {string} color */
+  async #highlight(color) {
+    await this.reader.addHighlight({ color });
+    this.hideMenu();
+    this.reader.focus();
+  }
+
+  async #saveNote() {
+    const t = this.target;
+    if (!t) return;
+    const note = this.noteText.value.trim();
+    if (t.highlight) await this.reader.updateHighlight(t.highlight.id, { note });
+    this.hideMenu();
+    this.reader.focus();
+  }
+
+  #renderNotes() {
+    const pane = /** @type {HTMLElement} */ (this.ui.querySelector(".notes"));
+    const tab = /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="notes"]'));
+    const book = this.reader.book;
+    tab.hidden = !book || book.fixedLayout;
+    const list = this.reader.highlights;
+    if (!list.length) {
+      pane.innerHTML = `<p class="empty">No highlights yet. Select text to highlight it or add a note.</p>`;
+      return;
+    }
+    const labels = this.#sectionLabels();
+    const ol = document.createElement("ol");
+    for (const h of list) {
+      const li = document.createElement("li");
+      const row = document.createElement("div");
+      const go = document.createElement("button");
+      go.className = "go";
+      go.style.setProperty("--c", SWATCHES[/** @type {keyof typeof SWATCHES} */ (h.color)] ?? SWATCHES.yellow);
+      const quote = document.createElement("span");
+      quote.className = "quote";
+      quote.textContent = h.text;
+      go.append(quote);
+      if (h.note) {
+        const memo = document.createElement("span");
+        memo.className = "memo";
+        memo.textContent = h.note;
+        go.append(memo);
+      }
+      const where = document.createElement("small");
+      where.textContent = [labels[h.section], new Date(h.created).toLocaleDateString()].filter(Boolean).join(" · ");
+      go.append(where);
+      go.addEventListener("click", async () => {
+        await this.reader.goTo(h.position);
+        this.#afterJump();
+      });
+      const del = document.createElement("button");
+      del.setAttribute("aria-label", "Remove highlight");
+      del.innerHTML = icon("close");
+      del.addEventListener("click", () => this.reader.removeHighlight(h.id));
+      row.append(go, del);
+      li.append(row);
+      ol.append(li);
+    }
+    pane.replaceChildren(ol);
   }
 
   async #runSearch() {
