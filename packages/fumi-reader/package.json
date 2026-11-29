@@ -10,9 +10,9 @@
     "directory": "packages/fumi-reader"
   },
   "keywords": ["epub", "aozora", "comic", "reader", "web-component", "vertical-text", "ruby"],
-  "main": "./dist/fumi.js",
-  "module": "./dist/fumi.js",
-  "exports": { ".": "./dist/fumi.js" },
+  "main": "./dist/fumi-reader.js",
+  "module": "./dist/fumi-reader.js",
+  "exports": { ".": "./dist/fumi-reader.js" },
   "files": ["dist"],
   "private": true
 }

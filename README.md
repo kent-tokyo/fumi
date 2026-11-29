@@ -30,7 +30,7 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 - **Embeddable**: drop it into any web page from a CDN.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader/dist/fumi.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub"></fumi-reader>
 ```
 
@@ -52,7 +52,16 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p fumi-core
 cargo build -p fumi-wasm --target wasm32-unknown-unknown --release
+
+# Web component: build dist/ (needs wasm-bindgen-cli matching Cargo.lock),
+# then run the browser tests against generated fixtures.
+packages/fumi-reader/scripts/build.sh
+python3 packages/fumi-reader/test/make_fixtures.py
+node packages/fumi-reader/test/e2e.mjs
 ```
+
+Serve `packages/fumi-reader/` over HTTP and open `demo/index.html` to try a
+book (`demo/index.html?src=URL` opens one directly).
 
 ## License
 

@@ -143,17 +143,17 @@ pub struct Package {
     pub toc: Vec<NavPoint>,
 }
 
-/// An opened EPUB.
+/// An opened EPUB. `D` is the byte container (`&[u8]`, `Vec<u8>`…).
 #[derive(Debug)]
-pub struct Epub<'a> {
-    archive: ZipArchive<'a>,
+pub struct Epub<D> {
+    archive: ZipArchive<D>,
     /// The parsed package.
     pub package: Package,
 }
 
-impl<'a> Epub<'a> {
+impl<D: AsRef<[u8]>> Epub<D> {
     /// Opens an EPUB held in memory.
-    pub fn open(data: &'a [u8]) -> Result<Self, Error> {
+    pub fn open(data: D) -> Result<Self, Error> {
         let archive = ZipArchive::new(data)?;
         let container = archive
             .read_to_string("META-INF/container.xml")
@@ -188,13 +188,18 @@ impl<'a> Epub<'a> {
         Ok(Self { archive, package })
     }
 
+    /// The underlying archive.
+    pub fn archive(&self) -> &ZipArchive<D> {
+        &self.archive
+    }
+
     /// Reads a resource by its full path inside the container.
-    pub fn read(&self, path: &str) -> Result<Cow<'a, [u8]>, Error> {
+    pub fn read(&self, path: &str) -> Result<Cow<'_, [u8]>, Error> {
         Ok(self.archive.read(path)?)
     }
 
     /// Reads the content document of spine item `index`.
-    pub fn read_spine(&self, index: usize) -> Result<Cow<'a, [u8]>, Error> {
+    pub fn read_spine(&self, index: usize) -> Result<Cow<'_, [u8]>, Error> {
         let item = self
             .package
             .spine

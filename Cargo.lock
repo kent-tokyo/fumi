@@ -205,7 +205,9 @@ dependencies = [
 name = "fumi-wasm"
 version = "0.0.1"
 dependencies = [
+ "fumi-aozora",
  "fumi-core",
+ "fumi-epub",
  "wasm-bindgen",
 ]
 
