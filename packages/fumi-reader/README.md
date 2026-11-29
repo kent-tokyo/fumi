@@ -32,6 +32,7 @@ Supported now:
 | `direction` | `rtl` or `ltr` to override the book's page progression (e.g. for manga without metadata) |
 | `spread` | `auto` (two pages when the reader is wider than tall), `single` or `double`; fixed-layout books only |
 | `no-status` | Hide the page indicator |
+| `no-persist` | Do not save the reading position and bookmarks |
 
 ## API
 
@@ -43,10 +44,37 @@ reader.book;        // { title, author, language, direction, sections, toc, ... 
 reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
 reader.location;    // { section, page, pages }; fixed layout adds { spread, spreads, shown }
+reader.position;    // JSON-serializable position, for goTo() or open(src, { position })
+
+// Bookmarks
+await reader.addBookmark("optional note"); // { id, position, label, note, created }
+await reader.toggleBookmark();               // add here, or remove the one on this page
+reader.bookmarks;                            // all bookmarks of the open book
+reader.bookmarkHere();                       // the bookmark on the shown page, or null
+await reader.removeBookmark(id);
+reader.goTo(bookmark.position);
 ```
 
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
-the location), `fumi-error`.
+the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
+`fumi-error`.
+
+## Saving the reading position
+
+The reader remembers where each book was left and reopens it there. The
+position and the book's bookmarks are saved in `localStorage` under
+`fumi:<id>`, where `id` (`reader.book.id`) is a fingerprint of the file's
+contents, so the same file is recognised wherever it is loaded from.
+
+A position points at the first character on the page (a path to a text node
+and an offset), not at a page number, so it stays correct when the font
+size, the window size or the device changes.
+
+- `no-persist` attribute: keep nothing.
+- `reader.storage = { get(key), set(key, value) }`: use your own store, for
+  example to sync with a server. Both methods may be async; `value` is a
+  JSON-serializable object `{ v, title, position, bookmarks, updated }`.
+  `null` disables saving.
 
 Keys: the left and right arrows, PageUp/PageDown and Space turn pages; for right-to-left books the
 left arrow goes forward. Clicking the left or right third of the page and

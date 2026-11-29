@@ -5,11 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+mod fingerprint;
 pub mod image;
 mod natural;
 mod spread;
 pub mod zip;
 
+pub use fingerprint::{fingerprint, fingerprint_hex};
 pub use natural::{natural_cmp, sort_natural};
 pub use spread::{Slot, Spread, pair_spreads};
 

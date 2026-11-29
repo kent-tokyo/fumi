@@ -1,5 +1,5 @@
 use criterion::{Criterion, criterion_group, criterion_main};
-use fumi_core::sort_natural;
+use fumi_core::{fingerprint, sort_natural};
 use std::hint::black_box;
 
 fn bench(c: &mut Criterion) {
@@ -12,6 +12,14 @@ fn bench(c: &mut Criterion) {
             sort_natural(black_box(&mut v));
             v
         })
+    });
+
+    // A 50 MB book.
+    let book: Vec<u8> = (0..50_000_000u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    c.bench_function("fingerprint 50 MB", |b| {
+        b.iter(|| fingerprint(black_box(&book)))
     });
 }
 

@@ -14,8 +14,13 @@
  *
  * Attributes: src, writing-mode ("vertical" | "horizontal"), font-size (CSS
  * length or percentage), direction ("ltr" | "rtl", overrides the book),
- * spread ("auto" | "single" | "double"), no-status.
- * Events: fumi-load, fumi-relocate, fumi-error.
+ * spread ("auto" | "single" | "double"), no-status, no-persist.
+ * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-error.
+ *
+ * The reading position and bookmarks of each book are saved (by default in
+ * localStorage, keyed by a fingerprint of the file's contents) and the
+ * position is restored when the same book is opened again. Positions point
+ * at a character in the text, so they survive font size and window changes.
  */
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
@@ -83,6 +88,29 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .fxl-page iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 `;
 
+/**
+ * Where positions and bookmarks are kept. Methods may return promises.
+ * @typedef {{ get(key: string): any, set(key: string, value: any): any }} FumiStorage
+ */
+
+/** @type {FumiStorage} */
+const LOCAL_STORAGE = {
+  get(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null");
+    } catch {
+      return null;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Private mode or quota exceeded: positions are simply not kept.
+    }
+  },
+};
+
 const IMAGE_NAME = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i;
 /** How many spreads to keep decoded on each side of the current one. */
 const KEEP = 3;
@@ -116,6 +144,12 @@ export class FumiReader extends HTMLElement {
   #files = null;
   /** @type {Map<number, string>} */
   #fileUrls = new Map();
+  // Persistence.
+  /** @type {FumiStorage | null | undefined} undefined: the default */
+  #storage = undefined;
+  /** @type {any[]} */
+  #bookmarks = [];
+  #saveTimer = 0;
 
   constructor() {
     super();
@@ -138,9 +172,15 @@ export class FumiReader extends HTMLElement {
   connectedCallback() {
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
+    // Save a pending position while the page (and the book's iframe) still exists.
+    addEventListener("pagehide", this.#onPageHide);
   }
 
+  #onPageHide = () => this.#flushSave();
+
   disconnectedCallback() {
+    removeEventListener("pagehide", this.#onPageHide);
+    this.#flushSave();
     this.#resize?.disconnect();
     this.#rpc?.worker.terminate();
     this.#rpc = null;
@@ -176,6 +216,95 @@ export class FumiReader extends HTMLElement {
     return { section: this.#section, page: this.#page, pages: this.#pages };
   }
 
+  /**
+   * The current reading position, serializable as JSON. Pass it to `goTo()`
+   * or `open(src, { position })` to return here.
+   */
+  get position() {
+    if (!this.#book) return null;
+    const n = this.#book.sections.length;
+    if (this.#paged) return { section: this.#section, progress: n > 1 ? this.#section / (n - 1) : 0 };
+    const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
+    const anchor = this.#captureAnchor();
+    return {
+      section: this.#section,
+      fraction,
+      ...(anchor && { anchor: anchor.path, offset: anchor.offset }),
+      progress: (this.#section + fraction) / n,
+    };
+  }
+
+  /** Bookmarks of the open book, oldest first. */
+  get bookmarks() {
+    return this.#bookmarks.map((b) => ({ ...b }));
+  }
+
+  /**
+   * Where positions and bookmarks are saved: an object with `get(key)` and
+   * `set(key, value)` (either may return a promise), or null to disable.
+   * Defaults to localStorage unless the `no-persist` attribute is set.
+   */
+  get storage() {
+    if (this.#storage !== undefined) return this.#storage;
+    return this.hasAttribute("no-persist") ? null : LOCAL_STORAGE;
+  }
+
+  set storage(value) {
+    this.#storage = value;
+  }
+
+  /**
+   * Bookmarks the current page. Returns the new bookmark, or the existing
+   * one if this page is already bookmarked.
+   * @param {string} [note]
+   */
+  async addBookmark(note = "") {
+    if (!this.#book) return null;
+    const here = this.bookmarkHere();
+    if (here) return here;
+    const position = this.position;
+    const bookmark = {
+      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      position,
+      label: this.#excerpt() || `${this.#section + 1}`,
+      note,
+      created: new Date().toISOString(),
+    };
+    this.#bookmarks.push(bookmark);
+    await this.#bookmarksChanged();
+    return { ...bookmark };
+  }
+
+  /** @param {string} id */
+  async removeBookmark(id) {
+    const before = this.#bookmarks.length;
+    this.#bookmarks = this.#bookmarks.filter((b) => b.id !== id);
+    if (this.#bookmarks.length !== before) await this.#bookmarksChanged();
+  }
+
+  /** Adds a bookmark here, or removes the one on this page. Returns whether the page is now bookmarked. */
+  async toggleBookmark() {
+    const here = this.bookmarkHere();
+    if (here) {
+      await this.removeBookmark(here.id);
+      return false;
+    }
+    return Boolean(await this.addBookmark());
+  }
+
+  /** The bookmark on the page being shown, if any. */
+  bookmarkHere() {
+    for (const b of this.#bookmarks) {
+      const p = b.position;
+      if (this.#paged) {
+        if ((this.#spreads[this.#spread] ?? []).includes(p.section)) return { ...b };
+      } else if (p.section === this.#section && this.#pageOfPosition(p) === this.#page) {
+        return { ...b };
+      }
+    }
+    return null;
+  }
+
   /** Effective page progression: the `direction` attribute or the book's. */
   get direction() {
     const d = this.getAttribute("direction");
@@ -187,15 +316,20 @@ export class FumiReader extends HTMLElement {
    * comic from a list of image files (such as a folder picked with
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
-   * @param {{ format?: string }} [options] format: "epub" | "aozora-zip" | "text" | "comic"
+   * @param {{ format?: string, position?: any }} [options] format: "epub" |
+   *   "aozora-zip" | "text" | "comic"; position: where to start (default: the
+   *   saved position, else the beginning)
    */
   async open(source, options = {}) {
     try {
+      this.#flushSave();
       this.#clearPaged();
       this.#clearUrls();
+      this.#bookmarks = [];
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
-        await this.#startPaged();
+        const saved = await this.#loadSaved();
+        await this.#startPaged(options.position ?? saved?.position);
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
         return;
       }
@@ -213,8 +347,12 @@ export class FumiReader extends HTMLElement {
       }
       this.#rpc ??= new Rpc(createWorker());
       this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
+      const saved = await this.#loadSaved();
+      const start = options.position ?? saved?.position;
       if (this.#book.fixedLayout) {
-        await this.#startPaged();
+        await this.#startPaged(start);
+      } else if (start && this.#book.sections[start.section]) {
+        await this.#render(start.section, start);
       } else {
         const first = this.#book.sections.findIndex((/** @type {any} */ s) => s.linear);
         await this.#render(Math.max(0, first), 0);
@@ -245,8 +383,9 @@ export class FumiReader extends HTMLElement {
   }
 
   /**
-   * Goes to a section and page, or to a path such as a TOC entry's href.
-   * @param {{ section: number, page?: number } | string} target
+   * Goes to a section and page, a saved `position` (or a bookmark's), or a
+   * path such as a TOC entry's href.
+   * @param {{ section: number, page?: number, fraction?: number, anchor?: number[], offset?: number } | string} target
    */
   async goTo(target) {
     if (!this.#book) return;
@@ -259,7 +398,8 @@ export class FumiReader extends HTMLElement {
       return;
     }
     if (this.#paged) return this.#renderSpread(this.#spreadOf(target.section));
-    await this.#render(target.section, target.page ?? 0);
+    if ("anchor" in target || "fraction" in target) await this.#render(target.section, target);
+    else await this.#render(target.section, target.page ?? 0);
   }
 
   /** @param {number} from @param {number} dir */
@@ -279,7 +419,7 @@ export class FumiReader extends HTMLElement {
 
   /**
    * @param {number} index
-   * @param {number | "last"} page
+   * @param {number | "last" | { fraction?: number, anchor?: number[], offset?: number }} page
    * @param {string} [fragment]
    */
   async #render(index, page, fragment = "") {
@@ -306,7 +446,7 @@ export class FumiReader extends HTMLElement {
     this.#layout();
     this.#wire(doc);
 
-    let p = page === "last" ? this.#pages - 1 : page;
+    let p = page === "last" ? this.#pages - 1 : typeof page === "number" ? page : this.#pageOfPosition(page);
     const target = fragment ? doc.getElementById(fragment) : null;
     if (target) p = this.#pageOf(target);
     this.#show(p);
@@ -467,6 +607,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const n = this.#book.sections.length;
     this.status.textContent = `${this.#page + 1} / ${this.#pages}` + (n > 1 ? ` · ${this.#section + 1} / ${n}` : "");
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
+    this.#scheduleSave();
   }
 
   #relayout() {
@@ -477,9 +618,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       return;
     }
     if (!this.#book || !this.iframe.contentDocument) return;
+    // Keep the first character on screen in view across the new layout.
+    const anchor = this.#captureAnchor();
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
     this.#layout();
-    this.#show(Math.round(fraction * this.#pages));
+    this.#show(this.#pageOfPosition({ fraction, ...(anchor && { anchor: anchor.path, offset: anchor.offset }) }));
   }
 
   /** Wires input handlers inside the content document. @param {Document} doc */
@@ -555,11 +698,13 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   // ---- Fixed layout: comics and fixed-layout EPUB ----
 
-  async #startPaged() {
+  /** @param {{ section?: number } | null} [start] */
+  async #startPaged(start) {
     this.#paged = true;
     this.toggleAttribute("data-paged", true);
     await this.#computeSpreads();
-    await this.#renderSpread(0);
+    const section = start?.section ?? 0;
+    await this.#renderSpread(this.#spreadOf(section < this.#book.sections.length ? section : 0));
   }
 
   #wantsDouble() {
@@ -611,6 +756,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const shown = pages.map((p) => p + 1).sort((a, b) => a - b);
     this.status.textContent = `${shown.join("–")} / ${n}`;
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
+    this.#scheduleSave();
     this.#prefetch(index);
   }
 
@@ -752,8 +898,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const heads = await Promise.all(sorted.map((f) => f.slice(0, 65536).arrayBuffer()));
     const sizes = /** @type {({ width: number, height: number } | null)[]} */ (await rpc.call("probe", { heads }, heads));
     this.#files = sorted;
+    const id = await rpc.call("fingerprint", {
+      text: sorted.map((f) => `${name(f)}\t${f.size}\t${f.lastModified}`).join("\n"),
+    });
     const dirs = new Set(names.map((n) => (n.includes("/") ? n.slice(0, n.indexOf("/")) : "")));
     return {
+      id,
       format: "images",
       title: dirs.size === 1 ? [...dirs][0] : "",
       author: "",
@@ -776,6 +926,173 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     for (const url of this.#fileUrls.values()) URL.revokeObjectURL(url);
     this.#fileUrls.clear();
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+  }
+
+  // ---- Positions and bookmarks ----
+
+  /**
+   * Finds the first character on the current page, as a path of child
+   * indices from <body> to a text node (or image) plus a character offset.
+   * @returns {{ path: number[], offset: number, node: Node } | null}
+   */
+  #captureAnchor() {
+    const doc = this.iframe.contentDocument;
+    if (this.#paged || !doc?.body) return null;
+    const { W, H } = this.#host;
+    // Whether a box lies entirely on an earlier page.
+    const before = (/** @type {DOMRect} */ r) =>
+      this.#vertical ? r.bottom <= 0.5 : this.#rtlColumns ? r.left >= W - 0.5 : r.right <= 0.5;
+    const after = (/** @type {DOMRect} */ r) =>
+      this.#vertical ? r.top >= H - 0.5 : this.#rtlColumns ? r.right <= 0.5 : r.left >= W - 0.5;
+    const range = doc.createRange();
+
+    /** @param {Node} parent @param {number[]} path */
+    const find = (parent, path) => {
+      const kids = parent.childNodes;
+      for (let i = 0; i < kids.length; i++) {
+        const node = kids[i];
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = /** @type {Text} */ (node);
+          if (!text.data.trim()) continue;
+          range.selectNodeContents(text);
+          const rects = [...range.getClientRects()];
+          if (!rects.length || rects.every(before)) continue;
+          // Binary search for the first character not on an earlier page.
+          let lo = 0;
+          let hi = text.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            range.setStart(text, mid);
+            range.setEnd(text, mid + 1);
+            const r = range.getClientRects()[0];
+            if (r && before(r)) lo = mid + 1;
+            else hi = mid;
+          }
+          return { path: [...path, i], offset: lo, node: text };
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        const el = /** @type {Element} */ (node);
+        if (el.localName === "rt" || el.localName === "rp") continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0 && getComputedStyle(el).display !== "contents") continue;
+        if (before(r)) continue;
+        if (after(r) || /^(img|svg|image|video)$/.test(el.localName)) return { path: [...path, i], offset: 0, node: el };
+        const hit = find(el, [...path, i]);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return find(doc.body, []);
+  }
+
+  /**
+   * The page of the current section that a saved position points at.
+   * @param {{ fraction?: number, anchor?: number[], offset?: number }} pos
+   */
+  #pageOfPosition(pos) {
+    const doc = this.iframe.contentDocument;
+    if (doc?.body && Array.isArray(pos.anchor)) {
+      /** @type {Node | null} */
+      let node = doc.body;
+      for (const i of pos.anchor) node = node?.childNodes[i] ?? null;
+      if (node) {
+        let rect;
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = /** @type {Text} */ (node);
+          const at = Math.min(pos.offset ?? 0, Math.max(0, text.length - 1));
+          const range = doc.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, Math.min(text.length, at + 1));
+          rect = range.getClientRects()[0];
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          rect = /** @type {Element} */ (node).getClientRects()[0];
+        }
+        if (rect) return this.#pageOfRect(rect);
+      }
+    }
+    return Math.round((pos.fraction ?? 0) * this.#pages);
+  }
+
+  /** @param {DOMRect} r */
+  #pageOfRect(r) {
+    const win = /** @type {Window} */ (this.iframe.contentWindow);
+    const { W, H } = this.#host;
+    const p = this.#vertical
+      ? Math.floor((r.top + r.height / 2 + win.scrollY) / (H + GAP))
+      : Math.floor(Math.abs(r.left + r.width / 2 + win.scrollX - (this.#rtlColumns ? W : 0)) / (W + GAP));
+    return Math.min(this.#pages - 1, Math.max(0, p));
+  }
+
+  /** A short text from the top of the current page, for bookmark labels. */
+  #excerpt() {
+    if (this.#paged) {
+      const shown = (this.#spreads[this.#spread] ?? []).map((p) => p + 1).sort((a, b) => a - b);
+      return `p. ${shown.join("–")}`;
+    }
+    const a = this.#captureAnchor();
+    if (!a) return "";
+    let text = a.node.nodeType === Node.TEXT_NODE ? /** @type {Text} */ (a.node).data.slice(a.offset) : "";
+    // Continue into following text until the label is long enough.
+    const doc = /** @type {Document} */ (this.iframe.contentDocument);
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement?.closest("rt, rp") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    walker.currentNode = a.node;
+    for (let n = walker.nextNode(); n && text.length < 60; n = walker.nextNode()) text += /** @type {Text} */ (n).data;
+    text = text.replace(/\s+/g, " ").trim();
+    return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+  }
+
+  #key() {
+    return this.#book?.id ? `fumi:${this.#book.id}` : "";
+  }
+
+  async #loadSaved() {
+    const store = this.storage;
+    const key = this.#key();
+    if (!store || !key) return null;
+    try {
+      const saved = await store.get(key);
+      this.#bookmarks = Array.isArray(saved?.bookmarks) ? saved.bookmarks : [];
+      return saved;
+    } catch {
+      return null;
+    }
+  }
+
+  #scheduleSave() {
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = setTimeout(() => this.#save(), 400);
+  }
+
+  #flushSave() {
+    if (!this.#saveTimer) return;
+    clearTimeout(this.#saveTimer);
+    this.#save();
+  }
+
+  async #save() {
+    this.#saveTimer = 0;
+    const store = this.storage;
+    const key = this.#key();
+    if (!store || !key) return;
+    try {
+      await store.set(key, {
+        v: 1,
+        title: this.#book.title,
+        position: this.position,
+        bookmarks: this.#bookmarks,
+        updated: new Date().toISOString(),
+      });
+    } catch {
+      // A failing custom store must not break reading.
+    }
+  }
+
+  async #bookmarksChanged() {
+    this.dispatchEvent(new CustomEvent("fumi-bookmarks", { detail: this.bookmarks }));
+    clearTimeout(this.#saveTimer);
+    await this.#save();
   }
 
   #clearUrls() {

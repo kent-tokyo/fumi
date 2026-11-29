@@ -76,6 +76,13 @@ fn text_entry<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> Option<&fumi_core::zip::Zi
         .find(|e| !e.is_dir() && e.name.to_ascii_lowercase().ends_with(".txt"))
 }
 
+/// A stable 16-hex-digit fingerprint of a file, used to key saved reading
+/// positions and bookmarks.
+#[wasm_bindgen]
+pub fn fingerprint(bytes: &[u8]) -> String {
+    fumi_core::fingerprint_hex(bytes)
+}
+
 /// Reads `[format, width, height]` from an image's leading bytes (64 KB is
 /// usually enough), or returns `None`.
 #[wasm_bindgen(js_name = imageSize)]

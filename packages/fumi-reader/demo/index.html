@@ -21,6 +21,8 @@
   <label>Folder <input type="file" id="folder" webkitdirectory multiple title="Open a folder of images"></label>
   <select id="toc"><option value="">Contents</option></select>
   <button id="prev">Prev</button><button id="next">Next</button>
+  <button id="mark" title="Bookmark this page">☆</button>
+  <select id="marks"><option value="">Bookmarks</option></select>
   <label>Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
   <label>Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
   <label>Spread <select id="spread"><option value="">auto</option><option>single</option><option>double</option></select></label>
@@ -36,6 +38,20 @@
   const attr = (name) => (e) => e.target.value ? reader.setAttribute(name, e.target.value) : reader.removeAttribute(name);
   $("spread").onchange = attr("spread");
   $("dir").onchange = attr("direction");
+  const refreshMarks = () => {
+    const sel = $("marks");
+    sel.length = 1;
+    for (const b of reader.bookmarks) sel.add(new Option(b.label, b.id));
+    $("mark").textContent = reader.bookmarkHere() ? "★" : "☆";
+  };
+  $("mark").onclick = () => reader.toggleBookmark();
+  $("marks").onchange = (e) => {
+    const b = reader.bookmarks.find((x) => x.id === e.target.value);
+    if (b) reader.goTo(b.position);
+    e.target.value = "";
+  };
+  reader.addEventListener("fumi-bookmarks", refreshMarks);
+  reader.addEventListener("fumi-relocate", refreshMarks);
   $("prev").onclick = () => reader.prev();
   $("next").onclick = () => reader.next();
   $("size").onchange = (e) => reader.setAttribute("font-size", e.target.value);
