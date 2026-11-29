@@ -530,6 +530,8 @@ export class FumiReader extends HTMLElement {
   #spreads = [];
   #spread = 0;
   #double = false;
+  /** Two-page spreads pair one page later (saved per book). */
+  #shift = false;
   /** @type {File[] | null} pages opened from local image files */
   #files = null;
   /** @type {Map<number, string>} */
@@ -1079,6 +1081,7 @@ export class FumiReader extends HTMLElement {
       this.#clearUrls();
       this.#bookmarks = [];
       this.#highlights = [];
+      this.#shift = false;
       this.#selRange = null;
       this.hideFootnote();
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
@@ -1991,7 +1994,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#double = !this.#strip && this.#wantsDouble();
     const n = this.#book.sections.length;
     this.#spreads = this.#double
-      ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: true })
+      ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: !this.#shift })
       : Array.from({ length: n }, (_, i) => [i]);
   }
 
@@ -2537,6 +2540,28 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (index !== this.#section) this.#stripLocated(index);
   }
 
+  /**
+   * Whether two-page spreads pair pages one later than usual: the cover joins
+   * the next page and every later pair moves by one, for scans whose
+   * spreads come out split. Remembered per book.
+   */
+  get spreadShift() {
+    return this.#shift;
+  }
+
+  set spreadShift(value) {
+    if (Boolean(value) === this.#shift) return;
+    this.#shift = Boolean(value);
+    if (!this.#book) return;
+    if (this.#paged && this.#double) this.#repaginate();
+    this.#scheduleSave();
+  }
+
+  /** Whether two pages are shown side by side now, so `spreadShift` applies. */
+  get canShiftSpreads() {
+    return Boolean(this.#book) && this.#paged && this.#double;
+  }
+
   // ---- Read aloud ----
 
   /** Whether read-aloud is available for the open book (text, and a browser with speech synthesis). */
@@ -2756,6 +2781,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       const saved = await store.get(key);
       this.#bookmarks = Array.isArray(saved?.bookmarks) ? saved.bookmarks : [];
       this.#highlights = Array.isArray(saved?.highlights) ? saved.highlights : [];
+      this.#shift = saved?.spreadShift === true;
       return saved;
     } catch {
       return null;
@@ -2785,6 +2811,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         position: this.position,
         bookmarks: this.#bookmarks,
         highlights: this.#highlights,
+        spreadShift: this.#shift,
         updated: new Date().toISOString(),
       });
     } catch {

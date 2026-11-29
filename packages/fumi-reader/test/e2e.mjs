@@ -1085,6 +1085,38 @@ const settle = () => page.waitForTimeout(600);
   check("note content never runs handlers", await reader(() => window.__pwned === undefined));
 }
 
+// 19. Shifting two-page spreads by one page, remembered per book.
+{
+  await open("manga.cbz");
+  const state = () => page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    return { shift: r.spreadShift, can: r.canShiftSpreads, loc: r.location, row: !r.shadowRoot.querySelector(".settings .shift").hidden };
+  });
+  let s = await state();
+  check("spreads can be shifted in two-page view", s.can && s.row && !s.shift, JSON.stringify(s));
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 2 }));
+  s = await state();
+  check("normal pairs: 2-3", JSON.stringify(s.loc.shown) === "[1,2]", JSON.stringify(s.loc));
+  const moved = relocated();
+  await page.evaluate(() => { const r = document.querySelector("fumi-reader"); r.shadowRoot.querySelector("select[data-shift]").value = "1"; r.shadowRoot.querySelector("select[data-shift]").dispatchEvent(new Event("change")); });
+  await moved;
+  s = await state();
+  check("shifted: the cover joins page 2, keeping the page", s.shift && JSON.stringify(s.loc.shown) === "[0,1]" && s.loc.spreads === 6, JSON.stringify(s.loc));
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 3 }));
+  s = await state();
+  check("shifted pairs: 3-4", JSON.stringify(s.loc.shown) === "[2,3]", JSON.stringify(s.loc));
+  await page.waitForTimeout(600);
+  await open("manga.cbz", { keepStorage: true });
+  s = await state();
+  check("shift is remembered for the book", s.shift && JSON.stringify(s.loc.shown) === "[2,3]", JSON.stringify(s));
+  await open("manga.cb7", { keepStorage: true });
+  s = await state();
+  check("other books are not shifted", !s.shift, JSON.stringify(s));
+  await setAttr("spread", "single");
+  s = await state();
+  check("no shift row in one-page view", !s.can && !s.row, JSON.stringify(s));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

@@ -76,6 +76,8 @@ reader.position;    // JSON-serializable position, for goTo() or open(src, { pos
 reader.progress;    // 0–1 through the whole book (sections weighted by length)
 await reader.goToProgress(0.5);
 reader.zoom = 2;    // comics, PDF and fixed layout: 1 fits the page, up to 5
+reader.spreadShift = true; // two-page view: pair pages one later (cover + page 2, …); saved per book
+reader.canShiftSpreads;    // true while two pages are shown side by side
 await reader.thumbnail(3);                   // object URL of a small page image (comics, PDF), or null
 
 // Full-text search (ruby readings excluded; case and full-/half-width ignored)

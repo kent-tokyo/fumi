@@ -109,6 +109,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - CBR and CB7 comics open like CBZ, detected from their contents. Their
   decoders are a separate WASM module (`fumi-archive-wasm`), fetched only
   when such a comic is opened ([#17]).
+- `spreadShift`: two-page spreads can pair one page later (the cover joins
+  page 2), for scans whose spreads come out split; remembered per book, with
+  a "Page pairs" row in the display settings ([#18]).
 
 ### Changed
 
@@ -138,3 +141,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#15]: https://github.com/kent-tokyo/fumi/pull/15
 [#16]: https://github.com/kent-tokyo/fumi/pull/16
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
+[#18]: https://github.com/kent-tokyo/fumi/pull/18
