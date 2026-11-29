@@ -1,5 +1,202 @@
-//! Under construction — see the fumi roadmap.
+//! Comic archives for the fumi reader: CBZ (ZIP) files of page images.
+//!
+//! Opening an archive reads only the central directory and the first few
+//! kilobytes of each image (to learn its size, for spread detection); page
+//! images are handed out undecoded and, when stored uncompressed as is usual
+//! for CBZ, without copying.
+//!
+//! Pages are ordered naturally by path (`p2` before `p10`). Reading
+//! direction and per-page hints come from `ComicInfo.xml` when present.
 
 #![forbid(unsafe_code)]
 
-pub use fumi_core::{PageProgression, WritingMode};
+mod info;
+
+use std::borrow::Cow;
+use std::fmt;
+
+use fumi_core::image::{HEADER_BYTES, image_size};
+pub use fumi_core::image::{ImageFormat, ImageSize};
+use fumi_core::zip::{ZipArchive, ZipError};
+pub use fumi_core::{PageProgression, Slot, Spread, WritingMode};
+pub use info::{ComicInfo, InfoPage};
+
+/// Errors from opening a comic.
+#[derive(Debug)]
+pub enum Error {
+    Zip(ZipError),
+    /// The archive contains no page images.
+    NoPages,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Zip(e) => write!(f, "zip: {e}"),
+            Self::NoPages => f.write_str("no images in the archive"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<ZipError> for Error {
+    fn from(e: ZipError) -> Self {
+        Self::Zip(e)
+    }
+}
+
+/// One page image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// Path inside the archive.
+    pub path: String,
+    pub format: ImageFormat,
+    /// Pixel size, or 0 × 0 when the header could not be read.
+    pub width: u32,
+    pub height: u32,
+    /// Spread placement: [`Slot::Alone`] for landscape pages (already a
+    /// two-page spread) and pages marked as double in `ComicInfo.xml`.
+    pub slot: Slot,
+}
+
+impl Page {
+    /// Whether the page is wider than tall.
+    pub fn is_landscape(&self) -> bool {
+        self.width > self.height
+    }
+}
+
+/// An opened comic archive.
+pub struct Comic<D> {
+    archive: ZipArchive<D>,
+    /// Pages in reading order.
+    pub pages: Vec<Page>,
+    /// Parsed `ComicInfo.xml`, or defaults.
+    pub info: ComicInfo,
+}
+
+/// Whether an archive path looks like a page image (and not OS metadata).
+pub fn is_page_image(path: &str) -> bool {
+    !path.starts_with("__MACOSX/")
+        && !path.split('/').any(|c| c.starts_with('.'))
+        && ImageFormat::from_name(path).is_some()
+}
+
+impl<D: AsRef<[u8]>> Comic<D> {
+    /// Opens a CBZ / ZIP archive of images.
+    pub fn open(data: D) -> Result<Self, Error> {
+        let archive = ZipArchive::new(data)?;
+        let info = archive
+            .entries()
+            .iter()
+            .find(|e| e.name.rsplit('/').next() == Some("ComicInfo.xml"))
+            .and_then(|e| archive.read_entry(e).ok())
+            .map(|b| info::parse(&String::from_utf8_lossy(&b)))
+            .unwrap_or_default();
+
+        let mut names: Vec<&str> = archive
+            .entries()
+            .iter()
+            .filter(|e| !e.is_dir() && is_page_image(&e.name))
+            .map(|e| e.name.as_str())
+            .collect();
+        if names.is_empty() {
+            return Err(Error::NoPages);
+        }
+        names.sort_by(|a, b| fumi_core::natural_cmp(a, b));
+
+        let pages = names
+            .iter()
+            .enumerate()
+            .map(|(i, &name)| {
+                let entry = archive.entry(name).expect("listed entry");
+                let size = archive
+                    .read_prefix(entry, HEADER_BYTES)
+                    .ok()
+                    .and_then(|b| image_size(&b))
+                    .or_else(|| {
+                        // Large metadata before the frame header: read it all.
+                        (entry.uncompressed_size > HEADER_BYTES as u64)
+                            .then(|| archive.read_entry(entry).ok())
+                            .flatten()
+                            .and_then(|b| image_size(&b))
+                    });
+                let (width, height) = size.map_or((0, 0), |s| (s.width, s.height));
+                let format = size
+                    .map(|s| s.format)
+                    .or_else(|| ImageFormat::from_name(name))
+                    .unwrap_or(ImageFormat::Jpeg);
+                let double = info.pages.iter().any(|p| p.image == i && p.double);
+                let slot = if double || width > height {
+                    Slot::Alone
+                } else {
+                    Slot::Auto
+                };
+                Page {
+                    path: name.to_owned(),
+                    format,
+                    width,
+                    height,
+                    slot,
+                }
+            })
+            .collect();
+        Ok(Self {
+            archive,
+            pages,
+            info,
+        })
+    }
+
+    /// The image bytes of page `index` (borrowed when stored uncompressed).
+    pub fn read_page(&self, index: usize) -> Option<Cow<'_, [u8]>> {
+        self.read(&self.pages.get(index)?.path)
+    }
+
+    /// Reads any file in the archive.
+    pub fn read(&self, path: &str) -> Option<Cow<'_, [u8]>> {
+        self.archive.read(path).ok()
+    }
+
+    /// Title from `ComicInfo.xml` (or "Series #Number"), else the name of
+    /// the single top-level folder, else empty.
+    pub fn title(&self) -> String {
+        if !self.info.title.is_empty() {
+            return self.info.title.clone();
+        }
+        if !self.info.series.is_empty() {
+            return match self.info.number.as_str() {
+                "" => self.info.series.clone(),
+                n => format!("{} #{n}", self.info.series),
+            };
+        }
+        let mut dirs = self
+            .pages
+            .iter()
+            .map(|p| p.path.split_once('/').map(|(d, _)| d));
+        match dirs.next().flatten() {
+            Some(d) if dirs.all(|x| x == Some(d)) => d.to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    /// Reading direction: right-to-left for manga marked as such in
+    /// `ComicInfo.xml`, left-to-right otherwise.
+    pub fn page_progression(&self) -> PageProgression {
+        if self.info.manga_rtl {
+            PageProgression::Rtl
+        } else {
+            PageProgression::Ltr
+        }
+    }
+
+    /// Two-page spreads for the given direction, with the cover alone.
+    pub fn spreads(&self, progression: PageProgression) -> Vec<Spread> {
+        let slots: Vec<Slot> = self.pages.iter().map(|p| p.slot).collect();
+        fumi_core::pair_spreads(&slots, progression, true)
+    }
+}
+
+#[cfg(test)]
+mod tests;

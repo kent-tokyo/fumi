@@ -8,8 +8,13 @@
  * left/right for horizontal text and top/bottom for vertical text, so pages
  * always break between lines.
  *
+ * Fixed-layout books (comics and fixed-layout EPUB) are shown a page or a
+ * two-page spread at a time instead: images directly, EPUB pages as iframes
+ * scaled to fit.
+ *
  * Attributes: src, writing-mode ("vertical" | "horizontal"), font-size (CSS
- * length or percentage), no-status.
+ * length or percentage), direction ("ltr" | "rtl", overrides the book),
+ * spread ("auto" | "single" | "double"), no-status.
  * Events: fumi-load, fumi-relocate, fumi-error.
  */
 
@@ -66,13 +71,27 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .status { position: absolute; inset: auto 0 8px 0; text-align: center; pointer-events: none;
   font: 12px/1 system-ui, sans-serif; color: var(--fumi-muted, #888); }
 :host([no-status]) .status { display: none; }
+.spread { position: absolute; inset: var(--fumi-spread-margin, 8px 8px 28px); display: none;
+  flex-direction: row; justify-content: center; align-items: center; user-select: none; }
+:host([no-status]) .spread { bottom: 8px; }
+:host([data-paged]) .spread { display: flex; }
+:host([data-paged]) .page { display: none; }
+.spread.rtl { flex-direction: row-reverse; }
+.spread > .pending { display: none; }
+.spread img { display: block; flex: none; }
+.fxl-page { position: relative; overflow: hidden; flex: none; }
+.fxl-page iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 `;
+
+const IMAGE_NAME = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i;
+/** How many spreads to keep decoded on each side of the current one. */
+const KEEP = 3;
 
 const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "writing-mode", "font-size"];
+  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread"];
 
   #rpc = /** @type {Rpc | null} */ (null);
   #book = /** @type {any} */ (null);
@@ -87,11 +106,29 @@ export class FumiReader extends HTMLElement {
   #urls = new Map();
   #lastWheel = 0;
   #resize = /** @type {ResizeObserver | null} */ (null);
+  // Fixed-layout (paged) state.
+  #paged = false;
+  /** @type {number[][]} section indices shown together, in reading order */
+  #spreads = [];
+  #spread = 0;
+  #double = false;
+  /** @type {File[] | null} pages opened from local image files */
+  #files = null;
+  /** @type {Map<number, string>} */
+  #fileUrls = new Map();
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="status" part="status"></div>`;
+    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="status" part="status"></div>`;
+    this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
+    this.spreadBox.addEventListener("click", (e) => {
+      const r = this.spreadBox.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) this.#turn("left");
+      else if (x > 2 / 3) this.#turn("right");
+    });
+    this.spreadBox.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.tabIndex = 0;
@@ -108,12 +145,14 @@ export class FumiReader extends HTMLElement {
     this.#rpc?.worker.terminate();
     this.#rpc = null;
     this.#clearUrls();
+    this.#clearPaged();
   }
 
   /** @param {string} name @param {string | null} old @param {string | null} value */
   attributeChangedCallback(name, old, value) {
     if (old === value) return;
     if (name === "src" && value) this.open(value).catch(() => {});
+    else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
     else if (this.#book) this.#relayout();
   }
 
@@ -124,16 +163,42 @@ export class FumiReader extends HTMLElement {
 
   /** Current position: section index, page within the section and page count. */
   get location() {
+    if (this.#paged) {
+      return {
+        section: this.#section,
+        page: 0,
+        pages: 1,
+        spread: this.#spread,
+        spreads: this.#spreads.length,
+        shown: this.#spreads[this.#spread] ?? [],
+      };
+    }
     return { section: this.#section, page: this.#page, pages: this.#pages };
   }
 
+  /** Effective page progression: the `direction` attribute or the book's. */
+  get direction() {
+    const d = this.getAttribute("direction");
+    return d === "rtl" || d === "ltr" ? d : this.#book?.direction || "ltr";
+  }
+
   /**
-   * Opens a book from a URL, Blob/File, ArrayBuffer or typed array.
-   * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView} source
-   * @param {{ format?: string }} [options] format: "epub" | "aozora-zip" | "text"
+   * Opens a book from a URL, Blob/File, ArrayBuffer or typed array, or a
+   * comic from a list of image files (such as a folder picked with
+   * `<input type="file" webkitdirectory>`).
+   * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
+   * @param {{ format?: string }} [options] format: "epub" | "aozora-zip" | "text" | "comic"
    */
   async open(source, options = {}) {
     try {
+      this.#clearPaged();
+      this.#clearUrls();
+      if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
+        this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
+        await this.#startPaged();
+        this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
+        return;
+      }
       let bytes;
       if (typeof source === "string" || source instanceof URL) {
         const res = await fetch(source);
@@ -147,10 +212,13 @@ export class FumiReader extends HTMLElement {
         bytes = source.slice(0);
       }
       this.#rpc ??= new Rpc(createWorker());
-      this.#clearUrls();
       this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
-      const first = this.#book.sections.findIndex((/** @type {any} */ s) => s.linear);
-      await this.#render(Math.max(0, first), 0);
+      if (this.#book.fixedLayout) {
+        await this.#startPaged();
+      } else {
+        const first = this.#book.sections.findIndex((/** @type {any} */ s) => s.linear);
+        await this.#render(Math.max(0, first), 0);
+      }
       this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
     } catch (err) {
       this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
@@ -161,6 +229,7 @@ export class FumiReader extends HTMLElement {
   /** Turns to the next page (or the start of the next section). */
   async next() {
     if (!this.#book) return;
+    if (this.#paged) return this.#renderSpread(this.#spread + 1);
     if (this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
     const s = this.#step(this.#section, 1);
     if (s >= 0) await this.#render(s, 0);
@@ -169,6 +238,7 @@ export class FumiReader extends HTMLElement {
   /** Turns to the previous page (or the end of the previous section). */
   async prev() {
     if (!this.#book) return;
+    if (this.#paged) return this.#renderSpread(this.#spread - 1);
     if (this.#page > 0) return this.#show(this.#page - 1);
     const s = this.#step(this.#section, -1);
     if (s >= 0) await this.#render(s, "last");
@@ -183,9 +253,12 @@ export class FumiReader extends HTMLElement {
     if (typeof target === "string") {
       // TOC hrefs are full paths inside the book.
       const { section, fragment } = await this.#call("locate", { base: "", href: target });
-      if (section >= 0) await this.#render(section, 0, fragment);
+      if (section < 0) return;
+      if (this.#paged) return this.#renderSpread(this.#spreadOf(section));
+      await this.#render(section, 0, fragment);
       return;
     }
+    if (this.#paged) return this.#renderSpread(this.#spreadOf(target.section));
     await this.#render(target.section, target.page ?? 0);
   }
 
@@ -397,6 +470,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #relayout() {
+    if (this.#paged) {
+      const mode = this.getAttribute("spread") || "auto";
+      if (mode === "auto" && this.#wantsDouble() !== this.#double) this.#repaginate();
+      else this.#fitFixed();
+      return;
+    }
     if (!this.#book || !this.iframe.contentDocument) return;
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
     this.#layout();
@@ -418,19 +497,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       if (x < 1 / 3) this.#turn("left");
       else if (x > 2 / 3) this.#turn("right");
     });
-    doc.addEventListener(
-      "wheel",
-      (e) => {
-        e.preventDefault();
-        const now = performance.now();
-        if (now - this.#lastWheel < 250) return;
-        this.#lastWheel = now;
-        const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-        if (d > 0) this.next();
-        else if (d < 0) this.prev();
-      },
-      { passive: false },
-    );
+    doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
+  }
+
+  /** @param {WheelEvent} e */
+  #onWheel(e) {
+    e.preventDefault();
+    const now = performance.now();
+    if (now - this.#lastWheel < 250) return;
+    this.#lastWheel = now;
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (d > 0) this.next();
+    else if (d < 0) this.prev();
   }
 
   /** @param {string} href */
@@ -448,7 +526,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {"left" | "right"} side */
   #turn(side) {
     // In a right-to-left book the next page is on the left.
-    const forward = (side === "left") === (this.#book?.direction === "rtl");
+    const forward = (side === "left") === (this.direction === "rtl");
     return forward ? this.next() : this.prev();
   }
 
@@ -475,10 +553,254 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     e.preventDefault();
   }
 
+  // ---- Fixed layout: comics and fixed-layout EPUB ----
+
+  async #startPaged() {
+    this.#paged = true;
+    this.toggleAttribute("data-paged", true);
+    await this.#computeSpreads();
+    await this.#renderSpread(0);
+  }
+
+  #wantsDouble() {
+    const mode = this.getAttribute("spread") || "auto";
+    if (mode !== "auto") return mode === "double";
+    const r = this.getBoundingClientRect();
+    return r.width > r.height;
+  }
+
+  async #computeSpreads() {
+    this.#double = this.#wantsDouble();
+    const n = this.#book.sections.length;
+    this.#spreads = this.#double
+      ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: true })
+      : Array.from({ length: n }, (_, i) => [i]);
+  }
+
+  async #repaginate() {
+    const page = this.#section;
+    await this.#computeSpreads();
+    await this.#renderSpread(this.#spreadOf(page));
+  }
+
+  /** @param {number} section */
+  #spreadOf(section) {
+    return Math.max(0, this.#spreads.findIndex((s) => s.includes(section)));
+  }
+
+  /** Shows spread `index` (clamped). @param {number} index */
+  async #renderSpread(index) {
+    if (index < 0 || index >= this.#spreads.length) return;
+    const token = ++this.#token;
+    const pages = this.#spreads[index];
+    const box = this.spreadBox;
+    const els = await Promise.all(pages.map((p) => this.#pageElement(p)));
+    if (token !== this.#token) {
+      for (const el of els) this.#dropPage(el);
+      return;
+    }
+    for (const el of [...box.children]) if (!els.includes(/** @type {HTMLElement} */ (el))) this.#dropPage(el);
+    for (const el of els) el.classList.remove("pending");
+    box.classList.toggle("rtl", this.direction === "rtl");
+    box.classList.toggle("two", pages.length === 2);
+    this.#spread = index;
+    this.#section = pages[0];
+    this.#fitFixed();
+
+    const n = this.#book.sections.length;
+    const shown = pages.map((p) => p + 1).sort((a, b) => a - b);
+    this.status.textContent = `${shown.join("–")} / ${n}`;
+    this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
+    this.#prefetch(index);
+  }
+
+  /**
+   * Builds the element for one page, appended to the spread box hidden
+   * (iframes must be in the document to load, and moving them reloads them).
+   * @param {number} index
+   * @returns {Promise<HTMLElement>}
+   */
+  async #pageElement(index) {
+    const box = this.spreadBox;
+    if (this.#files || this.#book.format === "comic") {
+      const img = new Image();
+      img.className = "pending";
+      img.alt = "";
+      img.draggable = false;
+      img.src = await this.#imageUrl(index);
+      await img.decode().catch(() => {});
+      img.dataset.w = String(img.naturalWidth || 1);
+      img.dataset.h = String(img.naturalHeight || 1);
+      box.append(img);
+      return img;
+    }
+    // Fixed-layout EPUB page.
+    const { html, path } = await this.#call("section", { index });
+    const { text, type } = await this.#prepare(html, path);
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const wrap = document.createElement("div");
+    wrap.className = "fxl-page pending";
+    wrap.dataset.url = url;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-same-origin");
+    frame.title = `page ${index + 1}`;
+    wrap.append(frame);
+    box.append(wrap);
+    await new Promise((resolve) => {
+      frame.onload = resolve;
+      frame.src = url;
+    });
+    const doc = frame.contentDocument;
+    if (doc) {
+      await Promise.all([...doc.images].map((img) => (img.complete ? null : img.decode().catch(() => {}))));
+      const [w, h] = viewportOf(doc);
+      wrap.dataset.w = String(w);
+      wrap.dataset.h = String(h);
+    }
+    return wrap;
+  }
+
+  /** @param {Element} el */
+  #dropPage(el) {
+    const url = /** @type {HTMLElement} */ (el).dataset?.url;
+    if (url) URL.revokeObjectURL(url);
+    el.remove();
+  }
+
+  /** Scales the shown pages, with one common factor, to fit the spread box. */
+  #fitFixed() {
+    const box = this.spreadBox;
+    const pages = /** @type {HTMLElement[]} */ ([...box.querySelectorAll(":scope > :not(.pending)")]);
+    if (!pages.length) return;
+    const W = box.clientWidth;
+    const H = box.clientHeight;
+    const totalW = pages.reduce((sum, p) => sum + Number(p.dataset.w), 0);
+    const maxH = Math.max(...pages.map((p) => Number(p.dataset.h)));
+    const scale = Math.min(W / totalW, H / maxH);
+    for (const p of pages) {
+      const w = Number(p.dataset.w);
+      const h = Number(p.dataset.h);
+      p.style.width = `${Math.floor(w * scale)}px`;
+      p.style.height = `${Math.floor(h * scale)}px`;
+      if (p.tagName === "IMG") continue;
+      const frame = /** @type {HTMLIFrameElement} */ (p.firstElementChild);
+      frame.style.width = `${w}px`;
+      frame.style.height = `${h}px`;
+      frame.style.transform = `scale(${scale})`;
+    }
+  }
+
+  /** @param {number} index */
+  #imageUrl(index) {
+    if (this.#files) {
+      let url = this.#fileUrls.get(index);
+      if (!url) {
+        url = URL.createObjectURL(this.#files[index]);
+        this.#fileUrls.set(index, url);
+      }
+      return Promise.resolve(url);
+    }
+    return this.#resourceUrl("", this.#book.sections[index].path);
+  }
+
+  /** Warms up neighbouring spreads and releases distant ones. @param {number} index */
+  #prefetch(index) {
+    if (!(this.#files || this.#book.format === "comic")) return;
+    const keep = new Set();
+    for (let i = Math.max(0, index - KEEP); i <= Math.min(this.#spreads.length - 1, index + KEEP); i++) {
+      for (const p of this.#spreads[i]) keep.add(p);
+    }
+    for (const i of [index + 1, index + 2, index - 1]) {
+      for (const p of this.#spreads[i] ?? []) {
+        this.#imageUrl(p).then((u) => {
+          const img = new Image();
+          img.src = u;
+          img.decode().catch(() => {});
+        });
+      }
+    }
+    const sections = this.#book.sections;
+    for (const [i, url] of this.#fileUrls) {
+      if (!keep.has(i)) {
+        URL.revokeObjectURL(url);
+        this.#fileUrls.delete(i);
+      }
+    }
+    if (!this.#files) {
+      for (let i = 0; i < sections.length; i++) {
+        if (keep.has(i)) continue;
+        const key = `\n${sections[i].path}`;
+        const url = this.#urls.get(key);
+        if (url) {
+          url.then((u) => u && URL.revokeObjectURL(u));
+          this.#urls.delete(key);
+        }
+      }
+    }
+  }
+
+  /** Opens loose image files as a comic. @param {File[]} list */
+  async #openFiles(list) {
+    const name = (/** @type {File} */ f) => f.webkitRelativePath || f.name;
+    const files = list.filter((f) => IMAGE_NAME.test(f.name) && !f.name.startsWith("."));
+    if (!files.length) throw new Error("no images among the files");
+    this.#rpc ??= new Rpc(createWorker());
+    const rpc = this.#rpc;
+    const names = /** @type {string[]} */ (await rpc.call("sort", { names: files.map(name) }));
+    const byName = new Map(files.map((f) => [name(f), f]));
+    const sorted = names.map((n) => /** @type {File} */ (byName.get(n)));
+    const heads = await Promise.all(sorted.map((f) => f.slice(0, 65536).arrayBuffer()));
+    const sizes = /** @type {({ width: number, height: number } | null)[]} */ (await rpc.call("probe", { heads }, heads));
+    this.#files = sorted;
+    const dirs = new Set(names.map((n) => (n.includes("/") ? n.slice(0, n.indexOf("/")) : "")));
+    return {
+      format: "images",
+      title: dirs.size === 1 ? [...dirs][0] : "",
+      author: "",
+      language: "",
+      direction: "ltr",
+      fixedLayout: true,
+      sections: names.map((path) => ({ path, linear: true })),
+      toc: [],
+      slots: sizes.map((s) => (s && s.width > s.height ? 3 : 0)),
+      sizes: sizes.flatMap((s) => (s ? [s.width, s.height] : [0, 0])),
+    };
+  }
+
+  #clearPaged() {
+    this.#paged = false;
+    this.removeAttribute("data-paged");
+    this.#spreads = [];
+    this.#spread = 0;
+    this.#files = null;
+    for (const url of this.#fileUrls.values()) URL.revokeObjectURL(url);
+    this.#fileUrls.clear();
+    for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+  }
+
   #clearUrls() {
     for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u));
     this.#urls.clear();
   }
+}
+
+/**
+ * The layout size of a fixed-layout page: from `<meta name="viewport">`,
+ * an SVG root, or the first image.
+ * @param {Document} doc
+ * @returns {[number, number]}
+ */
+function viewportOf(doc) {
+  const meta = doc.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+  const w = Number(/width\s*=\s*([\d.]+)/.exec(meta)?.[1]);
+  const h = Number(/height\s*=\s*([\d.]+)/.exec(meta)?.[1]);
+  if (w > 0 && h > 0) return [w, h];
+  const svg = doc.querySelector("svg");
+  const box = svg?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  if (box && box[2] > 0 && box[3] > 0) return [box[2], box[3]];
+  const img = doc.images[0];
+  if (img && img.naturalWidth > 0) return [img.naturalWidth, img.naturalHeight];
+  return [1000, 1414];
 }
 
 if (!customElements.get("fumi-reader")) customElements.define("fumi-reader", FumiReader);

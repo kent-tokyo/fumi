@@ -181,7 +181,9 @@ dependencies = [
 name = "fumi-comic"
 version = "0.0.1"
 dependencies = [
+ "criterion",
  "fumi-core",
+ "quick-xml",
 ]
 
 [[package]]
@@ -206,6 +208,7 @@ name = "fumi-wasm"
 version = "0.0.1"
 dependencies = [
  "fumi-aozora",
+ "fumi-comic",
  "fumi-core",
  "fumi-epub",
  "wasm-bindgen",

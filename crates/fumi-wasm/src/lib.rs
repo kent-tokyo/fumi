@@ -9,8 +9,9 @@
 mod json;
 
 use fumi_aozora::AozoraBook;
-use fumi_core::PageProgression;
+use fumi_comic::Comic;
 use fumi_core::zip::ZipArchive;
+use fumi_core::{PageProgression, Slot};
 use fumi_epub::{Epub, NavPoint};
 use wasm_bindgen::prelude::*;
 
@@ -30,8 +31,8 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 }
 
 /// Guesses the format of a file from its first bytes and contents:
-/// `"epub"`, `"aozora-zip"` (a ZIP containing a `.txt`), `"zip"` (any other
-/// ZIP) or `"text"`.
+/// `"epub"`, `"aozora-zip"` (a ZIP containing a `.txt`), `"comic"` (a ZIP of
+/// images), `"zip"` (any other ZIP) or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     if !bytes.starts_with(b"PK\x03\x04") {
@@ -48,6 +49,12 @@ pub fn detect(bytes: &[u8]) -> String {
         .any(|e| e.name.to_ascii_lowercase().ends_with(".txt"))
     {
         "aozora-zip"
+    } else if zip
+        .entries()
+        .iter()
+        .any(|e| fumi_comic::is_page_image(&e.name))
+    {
+        "comic"
     } else {
         "zip"
     };
@@ -69,6 +76,61 @@ fn text_entry<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> Option<&fumi_core::zip::Zi
         .find(|e| !e.is_dir() && e.name.to_ascii_lowercase().ends_with(".txt"))
 }
 
+/// Reads `[format, width, height]` from an image's leading bytes (64 KB is
+/// usually enough), or returns `None`.
+#[wasm_bindgen(js_name = imageSize)]
+pub fn image_size(bytes: &[u8]) -> Option<Vec<u32>> {
+    let s = fumi_core::image::image_size(bytes)?;
+    Some(vec![s.format as u32, s.width, s.height])
+}
+
+/// Pairs pages into spreads. `slots` has one byte per page (0 auto, 1 left,
+/// 2 right, 3 alone). Returns pairs flattened as `[first, second, …]` with
+/// `-1` for a missing second page.
+#[wasm_bindgen(js_name = pairSpreads)]
+pub fn pair_spreads(slots: &[u8], rtl: bool, cover_alone: bool) -> Vec<i32> {
+    let slots: Vec<Slot> = slots.iter().map(|&b| slot_from_u8(b)).collect();
+    flatten(&fumi_core::pair_spreads(
+        &slots,
+        progression(rtl),
+        cover_alone,
+    ))
+}
+
+fn slot_from_u8(b: u8) -> Slot {
+    match b {
+        1 => Slot::Left,
+        2 => Slot::Right,
+        3 => Slot::Alone,
+        _ => Slot::Auto,
+    }
+}
+
+fn slot_to_u8(s: Slot) -> u8 {
+    match s {
+        Slot::Auto => 0,
+        Slot::Left => 1,
+        Slot::Right => 2,
+        Slot::Alone => 3,
+    }
+}
+
+fn progression(rtl: bool) -> PageProgression {
+    if rtl {
+        PageProgression::Rtl
+    } else {
+        PageProgression::Ltr
+    }
+}
+
+fn flatten(spreads: &[fumi_core::Spread]) -> Vec<i32> {
+    let idx = |i: usize| i32::try_from(i).unwrap_or(-1);
+    spreads
+        .iter()
+        .flat_map(|s| [idx(s.first), s.second.map_or(-1, idx)])
+        .collect()
+}
+
 fn js(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
@@ -82,6 +144,7 @@ enum Inner {
         /// Directory of the `.txt` inside the ZIP (`""` or `"dir/"`).
         dir: String,
     },
+    Comic(Box<Comic<Box<[u8]>>>),
 }
 
 /// An opened book.
@@ -98,6 +161,15 @@ impl Book {
         let epub = Epub::open(bytes).map_err(js)?;
         Ok(Book {
             inner: Inner::Epub(Box::new(epub)),
+        })
+    }
+
+    /// Opens a comic archive (CBZ / ZIP of images).
+    #[wasm_bindgen(js_name = openComic)]
+    pub fn open_comic(bytes: Box<[u8]>) -> Result<Book, JsError> {
+        let comic = Comic::open(bytes).map_err(js)?;
+        Ok(Book {
+            inner: Inner::Comic(Box::new(comic)),
         })
     }
 
@@ -132,6 +204,7 @@ impl Book {
         match self.inner {
             Inner::Epub(_) => "epub".into(),
             Inner::Aozora { .. } => "aozora".into(),
+            Inner::Comic(_) => "comic".into(),
         }
     }
 
@@ -141,6 +214,7 @@ impl Book {
         match &self.inner {
             Inner::Epub(e) => e.package.metadata.title.clone(),
             Inner::Aozora { book, .. } => book.title.clone(),
+            Inner::Comic(c) => c.title(),
         }
     }
 
@@ -150,6 +224,7 @@ impl Book {
         match &self.inner {
             Inner::Epub(e) => e.package.metadata.creators.join(", "),
             Inner::Aozora { book, .. } => book.author.clone(),
+            Inner::Comic(c) => c.info.writer.clone(),
         }
     }
 
@@ -159,6 +234,7 @@ impl Book {
         match &self.inner {
             Inner::Epub(e) => e.package.metadata.language.clone(),
             Inner::Aozora { .. } => "ja".into(),
+            Inner::Comic(c) => c.info.language.clone(),
         }
     }
 
@@ -168,6 +244,7 @@ impl Book {
         let p = match &self.inner {
             Inner::Epub(e) => e.page_progression(),
             Inner::Aozora { .. } => PageProgression::Rtl,
+            Inner::Comic(c) => c.page_progression(),
         };
         match p {
             PageProgression::Ltr => "ltr".into(),
@@ -178,7 +255,11 @@ impl Book {
     /// Whether the book is fixed-layout.
     #[wasm_bindgen(getter, js_name = fixedLayout)]
     pub fn fixed_layout(&self) -> bool {
-        matches!(&self.inner, Inner::Epub(e) if e.package.fixed_layout)
+        match &self.inner {
+            Inner::Epub(e) => e.package.fixed_layout,
+            Inner::Aozora { .. } => false,
+            Inner::Comic(_) => true,
+        }
     }
 
     /// Number of sections (EPUB spine items or Aozora page-break sections).
@@ -187,6 +268,7 @@ impl Book {
         match &self.inner {
             Inner::Epub(e) => e.package.spine.len(),
             Inner::Aozora { book, .. } => book.sections.len().max(1),
+            Inner::Comic(c) => c.pages.len(),
         }
     }
 
@@ -199,6 +281,11 @@ impl Book {
                 .map(|m| m.path.clone())
                 .unwrap_or_default(),
             Inner::Aozora { dir, .. } => format!("{dir}fumi-section-{index}.xhtml"),
+            Inner::Comic(c) => c
+                .pages
+                .get(index)
+                .map(|p| p.path.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -221,6 +308,7 @@ impl Book {
                 Ok(String::from_utf8_lossy(bytes).into_owned())
             }
             Inner::Aozora { book, .. } => Ok(fumi_aozora::section_document(book, index, None)),
+            Inner::Comic(_) => Err(JsError::new("comic pages are images")),
         }
     }
 
@@ -229,7 +317,7 @@ impl Book {
     pub fn section_linear(&self, index: usize) -> bool {
         match &self.inner {
             Inner::Epub(e) => e.package.spine.get(index).is_some_and(|s| s.linear),
-            Inner::Aozora { .. } => true,
+            Inner::Aozora { .. } | Inner::Comic(_) => true,
         }
     }
 
@@ -247,6 +335,7 @@ impl Book {
                 archive: Some(a), ..
             } => a.read(path).ok().map(|c| c.into_owned()),
             Inner::Aozora { archive: None, .. } => None,
+            Inner::Comic(c) => c.read(path).map(|c| c.into_owned()),
         }
     }
 
@@ -254,10 +343,18 @@ impl Book {
     #[wasm_bindgen(js_name = mediaType)]
     pub fn media_type(&self, path: &str) -> String {
         let path = path.split('#').next().unwrap_or(path);
-        if let Inner::Epub(e) = &self.inner
-            && let Some(m) = e.package.manifest.iter().find(|m| m.path == path)
-        {
-            return m.media_type.clone();
+        match &self.inner {
+            Inner::Epub(e) => {
+                if let Some(m) = e.package.manifest.iter().find(|m| m.path == path) {
+                    return m.media_type.clone();
+                }
+            }
+            Inner::Comic(c) => {
+                if let Some(p) = c.pages.iter().find(|p| p.path == path) {
+                    return p.format.media_type().into();
+                }
+            }
+            Inner::Aozora { .. } => {}
         }
         media_type_from_extension(path).into()
     }
@@ -281,9 +378,44 @@ impl Book {
                     .collect();
                 json::nav_points(&mut out, &points);
             }
+            Inner::Comic(_) => {}
         }
         out.push(']');
         out
+    }
+}
+
+#[wasm_bindgen]
+impl Book {
+    /// Spread placement of each section, one byte per section (0 auto,
+    /// 1 left, 2 right, 3 alone): from EPUB `page-spread-*` properties, or
+    /// from the page images' shapes for comics.
+    pub fn slots(&self) -> Vec<u8> {
+        match &self.inner {
+            Inner::Epub(e) => e
+                .package
+                .spine
+                .iter()
+                .map(|s| match s.spread {
+                    Some(fumi_epub::PageSpread::Left) => 1,
+                    Some(fumi_epub::PageSpread::Right) => 2,
+                    Some(fumi_epub::PageSpread::Center) => 3,
+                    None => 0,
+                })
+                .collect(),
+            Inner::Comic(c) => c.pages.iter().map(|p| slot_to_u8(p.slot)).collect(),
+            Inner::Aozora { .. } => vec![0; self.section_count()],
+        }
+    }
+
+    /// Pixel sizes of comic pages, flattened as `[w0, h0, w1, h1, …]` (zeros
+    /// when unknown). Empty for other formats.
+    #[wasm_bindgen(js_name = pageSizes)]
+    pub fn page_sizes(&self) -> Vec<u32> {
+        match &self.inner {
+            Inner::Comic(c) => c.pages.iter().flat_map(|p| [p.width, p.height]).collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -342,6 +474,23 @@ mod tests {
         let path = book.resolve(&base, "fig.png");
         assert_eq!(book.resource(&path).unwrap(), b"PNG");
         assert_eq!(book.media_type(&path), "image/png");
+    }
+
+    #[test]
+    fn comic_book() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(800u32.to_be_bytes());
+        png.extend(1200u32.to_be_bytes());
+        let zip = fumi_core::zip::testing::build(&[("b/2.png", &png), ("b/1.png", &png)], false);
+        assert_eq!(detect(&zip), "comic");
+        let book = Book::open_comic(zip.into()).unwrap();
+        assert_eq!((book.format(), book.title()), ("comic".into(), "b".into()));
+        assert_eq!(book.section_path(0), "b/1.png");
+        assert_eq!(book.page_sizes(), [800, 1200, 800, 1200]);
+        assert_eq!(book.slots(), [0, 0]);
+        assert_eq!(book.media_type("b/1.png"), "image/png");
+        assert_eq!(image_size(&png), Some(vec![1, 800, 1200]));
+        assert_eq!(pair_spreads(&[0, 0, 0], true, true), [0, -1, 1, 2]);
     }
 
     #[test]

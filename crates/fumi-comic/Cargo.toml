@@ -17,3 +17,11 @@ workspace = true
 
 [dependencies]
 fumi-core.workspace = true
+quick-xml = "0.42"
+
+[dev-dependencies]
+criterion = { version = "0.7", default-features = false }
+
+[[bench]]
+name = "open"
+harness = false

@@ -5,10 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod image;
 mod natural;
+mod spread;
 pub mod zip;
 
 pub use natural::{natural_cmp, sort_natural};
+pub use spread::{Slot, Spread, pair_spreads};
 
 /// The direction in which pages advance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

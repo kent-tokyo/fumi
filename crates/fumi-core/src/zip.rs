@@ -125,6 +125,30 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
 
     /// Reads an entry's data. Stored entries are borrowed without copying.
     pub fn read_entry(&self, entry: &ZipEntry) -> Result<Cow<'_, [u8]>, ZipError> {
+        let raw = self.raw(entry)?;
+        match entry.method {
+            0 => Ok(Cow::Borrowed(raw)),
+            8 => inflate(raw, to_usize(entry.uncompressed_size)?).map(Cow::Owned),
+            m => Err(ZipError::UnsupportedMethod(m)),
+        }
+    }
+
+    /// Reads at most the first `limit` bytes of an entry, inflating no more
+    /// than needed. Useful to sniff image headers without decompressing
+    /// whole files.
+    pub fn read_prefix(&self, entry: &ZipEntry, limit: usize) -> Result<Cow<'_, [u8]>, ZipError> {
+        let raw = self.raw(entry)?;
+        let size = to_usize(entry.uncompressed_size)?;
+        match entry.method {
+            0 => Ok(Cow::Borrowed(&raw[..raw.len().min(limit)])),
+            8 if limit >= size => inflate(raw, size).map(Cow::Owned),
+            8 => inflate_prefix(raw, limit).map(Cow::Owned),
+            m => Err(ZipError::UnsupportedMethod(m)),
+        }
+    }
+
+    /// The stored (possibly compressed) bytes of an entry.
+    fn raw(&self, entry: &ZipEntry) -> Result<&[u8], ZipError> {
         let data = self.data.as_ref();
         if entry.flags & 1 != 0 {
             return Err(ZipError::Encrypted);
@@ -140,13 +164,7 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
             .checked_add(to_usize(entry.compressed_size)?)
             .filter(|&e| e <= data.len())
             .ok_or(ZipError::Malformed("entry data out of bounds"))?;
-        let raw = &data[start..end];
-
-        match entry.method {
-            0 => Ok(Cow::Borrowed(raw)),
-            8 => inflate(raw, to_usize(entry.uncompressed_size)?).map(Cow::Owned),
-            m => Err(ZipError::UnsupportedMethod(m)),
-        }
+        Ok(&data[start..end])
     }
 
     /// Reads an entry and decodes it as UTF-8 (a leading BOM is stripped).
@@ -243,6 +261,23 @@ fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>, ZipError> {
     let (status, _, written) = decompress(&mut state, input, &mut out, 0, flags);
     match status {
         TINFLStatus::Done if written == size => Ok(out),
+        _ => Err(ZipError::Inflate),
+    }
+}
+
+fn inflate_prefix(input: &[u8], limit: usize) -> Result<Vec<u8>, ZipError> {
+    use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
+
+    let mut out = vec![0u8; limit];
+    let mut state = DecompressorOxide::new();
+    let flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let (status, _, written) = decompress(&mut state, input, &mut out, 0, flags);
+    match status {
+        TINFLStatus::Done | TINFLStatus::HasMoreOutput => {
+            out.truncate(written);
+            Ok(out)
+        }
         _ => Err(ZipError::Inflate),
     }
 }
@@ -388,6 +423,18 @@ mod tests {
         let ar = ZipArchive::new(&zip).unwrap();
         assert!(ar.entry("neko.txt").unwrap().compressed_size < text.len() as u64);
         assert_eq!(ar.read_to_string("neko.txt").unwrap(), text);
+    }
+
+    #[test]
+    fn prefix_reads() {
+        let big: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        for deflate in [false, true] {
+            let data = testing::build(&[("a.bin", &big)], deflate);
+            let zip = ZipArchive::new(&data[..]).unwrap();
+            let e = zip.entry("a.bin").unwrap();
+            assert_eq!(&*zip.read_prefix(e, 1000).unwrap(), &big[..1000]);
+            assert_eq!(&*zip.read_prefix(e, 1 << 20).unwrap(), &big[..]);
+        }
     }
 
     #[test]
