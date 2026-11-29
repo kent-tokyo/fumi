@@ -1,11 +1,12 @@
 //! Core types shared by every fumi crate.
 //!
-//! This crate has no dependencies and never touches the DOM or a GUI, so it
+//! This crate has a single pure-Rust dependency (`miniz_oxide`) and never touches the DOM or a GUI, so it
 //! builds for native targets and `wasm32-unknown-unknown` alike.
 
 #![forbid(unsafe_code)]
 
 mod natural;
+pub mod zip;
 
 pub use natural::{natural_cmp, sort_natural};
 
