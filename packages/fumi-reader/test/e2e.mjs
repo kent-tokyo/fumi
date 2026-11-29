@@ -778,6 +778,107 @@ const settle = () => page.waitForTimeout(600);
   check("no pages tab for reflowable books", !reflow.tab && reflow.thumb === null, JSON.stringify(reflow));
 }
 
+// 14. Highlights and notes; the selection menu.
+{
+  await open("neko-sjis.txt");
+  // Select a paragraph that has ruby: the text read excludes the readings.
+  const sel = await reader(() => new Promise((resolve) => {
+    const r = document.querySelector("fumi-reader");
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const ruby = doc.querySelector("ruby");
+    const range = doc.createRange();
+    range.selectNodeContents(ruby.parentElement);
+    r.addEventListener("fumi-selection", (e) => resolve({ detail: e.detail, rt: ruby.querySelector("rt").textContent, base: ruby.firstChild.textContent }), { once: true });
+    doc.getSelection().removeAllRanges();
+    doc.getSelection().addRange(range);
+    setTimeout(() => resolve({ timeout: true }), 3000);
+  }));
+  check("fumi-selection reports the selected text without ruby", sel.detail?.text.includes(sel.base) && !sel.detail.text.includes(sel.base + sel.rt) && sel.detail.rect.width > 0, JSON.stringify(sel).slice(0, 200));
+  const added = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const events = [];
+    r.addEventListener("fumi-highlights", (e) => events.push(e.detail.length));
+    const h = await r.addHighlight({ color: "green" });
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    return { h, events, painted: win.CSS.highlights.get("fumi-mark-green")?.size ?? 0, cleared: win.document.getSelection().isCollapsed, none: await r.addHighlight() };
+  });
+  check("addHighlight from the selection", added.h?.color === "green" && added.h.text.length > 3 && added.painted === 1 && added.cleared && added.none === null && JSON.stringify(added.events) === "[1]", JSON.stringify(added).slice(0, 300));
+  await reader((id) => document.querySelector("fumi-reader").updateHighlight(id, { note: "メモ" }), added.h.id);
+  const { meta } = await open("neko-sjis.txt", { keepStorage: true });
+  const kept = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(r.highlights[0].position);
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    return { n: r.highlights.length, note: r.highlights[0].note, green: win.CSS.highlights.get("fumi-mark-green")?.size ?? 0, noted: win.CSS.highlights.get("fumi-note")?.size ?? 0 };
+  });
+  check("highlights and notes persist and repaint", meta && kept.n === 1 && kept.note === "メモ" && kept.green === 1 && kept.noted === 1, JSON.stringify(kept));
+
+  // The built-in menu: select, pick a colour; tap the highlight, remove it.
+  await reader(() => document.querySelector("fumi-reader").setAttribute("controls", ""));
+  await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    for (const h of r.highlights) await r.removeHighlight(h.id);
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim().length > 12 && !n.parentElement.closest("rt, h1, h2, h3") ? 1 : 3) });
+    const text = walker.nextNode();
+    const range = doc.createRange();
+    range.setStart(text, 2);
+    range.setEnd(text, 8);
+    doc.getSelection().removeAllRanges();
+    doc.getSelection().addRange(range);
+  });
+  await page.waitForFunction(() => !document.querySelector("fumi-reader").shadowRoot.querySelector(".selmenu").hidden, null, { timeout: 3000 }).catch(() => {});
+  const menu = await reader(() => {
+    const root = document.querySelector("fumi-reader").shadowRoot;
+    const m = root.querySelector(".selmenu");
+    const vis = (s) => !m.querySelector(s).hidden;
+    return { shown: !m.hidden, remove: vis('[data-sel="remove"]'), search: vis('[data-sel="search"]'), lookup: vis('[data-sel="lookup"]') };
+  });
+  check("selection shows the menu", menu.shown && !menu.remove && menu.search && !menu.lookup, JSON.stringify(menu));
+  if (shots) await page.screenshot({ path: `${shots}/ui-selection.png` });
+  await page.locator('fumi-reader .selmenu .swatch[data-color="blue"]').click();
+  const viaMenu = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return { n: r.highlights.length, color: r.highlights[0]?.color, hidden: r.shadowRoot.querySelector(".selmenu").hidden };
+  });
+  check("menu swatch highlights", viaMenu.n === 1 && viaMenu.color === "blue" && viaMenu.hidden, JSON.stringify(viaMenu));
+  const at = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const range = [...doc.defaultView.CSS.highlights.get("fumi-mark-blue")][0];
+    const rect = range.getClientRects()[0];
+    const f = r.shadowRoot.querySelector("iframe").getBoundingClientRect();
+    return { x: f.left + rect.left + rect.width / 2, y: f.top + rect.top + Math.min(rect.height / 2, 8) };
+  });
+  await page.mouse.click(at.x, at.y);
+  await page.waitForFunction(() => !document.querySelector("fumi-reader").shadowRoot.querySelector(".selmenu").hidden, null, { timeout: 3000 }).catch(() => {});
+  const tapped = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const m = r.shadowRoot.querySelector(".selmenu");
+    return { shown: !m.hidden, remove: !m.querySelector('[data-sel="remove"]').hidden, pressed: m.querySelector('.swatch[aria-pressed="true"]')?.dataset.color, ui: r.hasAttribute("data-ui-open") };
+  });
+  check("tapping a highlight opens its menu", tapped.shown && tapped.remove && tapped.pressed === "blue" && !tapped.ui, JSON.stringify(tapped));
+  await page.locator('fumi-reader .selmenu [data-sel="note"]').click();
+  await page.keyboard.type("note text");
+  await page.locator('fumi-reader .selmenu button[type="submit"]').click();
+  await page.keyboard.press("t");
+  await page.locator('fumi-reader [data-tab="notes"]').click();
+  const pane = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const items = [...r.shadowRoot.querySelectorAll(".notes li")];
+    return { n: items.length, memo: items[0]?.querySelector(".memo")?.textContent, note: r.highlights[0]?.note };
+  });
+  check("note saved and listed in the highlights pane", pane.n === 1 && pane.memo === "note text" && pane.note === "note text", JSON.stringify(pane));
+  if (shots) await page.screenshot({ path: `${shots}/ui-highlights.png` });
+  await page.locator('fumi-reader .notes li button[aria-label="Remove highlight"]').click();
+  const gone = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    return { n: r.highlights.length, painted: win.CSS.highlights.has("fumi-mark-blue") };
+  });
+  check("highlight removed", gone.n === 0 && !gone.painted, JSON.stringify(gone));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

@@ -11,8 +11,8 @@ npm yet; see the [repository README](../../README.md).
 ```
 
 With `controls`, tapping the middle of the page shows a toolbar with the
-table of contents, page thumbnails (comics and PDF), bookmarks, full-text
-search, read-aloud, a position
+table of contents, page thumbnails (comics and PDF), bookmarks, highlights
+and notes, full-text search, read-aloud, a position
 slider and display settings (text size, writing mode, one or two pages,
 light / sepia / dark / system, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
@@ -53,6 +53,7 @@ Supported now:
 | `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |
 | `pdf-font` | URL of a TrueType/OpenType font for PDF text in fonts the file does not embed (see [PDF fonts](#pdf-fonts)) |
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
+| `dictionary-url` | Look-up URL for selected text in the built-in menu; `{text}` is replaced by the selection, e.g. `https://jisho.org/search/{text}` |
 
 ## API
 
@@ -83,6 +84,15 @@ reader.bookmarkHere();                       // the bookmark on the shown page, 
 await reader.removeBookmark(id);
 reader.goTo(bookmark.position);
 
+// Highlights and notes (reflowable books: EPUB and Aozora Bunko)
+reader.selection;                            // { text, rect } of the selected text, or null
+await reader.addHighlight({ color: "green", note: "" }); // from the selection; yellow, green, blue or pink
+reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position }]
+await reader.updateHighlight(id, { color, note });
+await reader.removeHighlight(id);
+reader.goTo(highlight.position);
+reader.clearSelection();
+
 // Read aloud (Web Speech API), from the top of the shown page
 reader.canSpeak;    // false for comics / fixed layout or without speech synthesis
 reader.speak();     // reads on, turning pages and sections; resolves when it stops
@@ -92,6 +102,10 @@ reader.stopSpeaking();
 
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
+`fumi-highlights` (highlights changed, detail is the list),
+`fumi-selection` (text selected, detail is `{ text, rect }` with the rect
+relative to the reader, or null when the selection goes away),
+`fumi-highlight-click` (a highlight tapped, detail is `{ highlight, rect }`),
 `fumi-speech` (reading aloud started or stopped, detail is `{ speaking }`),
 `fumi-missing-fonts` (a PDF needs fonts it does not embed, see below),
 `fumi-error`.
@@ -150,10 +164,26 @@ their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがは�
 names and rare kanji are pronounced as the book intends. The voice follows
 the book's language. Turning a page by hand or jumping stops it.
 
+## Highlights and notes
+
+Select text in an EPUB or Aozora Bunko book to highlight it. With
+`controls`, a menu appears over the selection: four highlight colours, a
+note, copy, search the book for the selection, look it up (when
+`dictionary-url` is set) and share (where the browser can). Tapping a
+highlight opens the same menu to change its colour, edit its note or remove
+it, and the Highlights tab of the panel lists them all with their notes.
+`h` highlights the selection in yellow.
+
+Selected text, copied text and highlight text leave out ruby readings, so
+copying 「吾輩（わがはい）は」 gives 「吾輩は」. Without `controls`, build your own
+menu on the `fumi-selection` and `fumi-highlight-click` events. Highlights
+are saved with the reading position (below) and survive font size and
+window changes.
+
 ## Saving the reading position
 
 The reader remembers where each book was left and reopens it there. The
-position and the book's bookmarks are saved in `localStorage` under
+position and the book's bookmarks and highlights are saved in `localStorage` under
 `fumi:<id>`, where `id` (`reader.book.id`) is a fingerprint of the file's
 contents, so the same file is recognised wherever it is loaded from.
 
@@ -164,12 +194,12 @@ size, the window size or the device changes.
 - `no-persist` attribute: keep nothing.
 - `reader.storage = { get(key), set(key, value) }`: use your own store, for
   example to sync with a server. Both methods may be async; `value` is a
-  JSON-serializable object `{ v, title, position, bookmarks, updated }`.
+  JSON-serializable object `{ v, title, position, bookmarks, highlights, updated }`.
   `null` disables saving.
 
 Keys: the left and right arrows, PageUp/PageDown and Space turn pages; with
 `controls`, `t` opens the contents, `g` the page thumbnails, `/` search, `b`
-toggles a bookmark, `r` reads aloud, `m` the toolbar and Escape closes; for
+toggles a bookmark, `h` highlights the selection, `r` reads aloud, `m` the toolbar and Escape closes; for
 right-to-left books the left arrow goes forward. Clicking the left or right
 third of the page and the mouse wheel turn pages too, and so do horizontal
 swipes on touch screens.
