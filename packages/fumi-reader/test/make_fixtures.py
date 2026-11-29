@@ -93,6 +93,29 @@ with zipfile.ZipFile(out / "fxl.epub", "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"item/i{n}.png", png(60, 80, (40 * n, 200, 40)))
         z.writestr(f"item/p{n}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=600, height=800"/><style>body{{margin:0}} img{{width:600px;height:800px}}</style></head><body><img src="i{n}.png" alt="page {n}"/></body></html>')
 
+# Footnotes: EPUB 3 noterefs (to an aside in the same file and to an endnotes
+# file), and an EPUB 2-style superscript link without epub:type.
+notes_opf = opf.replace('page-progression-direction="rtl"', "").replace("縦書きテスト", "Notes").replace(
+    '<item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>',
+    '<item id="c2" href="text/notes.xhtml" media-type="application/xhtml+xml"/>')
+filler = "<p>" + "Filler text for the page. " * 30 + "</p>"
+note_ch = f'''<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>c1</title></head><body>
+<p>A claim<a epub:type="noteref" href="#n1" id="r1">1</a> and another<a epub:type="noteref" href="notes.xhtml#n2">2</a> and an old one<sup><a href="notes.xhtml#n3" id="r3">*3</a></sup> and <a href="notes.xhtml#top">a plain link</a>.</p>
+{filler * 4}
+<aside epub:type="footnote" id="n1"><p>The first note, with <em>emphasis</em> and <b onclick="window.__pwned=1">no handlers</b>.</p></aside>
+</body></html>'''
+notes_file = '''<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>notes</title></head><body>
+<h1 id="top">Notes</h1><ol><li id="n2"><p>The second note, in another file.</p></li><li><p><a href="c1.xhtml#r3" id="n3">*3</a> The third note.</p></li></ol></body></html>'''
+with zipfile.ZipFile(out / "notes.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>')
+    z.writestr("OEBPS/book.opf", notes_opf.replace("text/ch1.xhtml", "text/c1.xhtml"))
+    z.writestr("OEBPS/nav.xhtml", nav.replace("text/ch1.xhtml", "text/c1.xhtml").replace("text/ch2.xhtml#s2", "text/notes.xhtml"))
+    z.writestr("OEBPS/style/book.css", "")
+    z.writestr("OEBPS/image/red.png", png(20, 20, (220, 0, 0)))
+    z.writestr("OEBPS/text/c1.xhtml", note_ch)
+    z.writestr("OEBPS/text/notes.xhtml", notes_file)
+
 # A small PDF (3 pages, the last landscape, with an outline).
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf", out / "box.ttf")

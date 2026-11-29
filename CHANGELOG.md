@@ -93,6 +93,16 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - Typography settings for reflowable books: `font-family` (Mincho / Gothic
   presets or a font list), `line-height`, `margin` and `text-align`
   attributes, with matching rows in the display settings ([#15]).
+- Scrolled flow for reflowable books (`flow="scrolled"`): each section is
+  one strip scrolled down (horizontal text) or leftwards (vertical text),
+  with the wheel, keys, `next()` / `prev()` moving a screen at a time and
+  carrying on into the next or previous section at either end. Comics,
+  image folders and PDF scroll as one vertical strip of pages (webtoon
+  style), loading pages near the screen and releasing distant ones ([#16]).
+- Footnote pop-ups: note references (`epub:type="noteref"`,
+  `doc-noteref`, or short superscript markers in older books) show the note
+  next to the link, from the same file or another one, with a "Go to note"
+  link; `fumi-footnote` lets embedders show notes their own way ([#16]).
 
 ### Changed
 
@@ -101,6 +111,11 @@ Nothing has been published to crates.io or npm yet; every crate and the
   writing mode ([#2]).
 - CI runs every check in a single job, so it waits for a runner once;
   documentation-only changes skip CI ([#11]).
+
+### Fixed
+
+- Links to a fragment of the same file (`href="#id"`) did nothing; they
+  now go to the target ([#16]).
 
 [Unreleased]: https://github.com/kent-tokyo/fumi/commits/main
 [#2]: https://github.com/kent-tokyo/fumi/pull/2
@@ -115,3 +130,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#11]: https://github.com/kent-tokyo/fumi/pull/11
 [#14]: https://github.com/kent-tokyo/fumi/pull/14
 [#15]: https://github.com/kent-tokyo/fumi/pull/15
+[#16]: https://github.com/kent-tokyo/fumi/pull/16

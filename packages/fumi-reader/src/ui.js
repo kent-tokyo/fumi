@@ -152,6 +152,7 @@ export class Controls {
 </div>
 <div class="settings" hidden role="dialog" aria-label="Display settings">
   <label>Text size <span class="row"><button data-size="-1" aria-label="Smaller">A−</button><span class="size">100%</span><button data-size="1" aria-label="Larger">A+</button></span></label>
+  <label class="flow">Flow <select data-attr="flow"><option value="">Pages</option><option value="scrolled">Scroll</option></select></label>
   <label class="reflow">Font <select data-attr="font-family"><option value="">As the book</option><option value="serif">Serif (Mincho)</option><option value="sans-serif">Sans (Gothic)</option></select></label>
   <label class="reflow">Line spacing <select data-attr="line-height"><option value="">As the book</option><option value="1.4">Tight</option><option value="1.7">Normal</option><option value="2">Loose</option><option value="2.4">Very loose</option></select></label>
   <label class="reflow">Margins <select data-attr="margin"><option value="">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option></select></label>
@@ -360,6 +361,8 @@ export class Controls {
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]')).hidden = !this.reader.canSpeak;
     /** @type {HTMLElement} */ (this.ui.querySelector(".pdf-colors")).hidden = book.format !== "pdf";
     for (const el of this.ui.querySelectorAll(".settings .reflow")) /** @type {HTMLElement} */ (el).hidden = Boolean(book.fixedLayout);
+    // Comics and PDF scroll as one strip; fixed-layout EPUB pages do not.
+    /** @type {HTMLElement} */ (this.ui.querySelector(".settings .flow")).hidden = book.fixedLayout && book.format === "epub";
     this.#onSpeech();
     this.#onRelocate();
   }

@@ -13,7 +13,7 @@ npm yet; see the [repository README](../../README.md).
 With `controls`, tapping the middle of the page shows a toolbar with the
 table of contents, page thumbnails (comics and PDF), bookmarks, highlights
 and notes, full-text search, read-aloud, a position
-slider and display settings (text size, font, line spacing, margins,
+slider and display settings (pages or scrolling, text size, font, line spacing, margins,
 alignment, writing mode, one or two pages,
 light / sepia / dark / system, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
@@ -43,6 +43,7 @@ Supported now:
 | --- | --- |
 | `src` | URL of the book to open |
 | `writing-mode` | `vertical` or `horizontal` to override the book; omit to follow it |
+| `flow` | `paginated` (default) or `scrolled`: reflowable books scroll through each section (down for horizontal text, leftwards for vertical text) instead of turning pages; comics and PDF become one vertical strip of pages (webtoon style), loaded as they scroll into view |
 | `font-family` | `serif` (Mincho), `sans-serif` (Gothic) or a CSS font list; omit to follow the book. Code keeps its own font |
 | `line-height` | Line spacing, e.g. `1.8` (1–4); omit to follow the book |
 | `margin` | Page margins of reflowable books: `narrow`, `normal` (default), `wide`, or a CSS inset such as `24px 48px` |
@@ -108,6 +109,9 @@ reader.stopSpeaking();
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
 `fumi-highlights` (highlights changed, detail is the list),
+`fumi-footnote` (a note link was tapped, detail is `{ href, section,
+fragment, text, html }`; cancel it with `preventDefault()` to show the note
+your own way instead of the built-in pop-up),
 `fumi-selection` (text selected, detail is `{ text, rect }` with the rect
 relative to the reader, or null when the selection goes away),
 `fumi-highlight-click` (a highlight tapped, detail is `{ highlight, rect }`),
@@ -168,6 +172,16 @@ and moving into the next section as it goes. Words with ruby are spoken by
 their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
 names and rare kanji are pronounced as the book intends. The voice follows
 the book's language. Turning a page by hand or jumping stops it.
+
+## Footnotes
+
+Tapping a note reference shows the note in a pop-up next to it instead of
+jumping away, whether the note sits in the same file or in an endnotes
+file. Note references are links marked `epub:type="noteref"` or
+`role="doc-noteref"`, and, for older books, short markers such as `1`,
+`*1`, `[1]` or `注1` and links in superscript. The pop-up offers "Go to
+note"; Escape, a tap elsewhere or turning the page closes it. Only plain
+formatting is copied from the note (no attributes, images or scripts).
 
 ## Highlights and notes
 
