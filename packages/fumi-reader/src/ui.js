@@ -72,6 +72,9 @@ const STYLE = `
 .settings label { display: grid; grid-template-columns: 6.5em 1fr; align-items: center; gap: 8px; }
 .settings .row { display: flex; align-items: center; gap: 6px; }
 .settings .size { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.settings label[hidden] { display: none; }
+:host([data-format="pdf"][data-theme="dark"]:not([pdf-colors="original"])) .pages .thumb img { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
+:host([data-format="pdf"][data-theme="sepia"]:not([pdf-colors="original"])) .pages .thumb img { mix-blend-mode: multiply; }
 .settings select { padding: 4px; border-radius: 6px; border: 1px solid var(--ui-line); background: var(--fumi-background, #fff); }
 `;
 
@@ -122,7 +125,8 @@ export class Controls {
   <label>Text size <span class="row"><button data-size="-1" aria-label="Smaller">A−</button><span class="size">100%</span><button data-size="1" aria-label="Larger">A+</button></span></label>
   <label>Writing <select data-attr="writing-mode"><option value="">As the book</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
   <label>Pages <select data-attr="spread"><option value="">Auto</option><option value="single">One page</option><option value="double">Two pages</option></select></label>
-  <label>Theme <select data-attr="theme"><option value="">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option></select></label>
+  <label>Theme <select data-attr="theme"><option value="">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option><option value="auto">System</option></select></label>
+  <label class="pdf-colors" hidden>PDF colors <select data-attr="pdf-colors"><option value="">Match theme</option><option value="original">Original</option></select></label>
   <label>Turn <select data-attr="animation"><option value="">Slide</option><option value="none">None</option></select></label>
   <label>Voice speed <select data-attr="speech-rate"><option value="0.8">0.8×</option><option value="">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 </div>`;
@@ -273,6 +277,7 @@ export class Controls {
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]')).hidden = !this.reader.canSpeak;
+    /** @type {HTMLElement} */ (this.ui.querySelector(".pdf-colors")).hidden = book.format !== "pdf";
     this.#onSpeech();
     this.#onRelocate();
   }

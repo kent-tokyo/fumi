@@ -483,6 +483,33 @@ const settle = () => page.waitForTimeout(600);
   });
   check("settings change size and theme", st.size === "110%" && st.theme === "dark" && st.color === "rgb(214, 214, 214)" && st.bg === "rgb(22, 23, 26)", JSON.stringify(st));
   if (shots) await page.screenshot({ path: `${shots}/ui-dark.png` });
+  // Theme changes recolour in place: same page, same page count.
+  const before = await ui(() => document.querySelector("fumi-reader").location);
+  const themed = await ui(async () => {
+    const r = document.querySelector("fumi-reader");
+    const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+    r.setAttribute("theme", "sepia");
+    await new Promise((res) => requestAnimationFrame(res));
+    return { color: getComputedStyle(body).color, loc: r.location };
+  });
+  check("theme change keeps the page", themed.color === "rgb(75, 59, 42)" && JSON.stringify(themed.loc) === JSON.stringify(before), JSON.stringify({ themed, before }));
+  // "auto" follows the system colour scheme, live.
+  const auto = async (scheme) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    return ui(async () => {
+      const r = document.querySelector("fumi-reader");
+      r.setAttribute("theme", "auto");
+      await new Promise((res) => requestAnimationFrame(res));
+      const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+      return { resolved: r.resolvedTheme, data: r.dataset.theme, color: getComputedStyle(body).color, bg: getComputedStyle(r).backgroundColor };
+    });
+  };
+  let a = await auto("dark");
+  check("auto theme follows dark system", a.resolved === "dark" && a.data === "dark" && a.color === "rgb(214, 214, 214)" && a.bg === "rgb(22, 23, 26)", JSON.stringify(a));
+  a = await auto("light");
+  check("auto theme follows light system", a.resolved === "light" && a.bg === "rgb(255, 255, 255)" && a.color !== "rgb(214, 214, 214)", JSON.stringify(a));
+  await page.emulateMedia({ colorScheme: null });
+  await ui(() => document.querySelector("fumi-reader").setAttribute("theme", "dark"));
   // Slider to the end.
   await ui(() => {
     const s = document.querySelector("fumi-reader").shadowRoot.querySelector(".slider");
@@ -601,6 +628,22 @@ const settle = () => page.waitForTimeout(600);
   await reader(() => document.querySelector("fumi-reader").clearSearch());
   v = await pdfView();
   check("pdf highlight cleared", v.pages[0].hits === 0);
+  // Themes recolour PDF pages with CSS (no re-render), unless pdf-colors="original".
+  const pdfTheme = (attrs) => reader((attrs) => {
+    const r = document.querySelector("fumi-reader");
+    for (const [k, v] of Object.entries(attrs)) v === null ? r.removeAttribute(k) : r.setAttribute(k, v);
+    const wrap = r.shadowRoot.querySelector(".spread > .pdf-page:not(.pending)");
+    const c = wrap.querySelector("canvas");
+    return { filter: getComputedStyle(c).filter, blend: getComputedStyle(c).mixBlendMode, bg: getComputedStyle(wrap).backgroundColor };
+  }, attrs);
+  let t = await pdfTheme({ theme: "dark" });
+  check("pdf dark theme inverts the page", t.filter.includes("invert") && t.bg === "rgb(0, 0, 0)", JSON.stringify(t));
+  if (shots) await page.screenshot({ path: `${shots}/pdf-dark.png` });
+  t = await pdfTheme({ theme: "sepia" });
+  check("pdf sepia theme tints the paper", t.filter === "none" && t.blend === "multiply" && t.bg === "rgb(244, 236, 216)", JSON.stringify(t));
+  t = await pdfTheme({ theme: "dark", "pdf-colors": "original" });
+  check("pdf-colors=original keeps the page", t.filter === "none" && t.bg === "rgb(255, 255, 255)", JSON.stringify(t));
+  await pdfTheme({ theme: null, "pdf-colors": null });
 }
 
 // 11. PDF text in fonts the file does not embed: reported, then drawn with a
