@@ -1,0 +1,23 @@
+[package]
+name = "fumi-wasm"
+description = "WebAssembly bindings for the fumi reader, used by the fumi-reader web component."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+wasm-bindgen = "0.2"
