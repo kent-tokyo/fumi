@@ -13,10 +13,11 @@ pub use natural::{natural_cmp, sort_natural};
 /// The direction in which pages advance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PageProgression {
-    /// Left-to-right (left-bound books, horizontal text).
-    Ltr,
-    /// Right-to-left (right-bound books: Japanese vertical text and manga).
+    /// Left-to-right (left-bound books). The default.
     #[default]
+    Ltr,
+    /// Right-to-left (right-bound books: vertical CJK text, manga, Arabic,
+    /// Hebrew).
     Rtl,
 }
 
@@ -34,10 +35,10 @@ impl PageProgression {
 /// How text lines are laid out on a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WritingMode {
-    /// Horizontal lines, top to bottom.
-    HorizontalTb,
-    /// Vertical lines, right to left (縦書き).
+    /// Horizontal lines, top to bottom. The default.
     #[default]
+    HorizontalTb,
+    /// Vertical lines, right to left (CJK vertical writing, 縦書き).
     VerticalRl,
 }
 

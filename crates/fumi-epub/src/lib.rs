@@ -6,9 +6,9 @@
 //! and images are read lazily with [`Epub::read`]; stored entries are
 //! returned without copying.
 //!
-//! The package metadata relevant to Japanese books is exposed directly:
-//! `page-progression-direction` (右綴じ), `rendition:layout` (fixed-layout
-//! comics) and per-page `page-spread-left/right` (見開き).
+//! Layout metadata is exposed directly: `page-progression-direction`
+//! (left- or right-bound), `rendition:layout` (fixed-layout comics) and
+//! per-page `page-spread-left/right` (two-page spreads).
 
 #![forbid(unsafe_code)]
 
@@ -212,7 +212,8 @@ impl<'a> Epub<'a> {
     }
 
     /// Effective page progression: the declared direction, else right-to-left
-    /// for Japanese books with vertical writing, else left-to-right.
+    /// for books whose primary writing mode is `vertical-rl`, else
+    /// left-to-right.
     pub fn page_progression(&self) -> PageProgression {
         if let Some(p) = self.package.page_progression {
             return p;

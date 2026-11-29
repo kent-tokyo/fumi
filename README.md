@@ -1,15 +1,19 @@
 # fumi
 
-A fast e-book and comic reader with first-class Japanese typography:
-vertical writing (縦書き), ruby (ルビ), right-to-left page progression and
-two-page spreads (見開き).
+A fast, embeddable e-book and comic reader for any language. Alongside
+ordinary horizontal, left-to-right books, it handles vertical writing, ruby
+annotations, right-to-left page progression and two-page spreads, so
+Japanese, Chinese and other CJK books and manga display correctly too.
 
 > Status: early development (M0/M1). APIs will change.
 
 ## Goals
 
-- **Formats**: Aozora Bunko (青空文庫) text/XHTML, EPUB 2/3 (reflowable and
-  fixed layout), CBZ and image folders, PDF (via [harumi](https://github.com/kent-tokyo/harumi)).
+- **Formats**: EPUB 2/3 (reflowable and fixed layout), CBZ and image folders,
+  PDF (via [harumi](https://github.com/kent-tokyo/harumi)), and Aozora Bunko
+  (青空文庫) text/XHTML.
+- **Layout**: follows each book's own writing mode and page direction:
+  horizontal or vertical text, left- or right-bound, single pages or spreads.
 - **Speed first**: all parsing and conversion in Rust, compiled to native or
   WebAssembly and run off the main thread; the UI is a thin, framework-free
   web component.
