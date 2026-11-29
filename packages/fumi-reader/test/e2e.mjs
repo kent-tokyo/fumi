@@ -28,6 +28,34 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 900, height: 640 } });
 const errors = [];
+// A stand-in for speech synthesis: records what is spoken and "speaks" each
+// utterance in a few milliseconds.
+await page.addInitScript(() => {
+  window.__spoken = [];
+  let current = null;
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text;
+    }
+  };
+  const done = (u) => {
+    if (current === u) current = null;
+    u.onend?.();
+  };
+  Object.defineProperty(window, "speechSynthesis", {
+    value: {
+      speak(u) {
+        current = u;
+        window.__spoken.push(u.text);
+        setTimeout(() => done(u), 3);
+      },
+      cancel() {
+        if (current) done(current);
+      },
+      getVoices: () => [],
+    },
+  });
+});
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
@@ -87,7 +115,9 @@ const relocated = () => page.evaluate(() => new Promise((r) => {
   f = await frame();
   check("ArrowLeft goes forward in rtl", after.page === 1 && f.scroll[0] > 0, JSON.stringify(f.scroll));
   if (shots) await page.screenshot({ path: `${shots}/aozora-p2.png` });
+  const back = relocated();
   await page.keyboard.press("ArrowRight");
+  await back;
   check("ArrowRight goes back", (await frame()).loc.page === 0);
   // Jump to the TOC entry in section 2.
   await page.evaluate((h) => document.querySelector("fumi-reader").goTo(h), meta.toc[1].href);
@@ -463,6 +493,70 @@ const settle = () => page.waitForTimeout(600);
   await page.keyboard.press("Escape");
   open1 = await ui(() => document.querySelector("fumi-reader").hasAttribute("data-ui-open"));
   check("Escape hides the toolbar", !open1);
+}
+
+// 9. Page-turn animation and read-aloud.
+{
+  await open("horizontal.epub");
+  const animated = () => reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    let n = 0;
+    const orig = Element.prototype.animate;
+    Element.prototype.animate = function (...a) {
+      n++;
+      return orig.apply(this, a);
+    };
+    await r.next();
+    Element.prototype.animate = orig;
+    return { n, page: r.location.page };
+  });
+  let a = await animated();
+  check("page turn slides", a.n === 2 && a.page === 1, JSON.stringify(a));
+  await reader(() => document.querySelector("fumi-reader").setAttribute("animation", "none"));
+  a = await animated();
+  check("animation=none turns at once", a.n === 0 && a.page === 2, JSON.stringify(a));
+
+  await open("neko-sjis.txt");
+  const events = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    window.__speechEvents = [];
+    r.addEventListener("fumi-speech", (e) => window.__speechEvents.push(e.detail.speaking));
+    r.speak();
+    return r.canSpeak;
+  });
+  await page.waitForFunction(() => window.__spoken.length > 5, null, { timeout: 5000 }).catch(() => {});
+  let sp = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    return { speaking: r.speaking, spoken: window.__spoken.slice(0, 6), hl: win.CSS.highlights.has("fumi-speech") };
+  });
+  check("read aloud starts", events && sp.speaking && sp.hl, JSON.stringify(sp));
+  check("ruby read by its reading", sp.spoken.some((t) => t === "わがはいは猫である。") && !sp.spoken.some((t) => t.includes("吾輩")), JSON.stringify(sp.spoken));
+  check("sentences split", sp.spoken.includes("名前はまだ無い。"), JSON.stringify(sp.spoken));
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.page > 0, null, { timeout: 5000 }).catch(() => {});
+  check("reading turns pages", (await reader(() => document.querySelector("fumi-reader").location.page)) > 0);
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.section === 1, null, { timeout: 15000 }).catch(() => {});
+  sp = await reader(() => ({ loc: document.querySelector("fumi-reader").location, speaking: document.querySelector("fumi-reader").speaking }));
+  check("reading continues into the next section", sp.loc.section === 1 && sp.speaking, JSON.stringify(sp));
+  sp = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const before = r.location.page;
+    await r.prev();
+    await new Promise((res) => setTimeout(res, 50));
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    return { speaking: r.speaking, hl: win.CSS.highlights.has("fumi-speech"), events: window.__speechEvents, moved: r.location.page !== before };
+  });
+  check("turning by hand stops reading", !sp.speaking && !sp.hl && sp.moved && JSON.stringify(sp.events) === "[true,false]", JSON.stringify(sp));
+  // Starts where the reader is.
+  const from = await reader(async () => {
+    window.__spoken = [];
+    const r = document.querySelector("fumi-reader");
+    r.speak();
+    await new Promise((res) => setTimeout(res, 30));
+    r.stopSpeaking();
+    return { first: window.__spoken[0], page: r.location.page };
+  });
+  check("reading starts on the current page", typeof from.first === "string" && from.first.length > 0 && !from.first.includes("吾輩"), JSON.stringify(from));
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));

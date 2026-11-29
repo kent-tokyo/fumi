@@ -16,8 +16,9 @@
  * length or percentage), direction ("ltr" | "rtl", overrides the book),
  * spread ("auto" | "single" | "double"), theme ("light" | "sepia" | "dark"),
  * controls (built-in toolbar, contents, search and bookmarks panels),
+ * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
  * no-status, no-persist.
- * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-error.
+ * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-speech, fumi-error.
  *
  * The reading position and bookmarks of each book are saved (by default in
  * localStorage, keyed by a fingerprint of the file's contents) and the
@@ -190,6 +191,102 @@ function findText(doc, query, occurrence) {
   return null;
 }
 
+const BLOCKS = new Set(["p", "div", "li", "dd", "dt", "blockquote", "figcaption", "td", "th", "pre", "section", "article", "aside", "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr", "tr"]);
+const SENTENCE_END = /[。．！？!?…]/;
+const CLOSERS = /[」』）)】〕"'”’]/;
+
+/**
+ * Splits a section into sentences to speak, starting with the one that
+ * contains `from`. Ruby bases are spoken by their reading (the <rt> text).
+ * @param {Document} doc
+ * @param {{ node: Node, offset: number } | null} from
+ * @returns {{ text: string, range: Range }[]}
+ */
+function speechSentences(doc, from) {
+  /** @type {({ node: Text, offset: number, end: number, say: string } | null)[]} null = block boundary */
+  const units = [];
+  /** @param {Node} el */
+  const walk = (el) => {
+    for (const n of el.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) {
+        const t = /** @type {Text} */ (n);
+        let offset = 0;
+        for (const ch of t.data) {
+          units.push({ node: t, offset, end: offset + ch.length, say: ch });
+          offset += ch.length;
+        }
+        continue;
+      }
+      if (n.nodeType !== Node.ELEMENT_NODE) continue;
+      const e = /** @type {Element} */ (n);
+      const tag = e.localName;
+      if (tag === "rt" || tag === "rp" || tag === "script" || tag === "style") continue;
+      if (tag === "ruby") {
+        const reading = [...e.querySelectorAll("rt")].map((r) => r.textContent || "").join("").trim();
+        const start = units.length;
+        walk(e);
+        if (reading && units.length > start) {
+          units[start] = { .../** @type {any} */ (units[start]), say: reading };
+          for (let i = start + 1; i < units.length; i++) if (units[i]) /** @type {any} */ (units[i]).say = "";
+        }
+        continue;
+      }
+      const block = BLOCKS.has(tag);
+      if (block) units.push(null);
+      walk(e);
+      if (block) units.push(null);
+    }
+  };
+  if (doc.body) walk(doc.body);
+
+  /** @type {{ text: string, range: Range }[]} */
+  const out = [];
+  let first = -1;
+  let text = "";
+  const flush = (/** @type {number} */ last) => {
+    if (first >= 0 && text.trim()) {
+      const a = /** @type {any} */ (units[first]);
+      const b = /** @type {any} */ (units[last]);
+      const range = doc.createRange();
+      range.setStart(a.node, a.offset);
+      range.setEnd(b.node, b.end);
+      out.push({ text: text.replace(/\s+/g, " ").trim(), range });
+    }
+    first = -1;
+    text = "";
+  };
+  let last = -1;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u) {
+      flush(last);
+      continue;
+    }
+    if (first < 0) {
+      if (!u.say.trim()) continue;
+      first = i;
+    }
+    text += u.say;
+    last = i;
+    const next = units[i + 1];
+    const ends = SENTENCE_END.test(u.say.slice(-1)) || (CLOSERS.test(u.say) && SENTENCE_END.test(/** @type {any} */ (units[i - 1])?.say ?? ""));
+    if (ends && !(next && (CLOSERS.test(next.say) || SENTENCE_END.test(next.say)))) flush(i);
+    else if (text.length > 200 && /[、，,\s]/.test(u.say)) flush(i);
+  }
+  flush(last);
+
+  if (!from) return out;
+  // Start with the sentence that contains (or follows) the starting point.
+  const start = out.findIndex((s) => {
+    try {
+      return s.range.comparePoint(from.node, from.offset) <= 0;
+    } catch {
+      return false;
+    }
+  });
+  return start < 0 ? out : out.slice(start);
+}
+
 const IMAGE_NAME = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i;
 /** How many spreads to keep decoded on each side of the current one. */
 const KEEP = 3;
@@ -234,6 +331,9 @@ export class FumiReader extends HTMLElement {
   /** @type {Controls | null} */
   #controls = null;
   #touch = { x: 0, y: 0, t: 0 };
+  #animating = false;
+  /** @type {{ stopped: boolean } | null} */
+  #speech = null;
 
   constructor() {
     super();
@@ -251,6 +351,7 @@ export class FumiReader extends HTMLElement {
     this.#wireSwipe(this.spreadBox);
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
+    this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
     this.tabIndex = 0;
     this.addEventListener("keydown", (e) => this.#onKey(e));
   }
@@ -267,6 +368,7 @@ export class FumiReader extends HTMLElement {
 
   disconnectedCallback() {
     removeEventListener("pagehide", this.#onPageHide);
+    this.stopSpeaking();
     this.#flushSave();
     this.#resize?.disconnect();
     this.#rpc?.worker.terminate();
@@ -344,6 +446,7 @@ export class FumiReader extends HTMLElement {
    */
   async goToProgress(progress) {
     if (!this.#book) return;
+    this.stopSpeaking();
     const n = this.#book.sections.length;
     const p = Math.min(1, Math.max(0, progress));
     if (this.#paged) return this.#renderSpread(this.#spreadOf(Math.round(p * (n - 1))));
@@ -468,6 +571,7 @@ export class FumiReader extends HTMLElement {
    *   saved position, else the beginning)
    */
   async open(source, options = {}) {
+    this.stopSpeaking();
     try {
       this.#flushSave();
       this.#clearPaged();
@@ -513,20 +617,68 @@ export class FumiReader extends HTMLElement {
 
   /** Turns to the next page (or the start of the next section). */
   async next() {
-    if (!this.#book) return;
-    if (this.#paged) return this.#renderSpread(this.#spread + 1);
-    if (this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
-    const s = this.#step(this.#section, 1);
-    if (s >= 0) await this.#render(s, 0);
+    if (!this.#book || !this.#canTurn(1)) return;
+    this.stopSpeaking();
+    await this.#animate(1, async () => {
+      if (this.#paged) return this.#renderSpread(this.#spread + 1);
+      if (this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
+      await this.#render(this.#step(this.#section, 1), 0);
+    });
   }
 
   /** Turns to the previous page (or the end of the previous section). */
   async prev() {
-    if (!this.#book) return;
-    if (this.#paged) return this.#renderSpread(this.#spread - 1);
-    if (this.#page > 0) return this.#show(this.#page - 1);
-    const s = this.#step(this.#section, -1);
-    if (s >= 0) await this.#render(s, "last");
+    if (!this.#book || !this.#canTurn(-1)) return;
+    this.stopSpeaking();
+    await this.#animate(-1, async () => {
+      if (this.#paged) return this.#renderSpread(this.#spread - 1);
+      if (this.#page > 0) return this.#show(this.#page - 1);
+      await this.#render(this.#step(this.#section, -1), "last");
+    });
+  }
+
+  /** @param {number} dir */
+  #canTurn(dir) {
+    if (this.#paged) return this.#spread + dir >= 0 && this.#spread + dir < this.#spreads.length;
+    if (dir > 0 ? this.#page + 1 < this.#pages : this.#page > 0) return true;
+    return this.#step(this.#section, dir) >= 0;
+  }
+
+  #animates() {
+    const a = this.getAttribute("animation");
+    if (a === "none" || this.#animating) return false;
+    return typeof this.pageBox.animate === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /**
+   * Runs a page turn with a short slide: the old page slides out the way the
+   * reader's eye moves (left in left-to-right books, right in right-to-left
+   * ones) and the new one slides in from the other side.
+   * @param {number} dir 1 forward, -1 back
+   * @param {() => Promise<unknown>} turn
+   */
+  async #animate(dir, turn) {
+    if (!this.#animates()) return turn();
+    const el = this.#paged ? this.spreadBox : this.pageBox;
+    const dx = ((dir > 0) === (this.direction === "rtl") ? 1 : -1) * 32;
+    this.#animating = true;
+    try {
+      await el
+        .animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${dx}px)`, opacity: 0 }], {
+          duration: 90,
+          easing: "ease-in",
+        })
+        .finished.catch(() => {});
+      el.style.opacity = "0";
+      await turn();
+    } finally {
+      el.style.opacity = "";
+      this.#animating = false;
+    }
+    el.animate([{ transform: `translateX(${-dx}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], {
+      duration: 150,
+      easing: "ease-out",
+    });
   }
 
   /**
@@ -536,6 +688,7 @@ export class FumiReader extends HTMLElement {
    */
   async goTo(target) {
     if (!this.#book) return;
+    this.stopSpeaking();
     if (typeof target === "string") {
       // TOC hrefs are full paths inside the book.
       const { section, fragment } = await this.#call("locate", { base: "", href: target });
@@ -724,6 +877,7 @@ export class FumiReader extends HTMLElement {
     // A colour scheme matching the host's keeps the iframe from painting an opaque backdrop.
     css += `:root { color-scheme: ${this.getAttribute("theme") === "dark" ? "dark" : "light"}; }\n`;
     css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
+    css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
     style.textContent = css;
 
     // Paginate on the root: give it the body's writing mode so that the
@@ -1129,6 +1283,102 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     for (const url of this.#fileUrls.values()) URL.revokeObjectURL(url);
     this.#fileUrls.clear();
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+  }
+
+  // ---- Read aloud ----
+
+  /** Whether read-aloud is available for the open book (text, and a browser with speech synthesis). */
+  get canSpeak() {
+    return Boolean(this.#book) && !this.#paged && typeof speechSynthesis !== "undefined";
+  }
+
+  /** Whether the book is being read aloud. */
+  get speaking() {
+    return Boolean(this.#speech && !this.#speech.stopped);
+  }
+
+  /**
+   * Reads the book aloud from the top of the current page, sentence by
+   * sentence, highlighting each sentence and turning pages (and sections)
+   * as it goes. Words with ruby are spoken by their reading, so names and
+   * rare kanji are pronounced as the book intends. Stops at the end of the
+   * book, on stopSpeaking(), or when the reader turns pages by hand.
+   */
+  async speak() {
+    if (!this.canSpeak || this.speaking) return;
+    const speech = { stopped: false };
+    this.#speech = speech;
+    this.#speechEvent();
+    let anchor = this.#captureAnchor();
+    try {
+      book: for (;;) {
+        const doc = this.iframe.contentDocument;
+        if (!doc) break;
+        const section = this.#section;
+        for (const sentence of speechSentences(doc, anchor)) {
+          if (speech.stopped) return;
+          // Re-laid out (settings changed, or a new section): pick up from here.
+          if (this.iframe.contentDocument !== doc || this.#section !== section) {
+            anchor = this.#captureAnchor();
+            continue book;
+          }
+          this.#speechHighlight(doc, sentence.range);
+          const r = sentence.range.getClientRects()[0];
+          if (r) {
+            const page = this.#pageOfRect(r);
+            if (page !== this.#page) this.#show(page);
+          }
+          await this.#say(sentence.text);
+        }
+        if (speech.stopped) return;
+        const s = this.#step(this.#section, 1);
+        if (s < 0) break;
+        await this.#render(s, 0);
+        anchor = null;
+      }
+    } finally {
+      if (this.#speech === speech) {
+        speech.stopped = true;
+        this.#speech = null;
+        this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-speech");
+        this.#speechEvent();
+      }
+    }
+  }
+
+  /** Stops reading aloud. */
+  stopSpeaking() {
+    if (!this.#speech) return;
+    this.#speech.stopped = true;
+    speechSynthesis.cancel();
+  }
+
+  #speechEvent() {
+    this.dispatchEvent(new CustomEvent("fumi-speech", { detail: { speaking: this.speaking } }));
+  }
+
+  /** @param {Document} doc @param {Range} range */
+  #speechHighlight(doc, range) {
+    const win = /** @type {any} */ (doc.defaultView);
+    if (win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set("fumi-speech", new win.Highlight(range));
+  }
+
+  /** Speaks one sentence; resolves when it ends or is cancelled. @param {string} text */
+  #say(text) {
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(text);
+      const lang = this.#book?.language || "";
+      if (lang) {
+        u.lang = lang;
+        const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
+        if (voice) u.voice = voice;
+      }
+      const rate = parseFloat(this.getAttribute("speech-rate") || "1");
+      u.rate = Number.isFinite(rate) ? Math.min(4, Math.max(0.3, rate)) : 1;
+      u.onend = () => resolve(undefined);
+      u.onerror = () => resolve(undefined);
+      speechSynthesis.speak(u);
+    });
   }
 
   // ---- Positions and bookmarks ----

@@ -14,6 +14,8 @@ const ICONS = {
   mark: '<path d="M7 4h10v16l-5-4-5 4z"/>',
   settings: '<path d="M4 18l5-12 5 12M5.8 14h6.4M15 18l3-7 3 7M15.9 16h4.2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  speak: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
 };
 
 /** @param {keyof typeof ICONS} name */
@@ -81,6 +83,7 @@ export class Controls {
   <button data-act="toc" title="Contents (t)" aria-label="Contents">${icon("toc")}</button>
   <span class="title"></span>
   <button data-act="search" title="Search (/)" aria-label="Search">${icon("search")}</button>
+  <button data-act="speak" title="Read aloud (r)" aria-label="Read aloud" aria-pressed="false">${icon("speak")}</button>
   <button data-act="mark" title="Bookmark (b)" aria-label="Bookmark" aria-pressed="false">${icon("mark")}</button>
   <button data-act="settings" title="Display" aria-label="Display settings" aria-expanded="false">${icon("settings")}</button>
 </div>
@@ -108,6 +111,8 @@ export class Controls {
   <label>Writing <select data-attr="writing-mode"><option value="">As the book</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
   <label>Pages <select data-attr="spread"><option value="">Auto</option><option value="single">One page</option><option value="double">Two pages</option></select></label>
   <label>Theme <select data-attr="theme"><option value="">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option></select></label>
+  <label>Turn <select data-attr="animation"><option value="">Slide</option><option value="none">None</option></select></label>
+  <label>Voice speed <select data-attr="speech-rate"><option value="0.8">0.8×</option><option value="">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 </div>`;
     root.append(ui);
     this.ui = ui;
@@ -136,6 +141,7 @@ export class Controls {
     reader.addEventListener("fumi-load", () => this.#onLoad());
     reader.addEventListener("fumi-relocate", () => this.#onRelocate());
     reader.addEventListener("fumi-bookmarks", () => this.#renderMarks());
+    reader.addEventListener("fumi-speech", () => this.#onSpeech());
     if (reader.book) this.#onLoad();
   }
 
@@ -169,6 +175,9 @@ export class Controls {
         return "handled";
       case "b":
         this.reader.toggleBookmark();
+        return "handled";
+      case "r":
+        this.#toggleSpeech();
         return "handled";
       case "m":
         this.toggle();
@@ -219,6 +228,7 @@ export class Controls {
     if (act === "toc") this.panel.hidden ? this.openPanel("toc") : this.closePanel();
     else if (act === "search") this.openPanel("search");
     else if (act === "mark") this.reader.toggleBookmark();
+    else if (act === "speak") this.#toggleSpeech();
     else if (act === "settings") {
       this.settings.hidden = !this.settings.hidden;
       el.setAttribute("aria-expanded", String(!this.settings.hidden));
@@ -244,7 +254,22 @@ export class Controls {
     const searchable = !(book.fixedLayout && book.format !== "epub");
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="search"]')).hidden = !searchable;
+    /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]')).hidden = !this.reader.canSpeak;
+    this.#onSpeech();
     this.#onRelocate();
+  }
+
+  #toggleSpeech() {
+    if (this.reader.speaking) this.reader.stopSpeaking();
+    else this.reader.speak();
+  }
+
+  #onSpeech() {
+    const on = this.reader.speaking;
+    const b = /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]'));
+    b.setAttribute("aria-pressed", String(on));
+    b.title = on ? "Stop reading (r)" : "Read aloud (r)";
+    b.innerHTML = icon(on ? "stop" : "speak");
   }
 
   #onRelocate() {

@@ -11,9 +11,9 @@ npm yet; see the [repository README](../../README.md).
 ```
 
 With `controls`, tapping the middle of the page shows a toolbar with the
-table of contents, bookmarks, full-text search, a position slider and
-display settings (text size, writing mode, one or two pages, light / sepia /
-dark). Without it the element is bare, for embedders who build their own UI
+table of contents, bookmarks, full-text search, read-aloud, a position
+slider and display settings (text size, writing mode, one or two pages,
+light / sepia / dark, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
 
 Supported now:
@@ -41,6 +41,8 @@ Supported now:
 | `no-persist` | Do not save the reading position and bookmarks |
 | `controls` | Show the built-in toolbar and panels |
 | `theme` | `light` (default), `sepia` or `dark` |
+| `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |
+| `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
 
 ## API
 
@@ -68,11 +70,30 @@ reader.bookmarks;                            // all bookmarks of the open book
 reader.bookmarkHere();                       // the bookmark on the shown page, or null
 await reader.removeBookmark(id);
 reader.goTo(bookmark.position);
+
+// Read aloud (Web Speech API), from the top of the shown page
+reader.canSpeak;    // false for comics / fixed layout or without speech synthesis
+reader.speak();     // reads on, turning pages and sections; resolves when it stops
+reader.speaking;
+reader.stopSpeaking();
 ```
 
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
+`fumi-speech` (reading aloud started or stopped, detail is `{ speaking }`),
 `fumi-error`.
+
+## Page turns and reading aloud
+
+Page turns slide the way the eye moves: right to left in left-to-right
+books, left to right in right-to-left ones. Jumps (contents, search,
+bookmarks, the slider) are instant.
+
+Read-aloud speaks one sentence at a time and highlights it, turning pages
+and moving into the next section as it goes. Words with ruby are spoken by
+their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
+names and rare kanji are pronounced as the book intends. The voice follows
+the book's language. Turning a page by hand or jumping stops it.
 
 ## Saving the reading position
 
@@ -92,7 +113,7 @@ size, the window size or the device changes.
   `null` disables saving.
 
 Keys: the left and right arrows, PageUp/PageDown and Space turn pages; with
-`controls`, `t` opens the contents, `/` search, `b` toggles a bookmark, `m`
+`controls`, `t` opens the contents, `/` search, `b` toggles a bookmark, `r` reads aloud, `m`
 the toolbar and Escape closes; for right-to-left books the
 left arrow goes forward. Clicking the left or right third of the page and
 the mouse wheel turn pages too, and so do horizontal swipes on touch screens.
