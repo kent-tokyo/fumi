@@ -1,0 +1,30 @@
+/* fumi: default stylesheet for Aozora Bunko conversions. */
+html.vrtl { writing-mode: vertical-rl; -webkit-writing-mode: vertical-rl; }
+body { font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif; line-height: 1.8; margin: 0; }
+p { margin: 0; }
+ruby rt { font-size: 0.5em; }
+h3, h4, h5 { font-weight: bold; margin-block: 1em; }
+h3.o-midashi, span.o-midashi { font-size: 1.4em; }
+h4.naka-midashi, span.naka-midashi { font-size: 1.2em; }
+h5.ko-midashi, span.ko-midashi { font-size: 1em; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
+.futoji { font-weight: bold; }
+.shatai { font-style: italic; }
+.caption { display: block; font-size: 0.9em; }
+img.sashie { max-inline-size: 100%; max-block-size: 100%; display: block; margin: auto; }
+span.gaiji { color: inherit; }
+em { font-style: normal; }
+em.sesame_dot { text-emphasis-style: sesame; }
+em.white_sesame_dot { text-emphasis-style: open sesame; }
+em.black_circle { text-emphasis-style: filled circle; }
+em.white_circle { text-emphasis-style: open circle; }
+em.black_up-pointing_triangle { text-emphasis-style: filled triangle; }
+em.white_up-pointing_triangle { text-emphasis-style: open triangle; }
+em.bullseye { text-emphasis-style: filled double-circle; }
+em.fisheye { text-emphasis-style: open double-circle; }
+em.saltire { text-emphasis-style: "×"; }
+em[class^="underline_"] { text-decoration-line: underline; text-underline-position: right; }
+em.underline_double { text-decoration-style: double; }
+em.underline_dotted { text-decoration-style: dotted; }
+em.underline_dashed { text-decoration-style: dashed; }
+em.underline_wave { text-decoration-style: wavy; }
