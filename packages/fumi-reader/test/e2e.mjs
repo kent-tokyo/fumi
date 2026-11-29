@@ -643,6 +643,98 @@ const settle = () => page.waitForTimeout(600);
   check("PDF text drawn with a stand-in font", after > before + 500 && fontRequests === 1, `${before} → ${after}, ${fontRequests} request(s)`);
 }
 
+// 12. Zooming fixed-layout pages: API, Ctrl+wheel, double-click, drag to pan.
+{
+  await open("sample.pdf");
+  const z = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const box = r.shadowRoot.querySelector(".spread");
+    const c = box.querySelector(".pdf-page:not(.pending) canvas");
+    return { zoom: r.zoom, t: box.style.transform, zoomed: r.hasAttribute("data-zoomed"), shown: r.location.shown, cw: c.width };
+  });
+  const z0 = await z();
+  await reader(() => { document.querySelector("fumi-reader").zoom = 2; });
+  await page.waitForTimeout(500);
+  let zz = await z();
+  check("zoom API scales the page", zz.zoom === 2 && zz.zoomed && /scale\(2\)/.test(zz.t), JSON.stringify(zz));
+  check("zoomed PDF re-rendered sharper", zz.cw > z0.cw * 1.5, `${z0.cw} → ${zz.cw}`);
+  const box = await page.locator("fumi-reader").boundingBox();
+  await page.mouse.click(box.x + 20, box.y + box.height / 2);
+  await page.waitForTimeout(200);
+  zz = await z();
+  check("side click does not turn while zoomed", JSON.stringify(zz.shown) === "[0]", JSON.stringify(zz.shown));
+  const t0 = zz.t;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 60, { steps: 5 });
+  await page.mouse.up();
+  zz = await z();
+  check("drag pans when zoomed", zz.t !== t0 && /translate/.test(zz.t) && JSON.stringify(zz.shown) === "[0]", `${t0} → ${zz.t}`);
+  await page.locator("fumi-reader").dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+  zz = await z();
+  check("double-click resets zoom", zz.zoom === 1 && !zz.zoomed && zz.t === "", JSON.stringify(zz));
+  await page.locator("fumi-reader").dblclick({ position: { x: box.width / 2, y: box.height / 2 } });
+  zz = await z();
+  check("double-click zooms in", zz.zoom === 2.5, JSON.stringify(zz));
+  await page.keyboard.press("0");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(100);
+  zz = await z();
+  check("ctrl+wheel zooms", zz.zoom > 1.5, JSON.stringify(zz));
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  zz = await z();
+  check("turning resets zoom", zz.zoom === 1 && JSON.stringify(zz.shown) === "[1]", JSON.stringify(zz));
+}
+
+// 13. Page thumbnails panel (comics and PDF).
+{
+  await page.goto(`${base}/demo/index.html`);
+  await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    await r.open(src);
+    r.focus();
+  }, `${base}/test/fixtures/manga.cbz`);
+  await page.keyboard.press("g");
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pages img").length >= 4, null, { timeout: 5000 }).catch(() => {});
+  let th = await reader(() => {
+    const root = document.querySelector("fumi-reader").shadowRoot;
+    const imgs = [...root.querySelectorAll(".pages img")];
+    return {
+      tab: !root.querySelector('[data-tab="pages"]').hidden,
+      tiles: root.querySelectorAll(".pages li").length,
+      loaded: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
+      current: root.querySelector(".pages button.current")?.dataset.index,
+    };
+  });
+  check("pages panel lists comic pages", th.tab && th.tiles === 10 && th.loaded >= 4 && th.current === "0", JSON.stringify(th));
+  if (shots) await page.screenshot({ path: `${shots}/ui-pages.png` });
+  await page.locator('fumi-reader .pages button[data-index="5"]').click();
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.shown?.includes(5), null, { timeout: 5000 }).catch(() => {});
+  th = await reader(() => ({ shown: document.querySelector("fumi-reader").location.shown, current: document.querySelector("fumi-reader").shadowRoot.querySelector(".pages button.current")?.dataset.index }));
+  check("thumbnail jumps to the page", th.shown.includes(5) && th.current === "5", JSON.stringify(th));
+  const pdfThumb = await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await r.open(src);
+    const url = await r.thumbnail(2);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { w: img.naturalWidth, h: img.naturalHeight, epubTab: false };
+  }, `${base}/test/fixtures/sample.pdf`);
+  check("PDF thumbnail", pdfThumb.w > pdfThumb.h && pdfThumb.w >= 100, JSON.stringify(pdfThumb));
+  const reflow = await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await r.open(src);
+    return { tab: !r.shadowRoot.querySelector('[data-tab="pages"]').hidden, thumb: await r.thumbnail(0) };
+  }, `${base}/test/fixtures/horizontal.epub`);
+  check("no pages tab for reflowable books", !reflow.tab && reflow.thumb === null, JSON.stringify(reflow));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

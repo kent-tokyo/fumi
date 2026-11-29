@@ -51,6 +51,13 @@ const STYLE = `
 .pane ol { list-style: none; margin: 0; padding: 0; }
 .pane li > button, .pane li > div > button.go { width: 100%; text-align: start; display: block; padding: 7px 8px; }
 .toc ol ol { padding-inline-start: 14px; }
+.pages ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; padding: 6px 2px; }
+.pages li > button { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 6px; }
+.pages .thumb { width: 100%; aspect-ratio: var(--ratio, 0.7); background: color-mix(in srgb, var(--fumi-color, #111) 8%, transparent);
+  border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.pages img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pages button.current .thumb { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.pages small { color: var(--fumi-muted, #888); font-variant-numeric: tabular-nums; }
 .toc button.current { font-weight: 700; }
 .marks li > div { display: flex; align-items: start; }
 .marks .go { flex: 1; min-width: 0; }
@@ -69,6 +76,9 @@ const STYLE = `
 `;
 
 export class Controls {
+  /** @type {IntersectionObserver | null} */
+  pagesObserver = null;
+
   /**
    * @param {any} reader the <fumi-reader> element
    * @param {ShadowRoot} root
@@ -94,11 +104,13 @@ export class Controls {
 <div class="panel" hidden role="dialog" aria-label="Contents">
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="toc">Contents</button>
+    <button role="tab" data-tab="pages" hidden>Pages</button>
     <button role="tab" data-tab="marks">Bookmarks</button>
     <button role="tab" data-tab="search">Search</button>
     <button class="close" aria-label="Close">${icon("close")}</button>
   </div>
   <div class="pane toc" data-pane="toc"></div>
+  <div class="pane pages" data-pane="pages"></div>
   <div class="pane marks" data-pane="marks"></div>
   <div class="pane search" data-pane="search">
     <form><input type="search" placeholder="Search this book" aria-label="Search this book" enterkeyhint="search"></form>
@@ -173,6 +185,10 @@ export class Controls {
       case "t":
         this.openPanel("toc");
         return "handled";
+      case "g":
+        if (!this.reader.book?.fixedLayout) return "";
+        this.openPanel("pages");
+        return "handled";
       case "b":
         this.reader.toggleBookmark();
         return "handled";
@@ -193,7 +209,7 @@ export class Controls {
     }
   }
 
-  /** Opens the side panel on a tab. @param {"toc" | "marks" | "search"} tab */
+  /** Opens the side panel on a tab. @param {"toc" | "pages" | "marks" | "search"} tab */
   openPanel(tab) {
     this.settings.hidden = true;
     this.panel.hidden = false;
@@ -206,6 +222,7 @@ export class Controls {
     }
     if (tab === "search") this.input.focus();
     else if (tab === "toc") this.panel.querySelector(".toc .current")?.scrollIntoView({ block: "center" });
+    else if (tab === "pages") this.panel.querySelector(".pages .current")?.scrollIntoView({ block: "center" });
   }
 
   closePanel() {
@@ -247,6 +264,7 @@ export class Controls {
     const book = this.reader.book;
     /** @type {HTMLElement} */ (this.ui.querySelector(".title")).textContent = [book.title, book.author].filter(Boolean).join(" — ");
     this.#renderToc();
+    this.#renderPages();
     this.#renderMarks();
     /** @type {HTMLElement} */ (this.ui.querySelector(".results")).replaceChildren();
     /** @type {HTMLElement} */ (this.ui.querySelector(".count")).textContent = "";
@@ -289,6 +307,54 @@ export class Controls {
       if (!current && /** @type {HTMLElement} */ (b).dataset.href?.split("#")[0] === path) current = b;
     }
     current?.classList.add("current");
+    const shown = new Set(r.location.shown ?? []);
+    for (const b of this.ui.querySelectorAll(".pages button")) {
+      b.classList.toggle("current", shown.has(Number(/** @type {HTMLElement} */ (b).dataset.index)));
+    }
+  }
+
+  /** Page thumbnails for comics, PDFs and fixed-layout books, loaded as they scroll into view. */
+  #renderPages() {
+    const pane = /** @type {HTMLElement} */ (this.ui.querySelector(".pages"));
+    const tab = /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="pages"]'));
+    const book = this.reader.book;
+    this.pagesObserver?.disconnect();
+    tab.hidden = !book.fixedLayout;
+    pane.replaceChildren();
+    if (!book.fixedLayout) return;
+    const ol = document.createElement("ol");
+    const sizes = book.sizes || [];
+    this.pagesObserver = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const b = /** @type {HTMLElement} */ (e.target);
+        this.pagesObserver?.unobserve(b);
+        this.reader.thumbnail(Number(b.dataset.index)).then((/** @type {string | null} */ url) => {
+          if (!url || this.reader.book !== book) return;
+          const img = new Image();
+          img.alt = "";
+          img.src = url;
+          b.querySelector(".thumb")?.append(img);
+        });
+      }
+    }, { root: pane, rootMargin: "200px" });
+    book.sections.forEach((/** @type {any} */ _, /** @type {number} */ i) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.dataset.index = String(i);
+      b.setAttribute("aria-label", `Page ${i + 1}`);
+      const w = sizes[2 * i];
+      const h = sizes[2 * i + 1];
+      b.innerHTML = `<span class="thumb"${w && h ? ` style="--ratio:${w / h}"` : ""}></span><small>${i + 1}</small>`;
+      b.addEventListener("click", async () => {
+        await this.reader.goTo({ section: i });
+        this.#afterJump();
+      });
+      li.append(b);
+      ol.append(li);
+      this.pagesObserver?.observe(b);
+    });
+    pane.append(ol);
   }
 
   /** @param {number} p */
