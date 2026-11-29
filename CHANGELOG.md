@@ -1,0 +1,106 @@
+# Changelog
+
+All notable changes to fumi are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+aims to follow [Semantic Versioning](https://semver.org/) once released.
+
+Nothing has been published to crates.io or npm yet; every crate and the
+`fumi-reader` package are at `0.0.1` in the repository.
+
+## [Unreleased]
+
+### Added
+
+#### Formats and parsing (Rust)
+
+- Cargo workspace with `fumi-core`, `fumi-aozora`, `fumi-epub`,
+  `fumi-comic`, `fumi-pdf`, `fumi-wasm` and `fumi-pdf-wasm`, dual-licensed
+  MIT OR Apache-2.0 ([#2]).
+- `fumi-core`: page progression and writing mode types, natural ordering
+  (`p2` before `p10`), and a zero-copy ZIP reader (stored entries borrowed,
+  exact-size inflate, ZIP64) ([#2]).
+- `fumi-aozora`: Aozora Bunko (青空文庫) text, ZIP and XHTML to XHTML with
+  ruby, emphasis marks, headings and TOC, indentation, bottom alignment,
+  page breaks, images and Unicode gaiji; optional Shift_JIS decoding; about
+  120 MiB/s ([#2]).
+- `fumi-epub`: EPUB 2/3 container, OPF metadata, manifest and spine
+  (`page-progression-direction`, `rendition:layout`, `page-spread-*`, cover
+  image), and the TOC from the EPUB 3 nav document or the EPUB 2 NCX, with
+  content read lazily from the archive ([#2]).
+- `fumi-core`: image sizes read from file headers (JPEG, PNG, GIF, WebP,
+  AVIF, BMP) without decoding, partial inflation, and two-page spread
+  pairing (cover alone, landscape pages alone, explicit left/right) ([#4]).
+- `fumi-comic`: CBZ reader with natural page order, `ComicInfo.xml` (title,
+  writer, right-to-left manga, double pages) and spreads; a 300-page
+  archive opens in about 0.09 ms ([#4]).
+- `fumi-core`: `fingerprint()`, a stable 64-bit content hash used to
+  recognise a book wherever it is loaded from ([#5]).
+- `fumi-core`: full-text search with case and full-/half-width folding;
+  `fumi-epub`: body text without ruby readings, scripts and styles ([#6]).
+- `fumi-pdf`: PDF page sizes, outline, page text search with match
+  rectangles, and rendering through the pure-Rust renderer of
+  [harumi](https://crates.io/crates/harumi) 1.25 ([#8]).
+- `fumi-pdf`: `Pdf::set_font` for stand-in fonts, and the font families a
+  page is missing reported from `render()` (CJK names, including
+  Shift_JIS-encoded ones, map to Gothic or Mincho) ([#9]).
+
+#### WebAssembly and `<fumi-reader>`
+
+- `fumi-wasm`: book API over EPUB and Aozora Bunko (metadata, sections as
+  XHTML, resources, TOC, format detection) ([#3]); comics ([#4]); search
+  and section weights for whole-book progress ([#6]).
+- `<fumi-reader>` web component: parsing in a worker, each section in a
+  sandboxed iframe, paginated with CSS columns along the book's writing
+  mode (vertical or horizontal); page turns by keys, clicks and wheel that
+  follow the page progression, right-to-left aware ([#3]).
+- Fixed-layout mode for comics, image folders and fixed-layout EPUB: one
+  page or a two-page spread scaled to fit, with neighbouring pages
+  prefetched; `direction` and `spread` attributes ([#4]).
+- Reading position saved per book (in `localStorage` by default, keyed by
+  fingerprint) and restored on reopening; positions point at a character,
+  so they survive font and window size changes. Bookmarks API and
+  `fumi-bookmarks` event, `position`, `goTo(position)`, `no-persist` and a
+  pluggable `storage` ([#5]).
+- `search()`, highlighted results with `goTo(result)`, `clearSearch()`,
+  `progress` and `goToProgress()`, light / sepia / dark themes and swipe
+  page turns ([#6]).
+- `controls` attribute: built-in toolbar and side panel with contents,
+  bookmarks, search, a position slider and display settings, with keyboard
+  shortcuts ([#6]).
+- Page-turn slide animation in the reading direction (`animation="none"`
+  and `prefers-reduced-motion` turn it off) ([#7]).
+- Read-aloud with the Web Speech API: `speak()`, `stopSpeaking()`,
+  `speaking`, `canSpeak` and the `fumi-speech` event; sentence highlighting,
+  automatic page turns, ruby spoken by its reading; `speech-rate`
+  attribute ([#7]).
+- PDF: pages rendered to canvas at device resolution, spreads, the outline
+  as contents and search with marks on the page. The PDF engine is a
+  separate WASM module (`fumi-pdf-wasm`), fetched only when a PDF is opened
+  ([#8]).
+- PDF fonts: `pdfFonts` property and `pdf-font` attribute for text in fonts
+  the file does not embed; fonts are fetched only when a page needs them,
+  and `fumi-missing-fonts` names the families otherwise ([#9]).
+- Zoom for comics, PDF and fixed layout (pinch, Ctrl+wheel, double-click,
+  `+` / `-` / `0`, panning) with sharp PDF re-rendering, and `reader.zoom`.
+  Page thumbnails tab in the controls panel and `reader.thumbnail(index)`
+  ([#10]).
+
+### Changed
+
+- Layout defaults are neutral: left-to-right and horizontal unless the book
+  says otherwise; EPUB uses right-to-left only for a `vertical-rl` primary
+  writing mode ([#2]).
+- CI runs every check in a single job, so it waits for a runner once;
+  documentation-only changes skip CI ([#11]).
+
+[Unreleased]: https://github.com/kent-tokyo/fumi/commits/main
+[#2]: https://github.com/kent-tokyo/fumi/pull/2
+[#3]: https://github.com/kent-tokyo/fumi/pull/3
+[#4]: https://github.com/kent-tokyo/fumi/pull/4
+[#5]: https://github.com/kent-tokyo/fumi/pull/5
+[#6]: https://github.com/kent-tokyo/fumi/pull/6
+[#7]: https://github.com/kent-tokyo/fumi/pull/7
+[#8]: https://github.com/kent-tokyo/fumi/pull/8
+[#9]: https://github.com/kent-tokyo/fumi/pull/9
+[#10]: https://github.com/kent-tokyo/fumi/pull/10
+[#11]: https://github.com/kent-tokyo/fumi/pull/11

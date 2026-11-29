@@ -16,7 +16,10 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
   [harumi](https://github.com/kent-tokyo/harumi)
 
 > Status: early development. EPUB, Aozora Bunko, comics and PDF open in the
-> browser today; APIs will change.
+> browser today; APIs will change. Nothing is published to npm or crates.io
+> yet: until then, build `packages/fumi-reader/dist/` (see
+> [Development](#development)) and serve it yourself. Changes are listed in
+> [CHANGELOG.md](CHANGELOG.md).
 
 ## Goals
 
@@ -34,6 +37,9 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 <script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub"></fumi-reader>
 ```
+
+Attributes, the JavaScript API, events, PDF fonts and styling are documented
+in the [`fumi-reader` README](packages/fumi-reader/README.md).
 
 ## Workspace
 
@@ -65,6 +71,11 @@ node packages/fumi-reader/test/e2e.mjs
 
 Serve `packages/fumi-reader/` over HTTP and open `demo/index.html` to try a
 book (`demo/index.html?src=URL` opens one directly).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see
+[SECURITY.md](SECURITY.md).
 
 ## License
 
