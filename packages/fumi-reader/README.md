@@ -11,7 +11,8 @@ npm yet; see the [repository README](../../README.md).
 ```
 
 With `controls`, tapping the middle of the page shows a toolbar with the
-table of contents, bookmarks, full-text search, read-aloud, a position
+table of contents, page thumbnails (comics and PDF), bookmarks, full-text
+search, read-aloud, a position
 slider and display settings (text size, writing mode, one or two pages,
 light / sepia / dark, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
@@ -65,6 +66,8 @@ reader.location;    // { section, page, pages }; fixed layout adds { spread, spr
 reader.position;    // JSON-serializable position, for goTo() or open(src, { position })
 reader.progress;    // 0–1 through the whole book (sections weighted by length)
 await reader.goToProgress(0.5);
+reader.zoom = 2;    // comics, PDF and fixed layout: 1 fits the page, up to 5
+await reader.thumbnail(3);                   // object URL of a small page image (comics, PDF), or null
 
 // Full-text search (ruby readings excluded; case and full-/half-width ignored)
 const hits = await reader.search("猫");      // [{ section, occurrence, before, match, after, query }]
@@ -145,10 +148,17 @@ size, the window size or the device changes.
   `null` disables saving.
 
 Keys: the left and right arrows, PageUp/PageDown and Space turn pages; with
-`controls`, `t` opens the contents, `/` search, `b` toggles a bookmark, `r` reads aloud, `m`
-the toolbar and Escape closes; for right-to-left books the
-left arrow goes forward. Clicking the left or right third of the page and
-the mouse wheel turn pages too, and so do horizontal swipes on touch screens.
+`controls`, `t` opens the contents, `g` the page thumbnails, `/` search, `b`
+toggles a bookmark, `r` reads aloud, `m` the toolbar and Escape closes; for
+right-to-left books the left arrow goes forward. Clicking the left or right
+third of the page and the mouse wheel turn pages too, and so do horizontal
+swipes on touch screens.
+
+Zoom (comics, PDF, fixed layout): pinch, Ctrl+wheel (or a trackpad pinch),
+double-click the middle of the page, or `+` / `-` / `0`. While zoomed in,
+drag or scroll to move around; double-click or `0` fits the page again, and
+turning the page resets the zoom. PDF pages are re-rendered sharp at the
+new size.
 
 Styling: `--fumi-background`, `--fumi-color`, `--fumi-muted` and
 `--fumi-margin` (reflowable) and `--fumi-spread-margin` (fixed layout)

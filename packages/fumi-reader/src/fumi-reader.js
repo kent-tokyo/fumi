@@ -94,6 +94,9 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 :host([data-paged]) .page { display: none; }
 .spread.rtl { flex-direction: row-reverse; }
 .spread > .pending { display: none; }
+:host([data-paged]) .spread { touch-action: none; transform-origin: 50% 50%; }
+:host([data-zoomed]) .spread { cursor: grab; }
+:host([data-zoomed]) .spread.dragging { cursor: grabbing; }
 .spread img { display: block; flex: none; }
 .pdf-page { position: relative; flex: none; background: #fff; }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
@@ -315,6 +318,13 @@ export class FumiReader extends HTMLElement {
   /** @type {Map<string, Promise<string>>} resource path -> blob URL */
   #urls = new Map();
   #lastWheel = 0;
+  /** Zoom of fixed-layout pages (1 = fit) and the pan offset in pixels. */
+  #zoom = 1;
+  #pan = { x: 0, y: 0 };
+  /** Active pointers on the spread, for drag and pinch. @type {Map<number, { x: number, y: number }>} */
+  #pointers = new Map();
+  #gesture = { zoom: 1, dist: 0, moved: false };
+  #zoomTimer = 0;
   #resize = /** @type {ResizeObserver | null} */ (null);
   // Fixed-layout (paged) state.
   #paged = false;
@@ -332,6 +342,8 @@ export class FumiReader extends HTMLElement {
    */
   #pdfPages = new Map();
   #pdfRefresh = 0;
+  /** Thumbnail object URLs by page. @type {Map<number, Promise<string | null>>} */
+  #thumbs = new Map();
   /** @type {Record<string, string>} */
   #pdfFonts = {};
   /** Font loads already started, by family and URL. @type {Map<string, Promise<boolean>>} */
@@ -359,13 +371,22 @@ export class FumiReader extends HTMLElement {
     root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="status" part="status"></div>`;
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
-      const r = this.spreadBox.getBoundingClientRect();
+      if (this.#gesture.moved) return;
+      const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
-      if (x < 1 / 3) this.#turn("left");
-      else if (x > 2 / 3) this.#turn("right");
-      else this.#controls?.toggle();
+      // Zoomed in, the sides of the page are content to look at, not buttons.
+      if (x < 1 / 3 && this.#zoom === 1) this.#turn("left");
+      else if (x > 2 / 3 && this.#zoom === 1) this.#turn("right");
+      else if (x >= 1 / 3 && x <= 2 / 3) this.#controls?.toggle();
+    });
+    this.spreadBox.addEventListener("dblclick", (e) => {
+      const r = this.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (this.#zoom > 1) this.#setZoom(1);
+      else if (x >= 1 / 3 && x <= 2 / 3) this.#setZoom(2.5, e.clientX, e.clientY);
     });
     this.spreadBox.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
+    this.#wirePointers(this.spreadBox);
     this.#wireSwipe(this.spreadBox);
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
@@ -1032,6 +1053,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       this.#touch = { x: t.clientX, y: t.clientY, t: performance.now() };
     }, { passive: true });
     target.addEventListener("touchend", (e) => {
+      // Not while zoomed in (dragging pans) or pinching.
+      if (this.#zoom > 1 || /** @type {TouchEvent} */ (e).touches.length || this.#gesture.dist) return;
       const t = /** @type {TouchEvent} */ (e).changedTouches[0];
       const dx = t.clientX - this.#touch.x;
       const dy = t.clientY - this.#touch.y;
@@ -1045,6 +1068,15 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {WheelEvent} e */
   #onWheel(e) {
     e.preventDefault();
+    if (this.#paged && e.ctrlKey) {
+      // Ctrl+wheel, and trackpad pinches, zoom at the pointer.
+      this.#setZoom(this.#zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      return;
+    }
+    if (this.#paged && this.#zoom > 1) {
+      this.#panBy(-e.deltaX, -e.deltaY);
+      return;
+    }
     const now = performance.now();
     if (now - this.#lastWheel < 250) return;
     this.#lastWheel = now;
@@ -1095,10 +1127,158 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       case "PageUp":
         this.prev();
         break;
+      case "+":
+      case "=":
+        if (!this.#paged) return;
+        this.#setZoom(this.#zoom * 1.25);
+        break;
+      case "-":
+        if (!this.#paged) return;
+        this.#setZoom(this.#zoom / 1.25);
+        break;
+      case "0":
+        if (!this.#paged) return;
+        this.#setZoom(1);
+        break;
       default:
         return;
     }
     e.preventDefault();
+  }
+
+  /**
+   * A small image of a page of a comic or PDF, as an object URL owned by
+   * the reader (valid until another book is opened). Null for other books.
+   * @param {number} index section (page) index
+   * @param {number} [width] CSS pixels
+   * @returns {Promise<string | null>}
+   */
+  thumbnail(index, width = 120) {
+    const book = this.#book;
+    if (!book?.fixedLayout || !book.sections[index]) return Promise.resolve(null);
+    let url = this.#thumbs.get(index);
+    if (!url) {
+      url = this.#makeThumbnail(index, width).catch(() => null);
+      this.#thumbs.set(index, url);
+    }
+    return url;
+  }
+
+  /** @param {number} index @param {number} width */
+  async #makeThumbnail(index, width) {
+    let blob = null;
+    if (this.#book.format === "pdf") {
+      const px = Math.round(width * Math.min(2, globalThis.devicePixelRatio || 1));
+      blob = (await this.#call("thumbnail", { index, width: px, height: px * 2 })).blob;
+    } else if (this.#files) {
+      blob = this.#files[index];
+    } else if (this.#book.format === "comic") {
+      const r = await this.#call("resource", { base: "", href: this.#book.sections[index].path });
+      if (r) blob = new Blob([r.bytes], { type: r.type });
+    }
+    return blob ? URL.createObjectURL(blob) : null;
+  }
+
+  // ---- Zoom (fixed layout) ----
+
+  /** Zoom of comic, PDF and fixed-layout pages: 1 fits the page, up to 5. */
+  get zoom() {
+    return this.#zoom;
+  }
+
+  set zoom(z) {
+    this.#setZoom(z);
+  }
+
+  /**
+   * Zooms to `z`, keeping the point under (clientX, clientY) in place
+   * (default: the centre).
+   * @param {number} z @param {number} [clientX] @param {number} [clientY]
+   */
+  #setZoom(z, clientX, clientY) {
+    if (!this.#paged) return;
+    const zoom = Math.min(5, Math.max(1, z));
+    const r = this.getBoundingClientRect();
+    // The point relative to the spread's centre, which the scale is about.
+    const box = this.spreadBox;
+    const cx = box.offsetLeft + box.offsetWidth / 2;
+    const cy = box.offsetTop + box.offsetHeight / 2;
+    const px = clientX === undefined ? 0 : clientX - r.left - cx;
+    const py = clientY === undefined ? 0 : clientY - r.top - cy;
+    const k = zoom / this.#zoom;
+    this.#pan = { x: px - (px - this.#pan.x) * k, y: py - (py - this.#pan.y) * k };
+    this.#zoom = zoom;
+    this.#applyZoom();
+    // Sharper PDF pages once the zoom settles.
+    clearTimeout(this.#zoomTimer);
+    if (this.#book?.format === "pdf") this.#zoomTimer = window.setTimeout(() => this.#refreshPdf(), 200);
+  }
+
+  /** @param {number} dx @param {number} dy */
+  #panBy(dx, dy) {
+    this.#pan = { x: this.#pan.x + dx, y: this.#pan.y + dy };
+    this.#applyZoom();
+  }
+
+  #applyZoom() {
+    const box = this.spreadBox;
+    const z = this.#zoom;
+    // Keep the pages covering the view: pan at most to their edges.
+    const pages = /** @type {HTMLElement[]} */ ([...box.querySelectorAll(":scope > :not(.pending)")]);
+    const w = pages.reduce((sum, p) => sum + p.offsetWidth, 0);
+    const h = Math.max(0, ...pages.map((p) => p.offsetHeight));
+    const mx = Math.max(0, (w * z - box.offsetWidth) / 2);
+    const my = Math.max(0, (h * z - box.offsetHeight) / 2);
+    this.#pan = { x: Math.min(mx, Math.max(-mx, this.#pan.x)), y: Math.min(my, Math.max(-my, this.#pan.y)) };
+    if (z === 1) this.#pan = { x: 0, y: 0 };
+    box.style.transform = z === 1 ? "" : `translate(${this.#pan.x}px, ${this.#pan.y}px) scale(${z})`;
+    this.toggleAttribute("data-zoomed", z > 1);
+  }
+
+  /** Drag to pan when zoomed; pinch with two fingers to zoom. @param {HTMLElement} target */
+  #wirePointers(target) {
+    target.addEventListener("pointerdown", (e) => {
+      if (!this.#paged) return;
+      this.#pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.#pointers.size === 1) this.#gesture = { zoom: this.#zoom, dist: 0, moved: false };
+      if (this.#pointers.size === 2) {
+        const [a, b] = [...this.#pointers.values()];
+        this.#gesture = { zoom: this.#zoom, dist: Math.hypot(a.x - b.x, a.y - b.y), moved: true };
+      }
+    });
+    target.addEventListener("pointermove", (e) => {
+      const last = this.#pointers.get(e.pointerId);
+      if (!last) return;
+      const now = { x: e.clientX, y: e.clientY };
+      this.#pointers.set(e.pointerId, now);
+      if (this.#pointers.size === 2 && this.#gesture.dist) {
+        const [a, b] = [...this.#pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        this.#setZoom((this.#gesture.zoom * dist) / this.#gesture.dist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      } else if (this.#pointers.size === 1 && this.#zoom > 1) {
+        const dx = now.x - last.x;
+        const dy = now.y - last.y;
+        if (Math.abs(dx) + Math.abs(dy) > 0) {
+          if (!this.#gesture.moved && Math.hypot(dx, dy) < 3) return void this.#pointers.set(e.pointerId, last);
+          this.#gesture.moved = true;
+          target.classList.add("dragging");
+          target.setPointerCapture?.(e.pointerId);
+          this.#panBy(dx, dy);
+        }
+      }
+    });
+    const end = (/** @type {PointerEvent} */ e) => {
+      this.#pointers.delete(e.pointerId);
+      target.classList.remove("dragging");
+      if (!this.#pointers.size) {
+        // Let the click that ends a drag or pinch through only after it is ignored.
+        setTimeout(() => {
+          if (!this.#pointers.size) this.#gesture = { zoom: this.#zoom, dist: 0, moved: false };
+        }, 0);
+      }
+    };
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
   }
 
   // ---- Fixed layout: comics and fixed-layout EPUB ----
@@ -1153,6 +1333,10 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     for (const el of els) el.classList.remove("pending");
     box.classList.toggle("rtl", this.direction === "rtl");
     box.classList.toggle("two", pages.length === 2);
+    if (index !== this.#spread && this.#zoom !== 1) {
+      this.#zoom = 1;
+      this.#applyZoom();
+    }
     this.#spread = index;
     this.#section = pages[0];
     this.#fitFixed();
@@ -1214,9 +1398,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** Pixel box PDF pages are rendered to fit: the whole spread area, at device resolution. */
   #pdfPixels() {
-    const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
-    const w = Math.max(1, Math.round(this.spreadBox.clientWidth * dpr));
-    const h = Math.max(1, Math.round(this.spreadBox.clientHeight * dpr));
+    // Device pixels times the zoom, within a sane raster size.
+    const scale = Math.min(3, globalThis.devicePixelRatio || 1) * this.#zoom;
+    const fit = Math.min(scale, 8192 / Math.max(1, this.spreadBox.clientWidth, this.spreadBox.clientHeight));
+    const w = Math.max(1, Math.round(this.spreadBox.clientWidth * fit));
+    const h = Math.max(1, Math.round(this.spreadBox.clientHeight * fit));
     return { w, h, key: `${w}x${h}` };
   }
 
@@ -1459,6 +1645,10 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #clearPaged() {
+    for (const url of this.#thumbs.values()) url.then((u) => u && URL.revokeObjectURL(u));
+    this.#thumbs.clear();
+    this.#zoom = 1;
+    this.#applyZoom();
     this.#paged = false;
     this.removeAttribute("data-paged");
     this.#spreads = [];

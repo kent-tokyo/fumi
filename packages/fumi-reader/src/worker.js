@@ -160,6 +160,22 @@ const handlers = {
   },
 
   /**
+   * A small PNG of a PDF page.
+   * @param {{ index: number, width: number, height: number }} msg
+   */
+  async thumbnail({ index, width, height }) {
+    if (!pdf) throw new Error("no PDF is open");
+    const r = pdf.render(index, width, height);
+    const w = r.width;
+    const h = r.height;
+    const pixels = r.take();
+    r.free();
+    const canvas = new OffscreenCanvas(w, h);
+    /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext("2d")).putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h), 0, 0);
+    return { blob: await canvas.convertToBlob({ type: "image/png" }) };
+  },
+
+  /**
    * Downloads a stand-in font for text in fonts a PDF does not embed.
    * @param {{ family: string, url: string }} msg
    */
