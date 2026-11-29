@@ -1,0 +1,374 @@
+//! Converts Aozora Bunko (青空文庫) texts into XHTML ready for vertical
+//! (縦書き) display with ruby.
+//!
+//! Supported input:
+//!
+//! - the plain-text distribution (`*_ruby_*.zip` containing a `.txt` file, or
+//!   the `.txt` itself), in UTF-8 or — with the default `sjis` feature —
+//!   Shift_JIS;
+//! - the official XHTML pages ([`parse_xhtml`]).
+//!
+//! The text format is converted in a single pass over each line without
+//! regular expressions. The output is split into [`Section`]s at page breaks
+//! (改ページ・改丁…) so that a reader can lay out one section at a time.
+//!
+//! Supported notation: ruby (`漢字《かんじ》`, `｜青空《あおぞら》`), emphasis dots
+//! and side lines (傍点・傍線 and their variants), headings (大・中・小見出し),
+//! 縦中横, bold/italic, indentation (字下げ, including ranges and hanging
+//! indents), bottom alignment (地付き・地からN字上げ), page breaks, inserted
+//! images (挿絵) and Unicode-coded gaiji (`※［＃「…」、U+5D5C、…］`).
+//! Unknown annotations are dropped and reported in [`AozoraBook::warnings`].
+
+#![forbid(unsafe_code)]
+
+mod inline;
+mod xhtml;
+
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+use fumi_core::zip::{ZipArchive, ZipError};
+
+pub use xhtml::parse_xhtml;
+
+/// Default stylesheet for the generated XHTML (vertical writing, ruby,
+/// emphasis marks, headings).
+pub const STYLESHEET: &str = include_str!("aozora.css");
+
+/// A converted book.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AozoraBook {
+    /// Work title (first header line).
+    pub title: String,
+    /// Author (last header line).
+    pub author: String,
+    /// Body, split at page breaks. Each section is an XHTML body fragment.
+    pub sections: Vec<Section>,
+    /// Headings for a table of contents, in reading order.
+    pub toc: Vec<TocEntry>,
+    /// The colophon (底本 and credits) as an XHTML fragment.
+    pub colophon: String,
+    /// Image file names referenced by 挿絵 annotations, in order of appearance.
+    pub images: Vec<String>,
+    /// Annotations that were not understood (and therefore dropped).
+    pub warnings: Vec<String>,
+}
+
+/// One page-break-delimited part of the body.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Section {
+    /// XHTML body fragment (`<p>`, `<h3>`… elements).
+    pub xhtml: String,
+}
+
+/// A heading found in the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TocEntry {
+    /// 1 = 大見出し, 2 = 中見出し, 3 = 小見出し.
+    pub level: u8,
+    /// Heading text without ruby.
+    pub text: String,
+    /// Index into [`AozoraBook::sections`].
+    pub section: usize,
+    /// `id` attribute of the heading element.
+    pub id: String,
+}
+
+/// Errors from [`parse_zip`] and [`decode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The archive could not be read.
+    Zip(ZipError),
+    /// The archive contains no `.txt` file.
+    NoText,
+    /// The text is neither UTF-8 nor (with the `sjis` feature) Shift_JIS.
+    Encoding,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Zip(e) => e.fmt(f),
+            Self::NoText => f.write_str("no .txt file in the archive"),
+            Self::Encoding => f.write_str("text is neither UTF-8 nor Shift_JIS"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<ZipError> for Error {
+    fn from(e: ZipError) -> Self {
+        Self::Zip(e)
+    }
+}
+
+/// Decodes Aozora Bunko text bytes: UTF-8 (with or without BOM) is borrowed
+/// as-is; anything else is decoded as Shift_JIS when the `sjis` feature is
+/// enabled. On the web, prefer the browser's `TextDecoder("shift_jis")` and
+/// call [`parse_text`] directly to keep the WASM module small.
+pub fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return Ok(Cow::Borrowed(s));
+    }
+    #[cfg(feature = "sjis")]
+    {
+        let (text, had_errors) = encoding_rs::SHIFT_JIS.decode_without_bom_handling(bytes);
+        if !had_errors {
+            return Ok(text);
+        }
+    }
+    Err(Error::Encoding)
+}
+
+/// Reads an Aozora Bunko ZIP distribution: finds the first `.txt` entry,
+/// decodes it and converts it.
+pub fn parse_zip(data: &[u8]) -> Result<AozoraBook, Error> {
+    let archive = ZipArchive::new(data)?;
+    let entry = archive
+        .entries()
+        .iter()
+        .find(|e| !e.is_dir() && e.name.to_ascii_lowercase().ends_with(".txt"))
+        .ok_or(Error::NoText)?;
+    let bytes = archive.read_entry(entry)?;
+    let text = decode(&bytes)?;
+    Ok(parse_text(&text))
+}
+
+/// Converts Aozora Bunko text (already decoded) into XHTML sections.
+pub fn parse_text(text: &str) -> AozoraBook {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut book = AozoraBook::default();
+
+    // Header: lines up to the first blank line (title … author).
+    let header_end = lines
+        .iter()
+        .take(12)
+        .position(|l| l.trim().is_empty())
+        .unwrap_or_else(|| lines.len().min(2));
+    let header: Vec<&str> = lines[..header_end].iter().map(|l| l.trim()).collect();
+    book.title = header.first().copied().unwrap_or_default().to_owned();
+    if header.len() >= 2 {
+        book.author = header[header.len() - 1].to_owned();
+    }
+
+    // Skip the notation explanation block delimited by lines of hyphens.
+    let mut i = header_end;
+    while i < lines.len() && lines[i].trim().is_empty() {
+        i += 1;
+    }
+    if i < lines.len()
+        && is_rule(lines[i])
+        && let Some(close) = lines[i + 1..].iter().position(|l| is_rule(l))
+    {
+        i += close + 2;
+    }
+
+    // Body until the colophon (底本：…).
+    let body_end = lines[i..]
+        .iter()
+        .position(|l| l.starts_with("底本：") || l.starts_with("底本:"))
+        .map_or(lines.len(), |p| i + p);
+    let mut body = &lines[i..body_end];
+    while body.first().is_some_and(|l| l.trim().is_empty()) {
+        body = &body[1..];
+    }
+    while body.last().is_some_and(|l| l.trim().is_empty()) {
+        body = &body[..body.len() - 1];
+    }
+
+    let mut conv = Converter::new(&mut book);
+    for line in body {
+        conv.line(line);
+    }
+    conv.finish();
+
+    let mut colophon = String::new();
+    for line in &lines[body_end..] {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            continue;
+        }
+        colophon.push_str("<p>");
+        inline::escape_into(&mut colophon, line);
+        colophon.push_str("</p>\n");
+    }
+    book.colophon = colophon;
+    book
+}
+
+/// Wraps a section in a complete XHTML document that links `stylesheet_href`
+/// (or embeds [`STYLESHEET`] when `None`).
+pub fn section_document(book: &AozoraBook, index: usize, stylesheet_href: Option<&str>) -> String {
+    let mut out =
+        String::with_capacity(book.sections.get(index).map_or(0, |s| s.xhtml.len()) + 512);
+    out.push_str(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n\
+         <html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"ja\" lang=\"ja\" class=\"vrtl\">\n<head>\n<meta charset=\"UTF-8\" />\n<title>",
+    );
+    inline::escape_into(&mut out, &book.title);
+    out.push_str("</title>\n");
+    match stylesheet_href {
+        Some(href) => {
+            out.push_str("<link rel=\"stylesheet\" type=\"text/css\" href=\"");
+            inline::escape_into(&mut out, href);
+            out.push_str("\" />\n");
+        }
+        None => {
+            out.push_str("<style>\n");
+            out.push_str(STYLESHEET);
+            out.push_str("</style>\n");
+        }
+    }
+    out.push_str("</head>\n<body>\n");
+    if let Some(section) = book.sections.get(index) {
+        out.push_str(&section.xhtml);
+    }
+    out.push_str("</body>\n</html>\n");
+    out
+}
+
+fn is_rule(line: &str) -> bool {
+    let t = line.trim();
+    t.len() >= 10 && t.chars().all(|c| c == '-' || c == '－' || c == '―')
+}
+
+/// Line-level layout state shared across lines.
+#[derive(Default, Clone, Copy)]
+struct Block {
+    indent: Option<u32>,
+    hanging_first: Option<u32>,
+    align_end: Option<u32>,
+}
+
+struct Converter<'b> {
+    book: &'b mut AozoraBook,
+    current: String,
+    block: Block,
+    heading_count: usize,
+}
+
+impl<'b> Converter<'b> {
+    fn new(book: &'b mut AozoraBook) -> Self {
+        Self {
+            book,
+            current: String::new(),
+            block: Block::default(),
+            heading_count: 0,
+        }
+    }
+
+    fn line(&mut self, line: &str) {
+        let parsed = inline::parse_line(line.trim_end_matches(['\r', '\n']));
+        self.book.warnings.extend(parsed.warnings);
+        self.book.images.extend(parsed.images);
+
+        for d in &parsed.before {
+            self.directive(*d);
+        }
+
+        if !parsed.only_directives {
+            let mut style = String::new();
+            let indent = parsed.indent.or(self.block.indent);
+            let first = if parsed.indent.is_some() {
+                None
+            } else {
+                self.block.hanging_first
+            };
+            if let Some(n) = indent.filter(|&n| n > 0) {
+                let _ = write!(style, "margin-inline-start:{n}em;");
+            }
+            if let (Some(f), Some(n)) = (first, indent)
+                && f != n
+            {
+                let _ = write!(style, "text-indent:{}em;", i64::from(f) - i64::from(n));
+            }
+            let align = parsed.align_end.or(self.block.align_end);
+            if let Some(n) = align {
+                style.push_str("text-align:end;");
+                if n > 0 {
+                    let _ = write!(style, "margin-inline-end:{n}em;");
+                }
+            }
+
+            let section = self.book.sections.len();
+            match parsed.heading {
+                Some((level, html, text)) => {
+                    self.heading_count += 1;
+                    let id = format!("midashi{}", self.heading_count);
+                    let tag = ["h3", "h4", "h5"][usize::from(level - 1)];
+                    let class = ["o-midashi", "naka-midashi", "ko-midashi"][usize::from(level - 1)];
+                    let _ = write!(self.current, "<{tag} id=\"{id}\" class=\"{class}\"");
+                    push_style(&mut self.current, &style);
+                    let _ = writeln!(self.current, ">{html}</{tag}>");
+                    self.book.toc.push(TocEntry {
+                        level,
+                        text,
+                        section,
+                        id,
+                    });
+                }
+                None => {
+                    self.current.push_str("<p");
+                    push_style(&mut self.current, &style);
+                    self.current.push('>');
+                    if parsed.html.is_empty() {
+                        self.current.push_str("<br />");
+                    } else {
+                        self.current.push_str(&parsed.html);
+                    }
+                    self.current.push_str("</p>\n");
+                }
+            }
+        }
+
+        for d in &parsed.after {
+            self.directive(*d);
+        }
+    }
+
+    fn directive(&mut self, d: inline::Directive) {
+        use inline::Directive::*;
+        match d {
+            PageBreak => self.flush(),
+            BlockIndent { first, rest } => {
+                self.block.indent = Some(rest);
+                self.block.hanging_first = Some(first);
+            }
+            BlockIndentEnd => {
+                self.block.indent = None;
+                self.block.hanging_first = None;
+            }
+            BlockAlignEnd(n) => self.block.align_end = Some(n),
+            BlockAlignEndEnd => self.block.align_end = None,
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.current.is_empty() {
+            let xhtml = std::mem::take(&mut self.current);
+            self.book.sections.push(Section { xhtml });
+        }
+    }
+
+    fn finish(mut self) {
+        self.flush();
+    }
+}
+
+fn push_style(out: &mut String, style: &str) {
+    if !style.is_empty() {
+        out.push_str(" style=\"");
+        out.push_str(style);
+        out.push('"');
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+fn inline_number_for_tests(s: &str) -> Option<u32> {
+    inline::number_for_tests(s)
+}

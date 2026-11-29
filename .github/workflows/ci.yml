@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p fumi-wasm --target wasm32-unknown-unknown --release
+      - name: Parsers build for the web without native-only features
+        run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
+      - name: Report WASM size
+        run: |
+          f=target/wasm32-unknown-unknown/release/fumi_wasm.wasm
+          raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
+          echo "fumi_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Budget: 150 KB gzipped for the core module.
+          test "$gz" -le 153600
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Benchmarks compile and run once
+        run: cargo bench --workspace --benches -- --test

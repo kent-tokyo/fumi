@@ -1,0 +1,18 @@
+{
+  "name": "fumi-reader",
+  "version": "0.0.1",
+  "description": "Fast, embeddable e-book and comic reader web component with first-class CJK typography: vertical writing, ruby, right-to-left books and spreads.",
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kent-tokyo/fumi.git",
+    "directory": "packages/fumi-reader"
+  },
+  "keywords": ["epub", "aozora", "comic", "reader", "web-component", "vertical-text", "ruby"],
+  "main": "./dist/fumi.js",
+  "module": "./dist/fumi.js",
+  "exports": { ".": "./dist/fumi.js" },
+  "files": ["dist"],
+  "private": true
+}

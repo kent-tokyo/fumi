@@ -1,0 +1,33 @@
+[package]
+name = "fumi-aozora"
+description = "Aozora Bunko (青空文庫) text and XHTML to ruby-annotated XHTML converter for the fumi reader."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["sjis"]
+# Shift_JIS decoding with encoding_rs. Disable on the web and use the
+# browser's TextDecoder instead to keep the WASM module small.
+sjis = ["dep:encoding_rs"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+encoding_rs = { version = "0.8", optional = true }
+
+[dev-dependencies]
+criterion = { version = "0.7", default-features = false }
+
+[[bench]]
+name = "convert"
+harness = false
