@@ -20,7 +20,9 @@
  * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
  * pdf-font (URL of a TrueType/OpenType font for text in fonts a PDF does
  * not embed; see also the pdfFonts property),
- * dictionary-url (lookup URL for selected text, "{text}" is replaced),
+ * font-family ("serif" | "sans-serif" | a CSS font list), line-height
+ * (number), margin ("narrow" | "normal" | "wide" | CSS inset), text-align
+ * ("justify" | "start"), dictionary-url (lookup URL for selected text, "{text}" is replaced),
  * no-status, no-persist.
  * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-highlights,
  * fumi-selection, fumi-highlight-click, fumi-speech, fumi-missing-fonts,
@@ -260,6 +262,33 @@ function rangeText(range) {
   return (frag.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+/** Font stacks for the `font-family` presets, CJK faces first. */
+const FONT_STACKS = /** @type {Record<string, string>} */ ({
+  serif: '"Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif", "Songti SC", "Noto Serif CJK SC", "Noto Serif KR", serif',
+  "sans-serif": '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", YuGothic, Meiryo, "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans", "PingFang SC", "Noto Sans CJK SC", "Noto Sans KR", sans-serif',
+});
+/** Page margins for the `margin` presets. */
+const MARGINS = /** @type {Record<string, string>} */ ({ narrow: "16px 20px", normal: "", wide: "48px 72px" });
+/** Elements whose font the reader's font choice must not replace. */
+const KEEP_FONT = "code, pre, kbd, samp, tt, var, math";
+
+/**
+ * The CSS that applies the reader's typography settings inside a book.
+ * Values are checked so that an attribute cannot inject other CSS.
+ * @param {HTMLElement} host
+ */
+function typographyCss(host) {
+  let css = "";
+  const family = (host.getAttribute("font-family") || "").trim();
+  const stack = FONT_STACKS[family] ?? (/^[\w\s"',.-]+$/u.test(family) ? family : "");
+  if (stack) css += `body, body :not(${KEEP_FONT}):not(:is(${KEEP_FONT}) *) { font-family: ${stack} !important; }\n`;
+  const lh = Number(host.getAttribute("line-height"));
+  if (lh >= 1 && lh <= 4) css += `body, body :is(p, div, li, dd, dt, blockquote, td, th, span, a, em, strong) { line-height: ${lh} !important; }\n`;
+  const align = host.getAttribute("text-align");
+  if (align === "justify" || align === "start") css += `body :is(p, div, li, dd, blockquote) { text-align: ${align} !important; }\n`;
+  return css;
+}
+
 const BLOCKS = new Set(["p", "div", "li", "dd", "dt", "blockquote", "figcaption", "td", "th", "pre", "section", "article", "aside", "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr", "tr"]);
 const SENTENCE_END = /[。．！？!?…]/;
 const CLOSERS = /[」』）)】〕"'”’]/;
@@ -364,7 +393,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread", "theme", "controls", "pdf-font"];
+  static observedAttributes = ["src", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font"];
 
   /** The theme in effect: `auto` resolved against the system setting. */
   get resolvedTheme() {
@@ -518,6 +547,7 @@ export class FumiReader extends HTMLElement {
     }
     if (name === "pdf-font") return this.#retryFonts();
     if (name === "theme") return this.#applyTheme();
+    if (name === "margin") this.#applyMargin();
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
     else if (this.#book) this.#relayout();
@@ -1259,6 +1289,7 @@ export class FumiReader extends HTMLElement {
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
     const size = this.getAttribute("font-size");
     if (size) css += `html { font-size: ${size} !important; }\n`;
+    css += typographyCss(this);
     css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
     for (const [name, bg] of Object.entries(HIGHLIGHT_COLORS)) css += `::highlight(fumi-mark-${name}) { background-color: ${bg}; color: inherit; }\n`;
@@ -1285,6 +1316,13 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #host = { W: 1, H: 1 };
+
+  /** Applies the `margin` attribute to the page box (reflowable books). */
+  #applyMargin() {
+    const m = (this.getAttribute("margin") || "").trim();
+    const inset = MARGINS[m] ?? (/^[\d.\s%a-z()+-]+$/i.test(m) && !/[;{}]/.test(m) ? m : "");
+    this.pageBox.style.inset = inset;
+  }
 
   /** @param {Element} el */
   #pageOf(el) {

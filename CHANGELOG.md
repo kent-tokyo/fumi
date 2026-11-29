@@ -90,6 +90,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
   dictionary look-up via `dictionary-url`, share), a Highlights tab, and
   `fumi-selection` / `fumi-highlight-click` events. Copying leaves out ruby
   readings ([#14]).
+- Typography settings for reflowable books: `font-family` (Mincho / Gothic
+  presets or a font list), `line-height`, `margin` and `text-align`
+  attributes, with matching rows in the display settings ([#15]).
 
 ### Changed
 
@@ -111,3 +114,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#10]: https://github.com/kent-tokyo/fumi/pull/10
 [#11]: https://github.com/kent-tokyo/fumi/pull/11
 [#14]: https://github.com/kent-tokyo/fumi/pull/14
+[#15]: https://github.com/kent-tokyo/fumi/pull/15
