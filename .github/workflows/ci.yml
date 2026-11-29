@@ -1,12 +1,18 @@
 name: CI
 
+# One job instead of four: the steps themselves take a few minutes, but each
+# job waited separately for a runner (up to ~30 min each). A single job waits
+# once and shares one toolchain setup and one build cache.
+
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "LICENSE-*", ".gitignore"]
   pull_request:
+    paths-ignore: ["**.md", "LICENSE-*", ".gitignore"]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -14,29 +20,24 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  check:
+  ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+
+      # Fast failures first.
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
 
-  wasm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
+      - name: Build WASM modules
+        run: cargo build -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
       - name: Parsers build for the web without native-only features
         run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
@@ -52,25 +53,6 @@ jobs:
           echo "fumi_pdf_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$gz" -le 1048576
 
-  bench:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Benchmarks compile and run once
-        run: cargo bench --workspace --benches -- --test
-
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
       - name: Install wasm-bindgen-cli matching Cargo.lock
         run: |
           v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
@@ -90,3 +72,6 @@ jobs:
           npx playwright install --with-deps chromium
           python3 test/make_fixtures.py
           node test/e2e.mjs
+
+      - name: Benchmarks compile and run once
+        run: cargo bench --workspace --benches -- --test
