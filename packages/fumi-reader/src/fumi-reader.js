@@ -26,7 +26,7 @@
  * ("justify" | "start"), dictionary-url (lookup URL for selected text, "{text}" is replaced),
  * no-status, no-persist.
  * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-highlights,
- * fumi-selection, fumi-highlight-click, fumi-speech, fumi-missing-fonts,
+ * fumi-footnote (cancelable: the built-in note pop-up), fumi-selection, fumi-highlight-click, fumi-speech, fumi-missing-fonts,
  * fumi-error.
  *
  * The reading position, bookmarks and highlights of each book are saved (by default in
@@ -119,6 +119,16 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page canvas { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page .hit { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
 .fxl-page { position: relative; overflow: hidden; flex: none; }
+.note-pop { position: absolute; z-index: 5; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100% - 24px));
+  max-height: 45%; overflow: auto; padding: 12px 14px 8px; border-radius: 10px; font: 15px/1.65 serif;
+  background: var(--fumi-background, #fff); color: var(--fumi-color, #111);
+  border: 1px solid color-mix(in srgb, var(--fumi-color, #111) 18%, transparent); box-shadow: 0 8px 28px rgba(0,0,0,.22); }
+.note-pop[hidden] { display: none; }
+.note-pop .body > :first-child { margin-top: 0; }
+.note-pop .body > :last-child { margin-bottom: 0; }
+.note-pop .actions { display: flex; justify-content: end; gap: 4px; margin-top: 6px; font: 13px/1.2 system-ui, sans-serif; }
+.note-pop button { font: inherit; color: var(--fumi-muted, #888); background: none; border: 0; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.note-pop button:hover { color: inherit; background: color-mix(in srgb, var(--fumi-color, #111) 10%, transparent); }
 .strip { position: absolute; inset: 0; overflow: hidden auto; display: none; overscroll-behavior: contain; }
 :host([data-strip]) .strip { display: block; }
 :host([data-strip]) .spread { display: none; }
@@ -293,6 +303,63 @@ function typographyCss(host) {
   const align = host.getAttribute("text-align");
   if (align === "justify" || align === "start") css += `body :is(p, div, li, dd, blockquote) { text-align: ${align} !important; }\n`;
   return css;
+}
+
+const OPS_NS = "http://www.idpf.org/2007/ops";
+
+/**
+ * Whether a link points at a note: EPUB 3 `epub:type="noteref"` or ARIA
+ * `doc-noteref`, or (for older books) a short marker such as 1, *1, [1] or
+ * 注1, or any link in superscript.
+ * @param {Element} a
+ */
+function isNoteref(a) {
+  const type = `${a.getAttributeNS(OPS_NS, "type") || a.getAttribute("epub:type") || ""} ${a.getAttribute("role") || ""}`;
+  if (/(^|\s)(noteref|doc-noteref)(\s|$)/.test(type)) return true;
+  if (!(a.getAttribute("href") || "").includes("#")) return false;
+  const text = (a.textContent || "").trim();
+  if (!text || text.length > 6) return false;
+  return Boolean(a.closest("sup")) || /^[[(（［]?[*＊※]?\d{1,3}[\])）］]?$|^注\d{1,3}$/.test(text);
+}
+
+/**
+ * The element holding a note, given the element a noteref points at: the
+ * target itself, or for a bare anchor (often the note's back link) the
+ * paragraph, list item or aside around it.
+ * @param {Element} target
+ */
+function noteOf(target) {
+  const text = (target.textContent || "").trim();
+  if (text.length >= 8 && !/^(a|span|sup|sub)$/.test(target.localName)) return target;
+  const around = target.parentElement?.closest("aside, li, dd, p, div, section, td");
+  return around && around.localName !== "body" ? around : target;
+}
+
+const NOTE_TAGS = new Set(["p", "span", "em", "strong", "i", "b", "u", "s", "small", "sup", "sub", "ruby", "rb", "rt", "rp", "br", "cite", "q", "code", "ol", "ul", "li", "blockquote", "dl", "dt", "dd"]);
+const NOTE_DROP = new Set(["script", "style", "img", "svg", "video", "audio", "iframe", "object", "embed", "math", "template", "link", "meta"]);
+
+/**
+ * A copy of a note's content made of plain formatting elements without any
+ * attributes, safe to put in the host page (book content may carry event
+ * handler attributes that must never run there).
+ * @param {Element} note
+ */
+function sanitizeNote(note) {
+  const frag = document.createDocumentFragment();
+  /** @param {Node} from @param {Node} to */
+  const copy = (from, to) => {
+    for (const n of from.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) to.appendChild(document.createTextNode(/** @type {Text} */ (n).data));
+      else if (n.nodeType === Node.ELEMENT_NODE) {
+        const tag = /** @type {Element} */ (n).localName;
+        if (NOTE_DROP.has(tag)) continue;
+        if (NOTE_TAGS.has(tag)) copy(n, to.appendChild(document.createElement(tag)));
+        else copy(n, to);
+      }
+    }
+  };
+  copy(note, frag);
+  return frag;
 }
 
 const BLOCKS = new Set(["p", "div", "li", "dd", "dt", "blockquote", "figcaption", "td", "th", "pre", "section", "article", "aside", "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "br", "hr", "tr"]);
@@ -504,7 +571,7 @@ export class FumiReader extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status"></div>`;
+    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status"></div><div class="note-pop" part="footnote" role="dialog" aria-label="Note" hidden><div class="body"></div><div class="actions"><button class="go">Go to note</button><button class="close">Close</button></div></div>`;
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
       if (this.#gesture.moved) return;
@@ -524,6 +591,13 @@ export class FumiReader extends HTMLElement {
     this.spreadBox.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
     this.#wirePointers(this.spreadBox);
     this.#wireSwipe(this.spreadBox);
+    this.notePop = /** @type {HTMLElement} */ (root.querySelector(".note-pop"));
+    this.notePop.querySelector(".close")?.addEventListener("click", () => this.hideFootnote());
+    this.notePop.querySelector(".go")?.addEventListener("click", () => {
+      const href = this.notePop.dataset.href || "";
+      this.hideFootnote();
+      if (href) this.#follow(href);
+    });
     this.stripBox = /** @type {HTMLElement} */ (root.querySelector(".strip"));
     this.stripBox.addEventListener("scroll", () => this.#onStripScroll(), { passive: true });
     this.stripBox.addEventListener("click", (e) => {
@@ -1006,6 +1080,7 @@ export class FumiReader extends HTMLElement {
       this.#bookmarks = [];
       this.#highlights = [];
       this.#selRange = null;
+      this.hideFootnote();
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
         this.dataset.format = this.#book.format;
@@ -1221,6 +1296,11 @@ export class FumiReader extends HTMLElement {
       doc = new DOMParser().parseFromString(html, type);
     }
     for (const s of [...doc.getElementsByTagName("script")]) s.remove();
+    // Scripts never run in the sandboxed frame; drop handler attributes too
+    // so the browser does not report each one as blocked.
+    for (const el of doc.querySelectorAll("*")) {
+      for (const a of [...el.attributes]) if (/^on/i.test(a.localName)) el.removeAttributeNode(a);
+    }
 
     /** @type {Promise<void>[]} */
     const jobs = [];
@@ -1434,8 +1514,69 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#located();
   }
 
+  // ---- Footnotes ----
+
+  /**
+   * Shows the note a noteref link points at in a pop-up next to the link,
+   * unless a fumi-footnote listener cancels the event. Falls back to
+   * following the link when the note cannot be found.
+   * @param {Element} link @param {string} href
+   */
+  async #footnote(link, href) {
+    const doc = this.iframe.contentDocument;
+    if (!doc) return;
+    const { section, fragment } = await this.#locate(href);
+    if (section < 0 || !fragment) return this.#follow(href);
+    /** @type {Element | null} */
+    let target = null;
+    if (section === this.#section) {
+      target = doc.getElementById(fragment);
+    } else {
+      const { html } = await this.#call("section", { index: section });
+      let other = new DOMParser().parseFromString(html, "application/xhtml+xml");
+      if (other.getElementsByTagName("parsererror").length) other = new DOMParser().parseFromString(html, "text/html");
+      target = other.getElementById(fragment);
+    }
+    const note = target && noteOf(target);
+    const body = note && sanitizeNote(note);
+    const text = body?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    if (!body || !text) return this.#follow(href);
+    const holder = document.createElement("div");
+    holder.append(body);
+    const event = new CustomEvent("fumi-footnote", { cancelable: true, detail: { href, section, fragment, text, html: holder.innerHTML } });
+    if (!this.dispatchEvent(event)) return;
+
+    const pop = this.notePop;
+    /** @type {HTMLElement} */ (pop.querySelector(".body")).replaceChildren(...holder.childNodes);
+    pop.dataset.href = href;
+    pop.hidden = false;
+    pop.scrollTop = 0;
+    // Below the link when there is room, else above it; always inside the reader.
+    const range = doc.createRange();
+    range.selectNode(link);
+    const r = this.#hostRect(range);
+    const W = this.clientWidth;
+    const H = this.clientHeight;
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const x = Math.min(Math.max(12, r.x + r.width / 2 - w / 2), Math.max(12, W - w - 12));
+    let y = r.y + r.height + 8;
+    if (y + h > H - 12) y = r.y - h - 8;
+    pop.style.left = `${x}px`;
+    pop.style.top = `${Math.min(Math.max(12, y), Math.max(12, H - h - 12))}px`;
+    /** @type {HTMLElement} */ (pop.querySelector(".go")).focus({ preventScroll: true });
+  }
+
+  /** Closes the footnote pop-up. */
+  hideFootnote() {
+    if (this.notePop.hidden) return;
+    this.notePop.hidden = true;
+    this.focus();
+  }
+
   /** Updates the status line after moving, and reports and saves the place. */
   #located() {
+    this.hideFootnote();
     const n = this.#book.sections.length;
     this.status.textContent = `${this.#page + 1} / ${this.#pages}` + (n > 1 ? ` · ${this.#section + 1} / ${n}` : "");
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
@@ -1487,9 +1628,13 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       if (link) {
         e.preventDefault();
         const href = link.getAttribute("href") || "";
-        if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) this.#follow(href);
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+          if (isNoteref(link)) this.#footnote(link, href);
+          else this.#follow(href);
+        }
         return;
       }
+      if (!this.notePop.hidden) return this.hideFootnote();
       if (doc.getSelection()?.toString()) return;
       const hit = this.#highlightAt(doc, e.clientX, e.clientY);
       if (hit) {
@@ -1591,10 +1736,29 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     dir > 0 ? this.next() : this.prev();
   }
 
+  /**
+   * The section and fragment a link in the current section points at.
+   * @param {string} href
+   * @returns {Promise<{ section: number, fragment: string }>}
+   */
+  async #locate(href) {
+    // A bare fragment stays in this section.
+    if (href.startsWith("#")) {
+      let fragment = href.slice(1);
+      try {
+        fragment = decodeURIComponent(fragment);
+      } catch {
+        // Keep it as written.
+      }
+      return { section: this.#section, fragment };
+    }
+    const base = this.#book.sections[this.#section].path;
+    return this.#call("locate", { base, href });
+  }
+
   /** @param {string} href */
   async #follow(href) {
-    const base = this.#book.sections[this.#section].path;
-    const { section, fragment } = await this.#call("locate", { base, href });
+    const { section, fragment } = await this.#locate(href);
     if (section === this.#section && fragment) {
       const el = this.iframe.contentDocument?.getElementById(fragment);
       if (el) this.#show(this.#pageOf(el));
@@ -1613,6 +1777,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {KeyboardEvent} e */
   #onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape" && !this.notePop.hidden) {
+      this.hideFootnote();
+      e.preventDefault();
+      return;
+    }
     const ui = this.#controls?.key(e);
     if (ui === "ignore") return;
     if (ui === "handled") {

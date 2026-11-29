@@ -1020,6 +1020,55 @@ const settle = () => page.waitForTimeout(600);
   check("PDF strip renders pages", pdf.w > 100 && pdf.h > 50 && pdf.cls === "pdf-page", JSON.stringify(pdf));
 }
 
+// 18. Footnotes pop up next to their noteref.
+{
+  await open("notes.epub");
+  const clickLink = async (sel) => {
+    const at = await reader((sel) => {
+      const r = document.querySelector("fumi-reader");
+      const f = r.shadowRoot.querySelector("iframe");
+      const a = f.contentDocument.querySelector(sel);
+      const rect = a.getBoundingClientRect();
+      const fr = f.getBoundingClientRect();
+      return { x: fr.left + rect.left + rect.width / 2, y: fr.top + rect.top + rect.height / 2 };
+    }, sel);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(300);
+    return reader(() => {
+      const r = document.querySelector("fumi-reader");
+      const pop = r.shadowRoot.querySelector(".note-pop");
+      return { shown: !pop.hidden, text: pop.querySelector(".body").textContent.trim(), attrs: pop.querySelector(".body [onclick]") !== null, loc: r.location };
+    });
+  };
+  let note = await clickLink("#r1");
+  check("noteref in the same file pops up its aside", note.shown && note.text.startsWith("The first note") && !note.attrs && note.loc.section === 0, JSON.stringify(note));
+  if (shots) await page.screenshot({ path: `${shots}/footnote.png` });
+  await page.keyboard.press("Escape");
+  note = await reader(() => !document.querySelector("fumi-reader").shadowRoot.querySelector(".note-pop").hidden);
+  check("Escape closes the note", note === false);
+  note = await clickLink('a[href="notes.xhtml#n2"]');
+  check("noteref to another file pops up that note", note.shown && note.text === "The second note, in another file." && note.loc.section === 0, JSON.stringify(note));
+  note = await clickLink("#r3");
+  check("superscript link without epub:type is a note too", note.shown && note.text.includes("The third note.") && note.loc.section === 0, JSON.stringify(note));
+  await page.locator("fumi-reader .note-pop .go").click();
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.section === 1, null, { timeout: 5000 }).catch(() => {});
+  const went = await reader(() => ({ loc: document.querySelector("fumi-reader").location, hidden: document.querySelector("fumi-reader").shadowRoot.querySelector(".note-pop").hidden }));
+  check("Go to note follows the link", went.loc.section === 1 && went.hidden, JSON.stringify(went));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 0 }));
+  note = await clickLink('a[href="notes.xhtml#top"]');
+  check("plain links still navigate", !note.shown && note.loc.section === 1, JSON.stringify(note));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 0 }));
+  const custom = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    window.__notes = [];
+    r.addEventListener("fumi-footnote", (e) => { window.__notes.push(e.detail.text); e.preventDefault(); }, { once: true });
+  });
+  note = await clickLink("#r1");
+  const seen = await reader(() => window.__notes);
+  check("fumi-footnote can replace the pop-up", !note.shown && seen.length === 1 && seen[0].startsWith("The first note") && note.loc.section === 0, JSON.stringify({ note, seen }));
+  check("note content never runs handlers", await reader(() => window.__pwned === undefined));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

@@ -109,6 +109,9 @@ reader.stopSpeaking();
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
 `fumi-highlights` (highlights changed, detail is the list),
+`fumi-footnote` (a note link was tapped, detail is `{ href, section,
+fragment, text, html }`; cancel it with `preventDefault()` to show the note
+your own way instead of the built-in pop-up),
 `fumi-selection` (text selected, detail is `{ text, rect }` with the rect
 relative to the reader, or null when the selection goes away),
 `fumi-highlight-click` (a highlight tapped, detail is `{ highlight, rect }`),
@@ -169,6 +172,16 @@ and moving into the next section as it goes. Words with ruby are spoken by
 their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
 names and rare kanji are pronounced as the book intends. The voice follows
 the book's language. Turning a page by hand or jumping stops it.
+
+## Footnotes
+
+Tapping a note reference shows the note in a pop-up next to it instead of
+jumping away, whether the note sits in the same file or in an endnotes
+file. Note references are links marked `epub:type="noteref"` or
+`role="doc-noteref"`, and, for older books, short markers such as `1`,
+`*1`, `[1]` or `注1` and links in superscript. The pop-up offers "Go to
+note"; Escape, a tap elsewhere or turning the page closes it. Only plain
+formatting is copied from the note (no attributes, images or scripts).
 
 ## Highlights and notes
 
