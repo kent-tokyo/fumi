@@ -17,8 +17,11 @@
  * spread ("auto" | "single" | "double"), theme ("light" | "sepia" | "dark"),
  * controls (built-in toolbar, contents, search and bookmarks panels),
  * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
+ * pdf-font (URL of a TrueType/OpenType font for text in fonts a PDF does
+ * not embed; see also the pdfFonts property),
  * no-status, no-persist.
- * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-speech, fumi-error.
+ * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-speech,
+ * fumi-missing-fonts, fumi-error.
  *
  * The reading position and bookmarks of each book are saved (by default in
  * localStorage, keyed by a fingerprint of the file's contents) and the
@@ -298,7 +301,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread", "theme", "controls"];
+  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread", "theme", "controls", "pdf-font"];
 
   #rpc = /** @type {Rpc | null} */ (null);
   #book = /** @type {any} */ (null);
@@ -325,10 +328,16 @@ export class FumiReader extends HTMLElement {
   #fileUrls = new Map();
   /**
    * Rendered PDF pages: index → { px: rendered pixel size key, bitmap }.
-   * @type {Map<number, { px: string, bitmap: Promise<{ width: number, height: number, bitmap: ImageBitmap }> }>}
+   * @type {Map<number, { px: string, bitmap: Promise<{ width: number, height: number, bitmap: ImageBitmap, missing: string[] }> }>}
    */
   #pdfPages = new Map();
   #pdfRefresh = 0;
+  /** @type {Record<string, string>} */
+  #pdfFonts = {};
+  /** Font loads already started, by family and URL. @type {Map<string, Promise<boolean>>} */
+  #fontLoads = new Map();
+  /** Families reported missing (once per book). */
+  #reportedFonts = new Set();
   // Persistence.
   /** @type {FumiStorage | null | undefined} undefined: the default */
   #storage = undefined;
@@ -393,9 +402,35 @@ export class FumiReader extends HTMLElement {
       if (value !== null) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
       return;
     }
+    if (name === "pdf-font") return this.#retryFonts();
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
     else if (this.#book) this.#relayout();
+  }
+
+  /**
+   * Fonts for text in fonts a PDF names but does not embed, by family:
+   * `{ gothic, mincho, sans, serif, mono }` (URLs of TrueType/OpenType
+   * fonts). A font is downloaded only when a page needs it; a font of any
+   * family also stands in for families without one. The `pdf-font`
+   * attribute sets one font for all.
+   * @param {Record<string, string>} fonts
+   */
+  set pdfFonts(fonts) {
+    this.#pdfFonts = { ...fonts };
+    this.#retryFonts();
+  }
+
+  /** Fetches fonts for families already reported missing, now that some are set. */
+  #retryFonts() {
+    if (this.#book?.format !== "pdf" || !this.#reportedFonts.size) return;
+    const families = [...this.#reportedFonts];
+    this.#reportedFonts.clear();
+    this.#needFonts(families);
+  }
+
+  get pdfFonts() {
+    return { ...this.#pdfFonts };
   }
 
   /** Metadata of the open book (title, author, direction, toc…). */
@@ -1216,7 +1251,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** Draws a PDF page's bitmap into its canvas. @param {HTMLElement} wrap */
   async #paintPdf(wrap) {
     const index = Number(wrap.dataset.index);
-    const { width, height, bitmap } = await this.#pdfBitmap(index);
+    const { width, height, bitmap, missing } = await this.#pdfBitmap(index);
+    if (missing.length) this.#needFonts(missing);
     const canvas = /** @type {HTMLCanvasElement} */ (wrap.querySelector("canvas"));
     canvas.width = width;
     canvas.height = height;
@@ -1234,6 +1270,47 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
       wrap.append(el);
     }
+  }
+
+  /**
+   * Fetches stand-in fonts for families a PDF page could not draw, then
+   * renders the shown pages again.
+   * @param {string[]} families
+   */
+  async #needFonts(families) {
+    const book = this.#book;
+    const loads = [];
+    const unset = [];
+    for (const family of families) {
+      const url = this.#pdfFonts[family] || this.getAttribute("pdf-font") || Object.values(this.#pdfFonts)[0];
+      if (!url) {
+        unset.push(family);
+        continue;
+      }
+      const key = `${family}\n${url}`;
+      if (this.#fontLoads.has(key)) continue;
+      const load = this.#call("font", { family, url: new URL(url, document.baseURI).href }).then(
+        () => true,
+        (err) => {
+          this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
+          return false;
+        },
+      );
+      this.#fontLoads.set(key, load);
+      loads.push(load);
+    }
+    const fresh = unset.filter((f) => !this.#reportedFonts.has(f));
+    if (fresh.length) {
+      for (const f of fresh) this.#reportedFonts.add(f);
+      this.dispatchEvent(new CustomEvent("fumi-missing-fonts", { detail: { families: fresh } }));
+    }
+    if (!loads.length || !(await Promise.all(loads)).some(Boolean) || book !== this.#book) return;
+    for (const entry of this.#pdfPages.values()) entry.bitmap.then((b) => b.bitmap.close()).catch(() => {});
+    this.#pdfPages.clear();
+    for (const wrap of /** @type {HTMLElement[]} */ ([...this.spreadBox.querySelectorAll(".pdf-page")])) {
+      await this.#paintPdf(wrap).catch(() => {});
+    }
+    this.#prefetchPdf(this.#spread);
   }
 
   /** Re-renders the shown PDF pages after the reader grew (sharper text). */
@@ -1391,6 +1468,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#fileUrls.clear();
     for (const entry of this.#pdfPages.values()) entry.bitmap.then((b) => b.bitmap.close()).catch(() => {});
     this.#pdfPages.clear();
+    this.#reportedFonts.clear();
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
   }
 

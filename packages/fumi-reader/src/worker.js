@@ -17,6 +17,8 @@ let book = null;
 let pdfModule = null;
 /** @type {any} */
 let pdf = null;
+/** Stand-in fonts for PDFs, by family; kept for later PDFs. @type {Map<string, Uint8Array>} */
+const pdfFonts = new Map();
 
 function loadPdf() {
   pdfModule ??= import("./wasm/fumi_pdf_wasm.js").then(async (m) => {
@@ -118,6 +120,7 @@ const handlers = {
       const id = fingerprint(data);
       const m = await loadPdf();
       pdf = m.PdfBook.open(data);
+      for (const [family, bytes] of pdfFonts) pdf.setFont(family, bytes);
       return { id, ...pdfMetadata(pdf) };
     }
     if (kind === "epub") {
@@ -149,10 +152,24 @@ const handlers = {
     const r = pdf.render(index, width, height);
     const w = r.width;
     const h = r.height;
+    const missing = r.missing ? r.missing.split(",") : [];
     const pixels = r.take();
     r.free();
     const bitmap = await createImageBitmap(new ImageData(new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h));
-    return { width: w, height: h, bitmap };
+    return { width: w, height: h, bitmap, missing };
+  },
+
+  /**
+   * Downloads a stand-in font for text in fonts a PDF does not embed.
+   * @param {{ family: string, url: string }} msg
+   */
+  async font({ family, url }) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`font ${url}: ${res.status} ${res.statusText}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    pdfFonts.set(family, bytes);
+    pdf?.setFont(family, bytes);
+    return true;
   },
 
   /** Match rectangles on a PDF page, as page fractions. @param {{ index: number, query: string }} msg */

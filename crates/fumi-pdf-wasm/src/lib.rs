@@ -1,7 +1,7 @@
 //! WebAssembly bindings for PDF in the fumi reader. Kept apart from
 //! `fumi-wasm` so the PDF engine is downloaded only when a PDF is opened.
 
-use fumi_pdf::{OutlineItem, Pdf};
+use fumi_pdf::{Family, OutlineItem, Pdf};
 use wasm_bindgen::prelude::*;
 
 /// An opened PDF.
@@ -63,7 +63,22 @@ impl PdfBook {
             width: r.width,
             height: r.height,
             data: r.data,
+            missing: r
+                .missing
+                .iter()
+                .map(|f| f.name())
+                .collect::<Vec<_>>()
+                .join(","),
         })
+    }
+
+    /// Sets the stand-in font for `family` ("sans", "serif", "mono",
+    /// "gothic" or "mincho"), for fonts the PDF does not embed.
+    #[wasm_bindgen(js_name = setFont)]
+    pub fn set_font(&mut self, family: &str, data: Box<[u8]>) -> Result<(), JsError> {
+        let f = Family::from_name(family).ok_or_else(|| JsError::new("unknown font family"))?;
+        self.pdf.set_font(f, data);
+        Ok(())
     }
 
     /// Searches every page. JSON: `[{"section", "occurrence", "before",
@@ -116,6 +131,7 @@ pub struct Rendered {
     #[wasm_bindgen(readonly)]
     pub height: u32,
     data: Vec<u8>,
+    missing: String,
 }
 
 #[wasm_bindgen]
@@ -123,6 +139,13 @@ impl Rendered {
     /// Takes the pixels (leaves this empty).
     pub fn take(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.data)
+    }
+
+    /// Comma-separated font families the page needed but did not have
+    /// (their text was not drawn).
+    #[wasm_bindgen(getter)]
+    pub fn missing(&self) -> String {
+        self.missing.clone()
     }
 }
 
@@ -175,5 +198,10 @@ mod tests {
         );
         assert_eq!(r.matches("section").count(), 2);
         assert_eq!(book.match_rects(1, "cat").len(), 4);
+        let mut book = book;
+        assert_eq!(book.render(0, 100, 100).unwrap().missing(), "sans");
+        let font = include_bytes!("../../fumi-pdf/tests/data/box.ttf");
+        book.set_font("sans", font.to_vec().into()).unwrap();
+        assert_eq!(book.render(0, 100, 100).unwrap().missing(), "");
     }
 }

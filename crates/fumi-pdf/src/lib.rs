@@ -8,7 +8,7 @@
 use std::sync::{Arc, OnceLock};
 
 use fumi_core::search::{self, Hit};
-use harumi::{Document, RenderCache, RenderOptions, TextFragment};
+use harumi::{Document, FallbackFamily, FontFallbacks, RenderCache, RenderOptions, TextFragment};
 
 pub use harumi;
 
@@ -45,6 +45,138 @@ pub struct Raster {
     pub width: u32,
     pub height: u32,
     pub data: Vec<u8>,
+    /// Fallback fonts the page needed but did not have: text in those
+    /// fonts was not drawn. Supply one with [`Pdf::set_font`] and render
+    /// again.
+    pub missing: Vec<Family>,
+}
+
+/// A family of stand-in font, for fonts a PDF names but does not embed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// Latin sans-serif (Helvetica, Arial…).
+    Sans,
+    /// Latin serif (Times…).
+    Serif,
+    /// Monospaced (Courier…).
+    Mono,
+    /// CJK sans-serif (Gothic, Hei, Gulim…).
+    Gothic,
+    /// CJK serif (Mincho, Song, Ming, Batang…).
+    Mincho,
+}
+
+impl Family {
+    pub const ALL: [Family; 5] = [
+        Family::Sans,
+        Family::Serif,
+        Family::Mono,
+        Family::Gothic,
+        Family::Mincho,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Family::Sans => "sans",
+            Family::Serif => "serif",
+            Family::Mono => "mono",
+            Family::Gothic => "gothic",
+            Family::Mincho => "mincho",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    fn harumi(self) -> FallbackFamily {
+        match self {
+            Family::Sans => FallbackFamily::SansSerif,
+            Family::Serif => FallbackFamily::Serif,
+            Family::Mono => FallbackFamily::Monospace,
+            Family::Gothic => FallbackFamily::Gothic,
+            Family::Mincho => FallbackFamily::Mincho,
+        }
+    }
+
+    /// The family a PDF font name calls for (as harumi would choose it).
+    pub fn for_font(base_font: &str) -> Self {
+        // Strip a subset tag ("ABCDEF+") and decode #xx escapes.
+        let name = base_font.split_once('+').map_or(base_font, |(_, n)| n);
+        let lower = decode_name(name).to_lowercase();
+        let has = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
+        let cjk = !lower.is_ascii()
+            || has(&[
+                "mincho",
+                "gothic",
+                "ming",
+                "song",
+                "hei",
+                "kai",
+                "batang",
+                "gulim",
+                "dotum",
+                "ryumin",
+                "gothicbbb",
+                "kozmin",
+                "kozgo",
+                "hiragino",
+                "meiryo",
+                "msgothic",
+                "ms-gothic",
+                "msmincho",
+                "ms-mincho",
+                "yugothic",
+                "yumincho",
+                "simsun",
+                "simhei",
+                "mingliu",
+                "heisei",
+                "sourcehan",
+                "notosanscjk",
+                "notoserifcjk",
+                "-90ms-rksj",
+                "unijis",
+                "utf16-h",
+                "-rksj",
+            ]);
+        if cjk {
+            if has(&[
+                "mincho", "ming", "song", "batang", "ryumin", "kozmin", "serif",
+            ]) {
+                Family::Mincho
+            } else {
+                Family::Gothic
+            }
+        } else if has(&["courier", "mono"]) {
+            Family::Mono
+        } else if has(&["times", "roman", "georgia", "garamond", "serif"]) && !has(&["sans"]) {
+            Family::Serif
+        } else {
+            Family::Sans
+        }
+    }
+}
+
+fn decode_name(name: &str) -> String {
+    let b = name.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&name[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    // Names of Japanese fonts are often Shift_JIS; any non-ASCII byte is
+    // enough to mark them as CJK, so a lossy decode is fine.
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// An opened PDF.
@@ -56,6 +188,7 @@ pub struct Pdf {
     title: String,
     author: String,
     cache: Arc<RenderCache>,
+    fonts: FontFallbacks,
     outline: OnceLock<Vec<OutlineItem>>,
     runs: Vec<OnceLock<Vec<TextFragment>>>,
 }
@@ -87,6 +220,7 @@ impl Pdf {
             author: clean(meta.author),
             sizes,
             cache: Arc::new(RenderCache::with_limit(64 << 20)),
+            fonts: FontFallbacks::new(),
             outline: OnceLock::new(),
             runs: (0..n).map(|_| OnceLock::new()).collect(),
             doc,
@@ -116,17 +250,45 @@ impl Pdf {
         self.outline.get_or_init(|| read_outline(&self.bytes))
     }
 
+    /// Uses `data` (a TrueType / OpenType font) for text in fonts of
+    /// `family` that the PDF does not embed. Any font that is set also
+    /// stands in for families that have none.
+    pub fn set_font(&mut self, family: Family, data: impl Into<Arc<[u8]>>) {
+        self.fonts = std::mem::take(&mut self.fonts).with(family.harumi(), data);
+        // Fonts are cached per document with their stand-ins.
+        self.cache.clear();
+    }
+
+    /// Whether a stand-in font is set for `family`.
+    pub fn has_font(&self, family: Family) -> bool {
+        self.fonts.has(family.harumi())
+    }
+
     /// Renders a page to fit inside `width` × `height` pixels, keeping its
     /// aspect ratio, on a white background.
     pub fn render(&self, page: usize, width: u32, height: u32) -> Result<Raster, Error> {
         let opts = RenderOptions::new()
             .with_fit(width.max(1), height.max(1))
-            .with_cache(self.cache.clone());
+            .with_cache(self.cache.clone())
+            .with_fallback_fonts(self.fonts.clone());
         let r = self.doc.render_page(page_number(page)?, &opts)?;
+        let mut missing = Vec::new();
+        for w in &r.warnings {
+            // "font NAME is not embedded and no fallback font is configured; …"
+            if let Some(rest) = w.message.strip_prefix("font ")
+                && let Some((name, _)) = rest.split_once(" is not embedded and no fallback")
+            {
+                let f = Family::for_font(name);
+                if !missing.contains(&f) {
+                    missing.push(f);
+                }
+            }
+        }
         Ok(Raster {
             width: r.width,
             height: r.height,
             data: r.data,
+            missing,
         })
     }
 

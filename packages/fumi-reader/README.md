@@ -32,7 +32,8 @@ Supported now:
   two-page spreads (landscape pages alone), the outline as the contents, and
   full-text search with the matches marked on the page. The PDF engine is a
   separate WASM module (about 0.9 MB gzipped), downloaded only when a PDF is
-  opened. Fonts the PDF does not embed are not drawn yet.
+  opened. For text in fonts the PDF does not embed, see
+  [PDF fonts](#pdf-fonts).
 
 ## Attributes
 
@@ -48,6 +49,7 @@ Supported now:
 | `controls` | Show the built-in toolbar and panels |
 | `theme` | `light` (default), `sepia` or `dark` |
 | `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |
+| `pdf-font` | URL of a TrueType/OpenType font for PDF text in fonts the file does not embed (see [PDF fonts](#pdf-fonts)) |
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
 
 ## API
@@ -87,7 +89,31 @@ reader.stopSpeaking();
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
 `fumi-speech` (reading aloud started or stopped, detail is `{ speaking }`),
+`fumi-missing-fonts` (a PDF needs fonts it does not embed, see below),
 `fumi-error`.
+
+## PDF fonts
+
+Many PDFs, Japanese ones especially, name fonts such as MS Mincho, Ryumin or
+Helvetica without embedding them. A browser cannot lend the reader its
+system fonts, so that text is left out unless you supply stand-in fonts
+(TrueType or OpenType files you host, for example IPAex or Noto Sans/Serif
+CJK):
+
+```js
+reader.pdfFonts = {
+  gothic: "/fonts/ipaexg.ttf",   // CJK sans-serif (Gothic, Hei…)
+  mincho: "/fonts/ipaexm.ttf",   // CJK serif (Mincho, Song, Ming…)
+  sans: "/fonts/sans.ttf",       // also: serif, mono
+};
+```
+
+or one font for everything with `<fumi-reader pdf-font="/fonts/ipaexg.ttf">`.
+A font is downloaded only when a page needs it, and the page is redrawn when
+it arrives. A font of any family stands in for families that have none, so a
+single CJK font (which also covers Latin) is usually enough. Without fonts,
+the reader fires `fumi-missing-fonts` with `{ families }` (`"gothic"`,
+`"mincho"`, `"sans"`, `"serif"`, `"mono"`) so you can offer them.
 
 ## Page turns and reading aloud
 
