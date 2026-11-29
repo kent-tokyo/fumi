@@ -1,5 +1,5 @@
 """Generates small test books into test/fixtures/ (not committed)."""
-import pathlib, zipfile, struct, zlib
+import pathlib, shutil, zipfile, struct, zlib
 
 out = pathlib.Path(__file__).parent / "fixtures"
 out.mkdir(exist_ok=True)
@@ -92,3 +92,6 @@ with zipfile.ZipFile(out / "fxl.epub", "w", zipfile.ZIP_DEFLATED) as z:
     for _, n in pages:
         z.writestr(f"item/i{n}.png", png(60, 80, (40 * n, 200, 40)))
         z.writestr(f"item/p{n}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=600, height=800"/><style>body{{margin:0}} img{{width:600px;height:800px}}</style></head><body><img src="i{n}.png" alt="page {n}"/></body></html>')
+
+# A small PDF (3 pages, the last landscape, with an outline).
+shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")

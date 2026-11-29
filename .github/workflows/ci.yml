@@ -36,7 +36,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p fumi-wasm --target wasm32-unknown-unknown --release
+      - run: cargo build -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
       - name: Parsers build for the web without native-only features
         run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
@@ -46,6 +46,11 @@ jobs:
           echo "fumi_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           # Budget: 150 KB gzipped for the core module.
           test "$gz" -le 153600
+          # The PDF module loads only when a PDF is opened. Budget: 1 MB gzipped.
+          f=target/wasm32-unknown-unknown/release/fumi_pdf_wasm.wasm
+          raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
+          echo "fumi_pdf_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$gz" -le 1048576
 
   bench:
     runs-on: ubuntu-latest

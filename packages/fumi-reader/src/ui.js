@@ -251,7 +251,7 @@ export class Controls {
     /** @type {HTMLElement} */ (this.ui.querySelector(".results")).replaceChildren();
     /** @type {HTMLElement} */ (this.ui.querySelector(".count")).textContent = "";
     this.input.value = "";
-    const searchable = !(book.fixedLayout && book.format !== "epub");
+    const searchable = !(book.fixedLayout && book.format !== "epub" && book.format !== "pdf");
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]')).hidden = !this.reader.canSpeak;

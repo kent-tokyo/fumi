@@ -92,6 +92,9 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .spread.rtl { flex-direction: row-reverse; }
 .spread > .pending { display: none; }
 .spread img { display: block; flex: none; }
+.pdf-page { position: relative; flex: none; background: #fff; }
+.pdf-page canvas { display: block; width: 100%; height: 100%; }
+.pdf-page .hit { position: absolute; background: rgba(255, 196, 0, 0.45); mix-blend-mode: multiply; pointer-events: none; }
 .fxl-page { position: relative; overflow: hidden; flex: none; }
 .fxl-page iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 `;
@@ -320,6 +323,12 @@ export class FumiReader extends HTMLElement {
   #files = null;
   /** @type {Map<number, string>} */
   #fileUrls = new Map();
+  /**
+   * Rendered PDF pages: index → { px: rendered pixel size key, bitmap }.
+   * @type {Map<number, { px: string, bitmap: Promise<{ width: number, height: number, bitmap: ImageBitmap }> }>}
+   */
+  #pdfPages = new Map();
+  #pdfRefresh = 0;
   // Persistence.
   /** @type {FumiStorage | null | undefined} undefined: the default */
   #storage = undefined;
@@ -482,6 +491,7 @@ export class FumiReader extends HTMLElement {
   clearSearch() {
     this.#search = null;
     this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-search");
+    for (const el of this.spreadBox.querySelectorAll(".hit")) el.remove();
   }
 
   /** Bookmarks of the open book, oldest first. */
@@ -567,7 +577,7 @@ export class FumiReader extends HTMLElement {
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
    * @param {{ format?: string, position?: any }} [options] format: "epub" |
-   *   "aozora-zip" | "text" | "comic"; position: where to start (default: the
+   *   "aozora-zip" | "text" | "comic" | "pdf"; position: where to start (default: the
    *   saved position, else the beginning)
    */
   async open(source, options = {}) {
@@ -697,7 +707,10 @@ export class FumiReader extends HTMLElement {
       await this.#render(section, 0, fragment);
       return;
     }
-    if (this.#paged) return this.#renderSpread(this.#spreadOf(target.section));
+    if (this.#paged) {
+      if ("occurrence" in target && "query" in target) this.#search = { query: /** @type {any} */ (target).query };
+      return this.#renderSpread(this.#spreadOf(target.section));
+    }
     if ("occurrence" in target && "query" in target) await this.#render(target.section, target);
     else if ("anchor" in target || "fraction" in target) await this.#render(target.section, target);
     else await this.#render(target.section, target.page ?? 0);
@@ -1125,6 +1138,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    */
   async #pageElement(index) {
     const box = this.spreadBox;
+    if (this.#book.format === "pdf") return this.#pdfPage(index);
     if (this.#files || this.#book.format === "comic") {
       const img = new Image();
       img.className = "pending";
@@ -1163,6 +1177,77 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return wrap;
   }
 
+  /** Pixel box PDF pages are rendered to fit: the whole spread area, at device resolution. */
+  #pdfPixels() {
+    const dpr = Math.min(3, globalThis.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(this.spreadBox.clientWidth * dpr));
+    const h = Math.max(1, Math.round(this.spreadBox.clientHeight * dpr));
+    return { w, h, key: `${w}x${h}` };
+  }
+
+  /** Renders (or reuses) a PDF page bitmap. @param {number} index */
+  #pdfBitmap(index) {
+    const { w, h, key } = this.#pdfPixels();
+    const cached = this.#pdfPages.get(index);
+    if (cached && cached.px === key) return cached.bitmap;
+    if (cached) cached.bitmap.then((b) => b.bitmap.close()).catch(() => {});
+    const bitmap = this.#call("render", { index, width: w, height: h });
+    this.#pdfPages.set(index, { px: key, bitmap });
+    bitmap.catch(() => this.#pdfPages.delete(index));
+    return bitmap;
+  }
+
+  /** @param {number} index @returns {Promise<HTMLElement>} */
+  async #pdfPage(index) {
+    const wrap = document.createElement("div");
+    wrap.className = "pdf-page pending";
+    const sizes = this.#book.sizes;
+    wrap.dataset.w = String(sizes[2 * index] || 612);
+    wrap.dataset.h = String(sizes[2 * index + 1] || 792);
+    wrap.dataset.index = String(index);
+    const canvas = document.createElement("canvas");
+    wrap.append(canvas);
+    await this.#paintPdf(wrap);
+    this.spreadBox.append(wrap);
+    if (this.#search) await this.#pdfHits(wrap, this.#search.query);
+    return wrap;
+  }
+
+  /** Draws a PDF page's bitmap into its canvas. @param {HTMLElement} wrap */
+  async #paintPdf(wrap) {
+    const index = Number(wrap.dataset.index);
+    const { width, height, bitmap } = await this.#pdfBitmap(index);
+    const canvas = /** @type {HTMLCanvasElement} */ (wrap.querySelector("canvas"));
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+    wrap.dataset.px = this.#pdfPixels().key;
+  }
+
+  /** Marks search matches on a PDF page. @param {HTMLElement} wrap @param {string} query */
+  async #pdfHits(wrap, query) {
+    const rects = /** @type {number[][]} */ (await this.#call("rects", { index: Number(wrap.dataset.index), query }));
+    for (const el of wrap.querySelectorAll(".hit")) el.remove();
+    for (const [x, y, w, h] of rects) {
+      const el = document.createElement("div");
+      el.className = "hit";
+      el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+      wrap.append(el);
+    }
+  }
+
+  /** Re-renders the shown PDF pages after the reader grew (sharper text). */
+  #refreshPdf() {
+    const token = ++this.#pdfRefresh;
+    requestAnimationFrame(async () => {
+      if (token !== this.#pdfRefresh) return;
+      const key = this.#pdfPixels().key;
+      for (const wrap of /** @type {HTMLElement[]} */ ([...this.spreadBox.querySelectorAll(".pdf-page")])) {
+        if (wrap.dataset.px !== key) await this.#paintPdf(wrap).catch(() => {});
+      }
+    });
+  }
+
   /** @param {Element} el */
   #dropPage(el) {
     const url = /** @type {HTMLElement} */ (el).dataset?.url;
@@ -1186,6 +1271,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       p.style.width = `${Math.floor(w * scale)}px`;
       p.style.height = `${Math.floor(h * scale)}px`;
       if (p.tagName === "IMG") continue;
+      if (p.classList.contains("pdf-page")) {
+        // Sharper pages when the reader grew noticeably since rendering.
+        const [rw] = (p.dataset.px || "0x0").split("x").map(Number);
+        if (this.#pdfPixels().w > rw * 1.15) this.#refreshPdf();
+        continue;
+      }
       const frame = /** @type {HTMLIFrameElement} */ (p.firstElementChild);
       frame.style.width = `${w}px`;
       frame.style.height = `${h}px`;
@@ -1208,6 +1299,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** Warms up neighbouring spreads and releases distant ones. @param {number} index */
   #prefetch(index) {
+    if (this.#book.format === "pdf") return this.#prefetchPdf(index);
     if (!(this.#files || this.#book.format === "comic")) return;
     const keep = new Set();
     for (let i = Math.max(0, index - KEEP); i <= Math.min(this.#spreads.length - 1, index + KEEP); i++) {
@@ -1240,6 +1332,21 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         }
       }
     }
+  }
+
+  /** Renders the next spread ahead and releases distant pages. @param {number} index */
+  #prefetchPdf(index) {
+    const keep = new Set();
+    for (let i = Math.max(0, index - KEEP); i <= Math.min(this.#spreads.length - 1, index + KEEP); i++) {
+      for (const p of this.#spreads[i]) keep.add(p);
+    }
+    for (const [i, entry] of this.#pdfPages) {
+      if (keep.has(i)) continue;
+      entry.bitmap.then((b) => b.bitmap.close()).catch(() => {});
+      this.#pdfPages.delete(i);
+    }
+    // One at a time in the worker: the next spread first, then the previous.
+    for (const i of [index + 1, index - 1]) for (const p of this.#spreads[i] ?? []) this.#pdfBitmap(p).catch(() => {});
   }
 
   /** Opens loose image files as a comic. @param {File[]} list */
@@ -1282,6 +1389,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#files = null;
     for (const url of this.#fileUrls.values()) URL.revokeObjectURL(url);
     this.#fileUrls.clear();
+    for (const entry of this.#pdfPages.values()) entry.bitmap.then((b) => b.bitmap.close()).catch(() => {});
+    this.#pdfPages.clear();
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
   }
 

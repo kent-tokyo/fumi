@@ -6,16 +6,19 @@ set -euo pipefail
 pkg="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$pkg/../.." && pwd)"
 
-cargo build --manifest-path "$root/Cargo.toml" -p fumi-wasm --target wasm32-unknown-unknown --release
+# fumi_wasm: the core. fumi_pdf_wasm: PDF, loaded only when a PDF is opened.
+cargo build --manifest-path "$root/Cargo.toml" -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
 rm -rf "$pkg/dist"
 mkdir -p "$pkg/dist/wasm"
-wasm-bindgen --target web --out-dir "$pkg/dist/wasm" \
-  "$root/target/wasm32-unknown-unknown/release/fumi_wasm.wasm"
-wasm="$pkg/dist/wasm/fumi_wasm_bg.wasm"
-if command -v wasm-opt >/dev/null; then
-  wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
-    --enable-mutable-globals "$wasm" -o "$wasm"
-fi
+for name in fumi_wasm fumi_pdf_wasm; do
+  wasm-bindgen --target web --out-dir "$pkg/dist/wasm" \
+    "$root/target/wasm32-unknown-unknown/release/$name.wasm"
+  wasm="$pkg/dist/wasm/${name}_bg.wasm"
+  if command -v wasm-opt >/dev/null; then
+    wasm-opt -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
+      --enable-mutable-globals "$wasm" -o "$wasm"
+  fi
+  raw=$(wc -c < "$wasm"); gz=$(gzip -9c "$wasm" | wc -c)
+  echo "${name}_bg.wasm: $raw bytes ($gz gzipped)"
+done
 cp "$pkg"/src/*.js "$pkg/dist/"
-raw=$(wc -c < "$wasm"); gz=$(gzip -9c "$wasm" | wc -c)
-echo "fumi_wasm_bg.wasm: $raw bytes ($gz gzipped)"

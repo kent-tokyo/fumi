@@ -1,0 +1,179 @@
+//! WebAssembly bindings for PDF in the fumi reader. Kept apart from
+//! `fumi-wasm` so the PDF engine is downloaded only when a PDF is opened.
+
+use fumi_pdf::{OutlineItem, Pdf};
+use wasm_bindgen::prelude::*;
+
+/// An opened PDF.
+#[wasm_bindgen]
+pub struct PdfBook {
+    pdf: Pdf,
+}
+
+fn js(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+#[wasm_bindgen]
+impl PdfBook {
+    pub fn open(bytes: Box<[u8]>) -> Result<PdfBook, JsError> {
+        Ok(Self {
+            pdf: Pdf::open(bytes).map_err(js)?,
+        })
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn title(&self) -> String {
+        self.pdf.title().into()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn author(&self) -> String {
+        self.pdf.author().into()
+    }
+
+    #[wasm_bindgen(getter, js_name = pageCount)]
+    pub fn page_count(&self) -> usize {
+        self.pdf.page_count()
+    }
+
+    /// Page sizes in points, flattened as `[w0, h0, w1, h1, …]`.
+    #[wasm_bindgen(js_name = pageSizes)]
+    pub fn page_sizes(&self) -> Vec<f32> {
+        (0..self.pdf.page_count())
+            .flat_map(|i| {
+                let (w, h) = self.pdf.page_size(i).unwrap_or((612.0, 792.0));
+                [w, h]
+            })
+            .collect()
+    }
+
+    /// The outline as JSON: `[{"label", "page", "children"}]`.
+    #[wasm_bindgen(js_name = outlineJson)]
+    pub fn outline_json(&self) -> String {
+        let mut out = String::new();
+        outline(&mut out, self.pdf.outline());
+        out
+    }
+
+    /// Renders a page to fit `width` × `height` pixels.
+    pub fn render(&self, page: usize, width: u32, height: u32) -> Result<Rendered, JsError> {
+        let r = self.pdf.render(page, width, height).map_err(js)?;
+        Ok(Rendered {
+            width: r.width,
+            height: r.height,
+            data: r.data,
+        })
+    }
+
+    /// Searches every page. JSON: `[{"section", "occurrence", "before",
+    /// "match", "after"}]`, like `Book.search`.
+    pub fn search(&self, query: &str, limit: usize) -> String {
+        let mut out = String::from("[");
+        let mut found = 0;
+        for page in 0..self.pdf.page_count() {
+            if found >= limit {
+                break;
+            }
+            for hit in self.pdf.search(page, query, 24, limit - found) {
+                if found > 0 {
+                    out.push(',');
+                }
+                found += 1;
+                out.push_str(&format!(
+                    "{{\"section\":{page},\"occurrence\":{},\"before\":",
+                    hit.occurrence
+                ));
+                string(&mut out, &hit.before);
+                out.push_str(",\"match\":");
+                string(&mut out, &hit.matched);
+                out.push_str(",\"after\":");
+                string(&mut out, &hit.after);
+                out.push('}');
+            }
+        }
+        out.push(']');
+        out
+    }
+
+    /// Match rectangles on a page as page fractions, flattened as
+    /// `[left, top, width, height, …]`.
+    #[wasm_bindgen(js_name = matchRects)]
+    pub fn match_rects(&self, page: usize, query: &str) -> Vec<f32> {
+        self.pdf
+            .match_rects(page, query)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+}
+
+/// RGBA8 pixels of a rendered page.
+#[wasm_bindgen]
+pub struct Rendered {
+    #[wasm_bindgen(readonly)]
+    pub width: u32,
+    #[wasm_bindgen(readonly)]
+    pub height: u32,
+    data: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Rendered {
+    /// Takes the pixels (leaves this empty).
+    pub fn take(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.data)
+    }
+}
+
+fn outline(out: &mut String, items: &[OutlineItem]) {
+    out.push('[');
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"label\":");
+        string(out, &item.title);
+        out.push_str(&format!(",\"page\":{},\"children\":", item.page));
+        outline(out, &item.children);
+        out.push('}');
+    }
+    out.push(']');
+}
+
+fn string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outline_and_search_json() {
+        let bytes = include_bytes!("../../fumi-pdf/tests/data/sample.pdf");
+        let book = PdfBook::open(bytes.to_vec().into()).unwrap();
+        assert_eq!(book.page_count(), 3);
+        assert_eq!(book.page_sizes()[..2], [400.0, 600.0]);
+        assert_eq!(
+            book.outline_json(),
+            r#"[{"label":"Part one","page":0,"children":[{"label":"Chapter two","page":1,"children":[]}]},{"label":"Part three","page":2,"children":[]}]"#
+        );
+        let r = book.search("cat", 10);
+        assert!(
+            r.starts_with(r#"[{"section":0,"occurrence":0,"before":"Hello ","match":"cat""#),
+            "{r}"
+        );
+        assert_eq!(r.matches("section").count(), 2);
+        assert_eq!(book.match_rects(1, "cat").len(), 4);
+    }
+}

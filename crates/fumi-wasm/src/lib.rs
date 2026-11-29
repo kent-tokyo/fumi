@@ -32,9 +32,16 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 
 /// Guesses the format of a file from its first bytes and contents:
 /// `"epub"`, `"aozora-zip"` (a ZIP containing a `.txt`), `"comic"` (a ZIP of
-/// images), `"zip"` (any other ZIP) or `"text"`.
+/// images), `"zip"` (any other ZIP), `"pdf"` or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
+    // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
+    if bytes[..bytes.len().min(1024)]
+        .windows(5)
+        .any(|w| w == b"%PDF-")
+    {
+        return "pdf".into();
+    }
     if !bytes.starts_with(b"PK\x03\x04") {
         return "text".into();
     }
@@ -550,6 +557,7 @@ mod tests {
         assert_eq!(detect(&aozora), "aozora-zip");
         assert_eq!(aozora_text_entry(&aozora).unwrap(), "題".as_bytes());
         assert_eq!(detect(b"plain"), "text");
+        assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
         let book =
             Book::open_aozora("t\na\n\n［＃挿絵（fig.png）入る］\n", Some(aozora.into())).unwrap();
         let base = book.section_path(0);

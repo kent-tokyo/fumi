@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain" };
+const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf" };
 const server = http.createServer(async (req, res) => {
   const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
   try {
@@ -57,6 +57,8 @@ await page.addInitScript(() => {
   });
 });
 page.on("pageerror", (e) => errors.push(e.message));
+let pdfModuleRequests = 0;
+page.on("request", (r) => r.url().includes("fumi_pdf_wasm") && pdfModuleRequests++);
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
 let failed = 0;
@@ -557,6 +559,48 @@ const settle = () => page.waitForTimeout(600);
     return { first: window.__spoken[0], page: r.location.page };
   });
   check("reading starts on the current page", typeof from.first === "string" && from.first.length > 0 && !from.first.includes("吾輩"), JSON.stringify(from));
+}
+
+// 10. PDF (rendered by harumi in its own WASM module, loaded on demand).
+{
+  check("PDF module not loaded for other books", pdfModuleRequests === 0, `${pdfModuleRequests}`);
+  const { meta, ms } = await open("sample.pdf");
+  check("pdf opens", meta.format === "pdf" && meta.title === "Sample" && meta.author === "fumi" && meta.sections.length === 3, `${ms} ms`);
+  check("pdf module loaded on demand", pdfModuleRequests > 0);
+  check("pdf outline", meta.toc.length === 2 && meta.toc[0].label === "Part one" && meta.toc[0].children[0].href === "page-2", JSON.stringify(meta.toc));
+  const pdfView = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const pages = [...r.shadowRoot.querySelectorAll(".spread > .pdf-page:not(.pending)")];
+    return {
+      loc: r.location,
+      pages: pages.map((p) => {
+        const c = p.querySelector("canvas");
+        const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        let dark = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
+        const b = p.getBoundingClientRect();
+        return { w: b.width, h: b.height, cw: c.width, dark, hits: p.querySelectorAll(".hit").length };
+      }),
+    };
+  });
+  let v = await pdfView();
+  check("pdf page painted", v.pages.length === 1 && v.pages[0].dark > 100 && Math.abs(v.pages[0].w / v.pages[0].h - 400 / 600) < 0.02, JSON.stringify(v));
+  check("pdf rendered at device resolution", v.pages[0].cw >= Math.floor(v.pages[0].w) - 1, JSON.stringify(v.pages));
+  if (shots) await page.screenshot({ path: `${shots}/pdf.png` });
+  await reader(() => document.querySelector("fumi-reader").next());
+  v = await pdfView();
+  check("pdf next page", JSON.stringify(v.loc.shown) === "[1]", JSON.stringify(v.loc));
+  await reader(() => document.querySelector("fumi-reader").goTo("page-3"));
+  v = await pdfView();
+  check("pdf outline jump, landscape page alone", JSON.stringify(v.loc.shown) === "[2]" && v.pages[0].w > v.pages[0].h, JSON.stringify(v));
+  const hits = await reader(() => document.querySelector("fumi-reader").search("CAT"));
+  check("pdf search", hits.length === 2 && hits[1].section === 1 && hits[1].match === "cat", JSON.stringify(hits));
+  await reader((h) => document.querySelector("fumi-reader").goTo(h), hits[0]);
+  v = await pdfView();
+  check("pdf search jump highlights", JSON.stringify(v.loc.shown) === "[0]" && v.pages[0].hits === 1, JSON.stringify(v));
+  await reader(() => document.querySelector("fumi-reader").clearSearch());
+  v = await pdfView();
+  check("pdf highlight cleared", v.pages[0].hits === 0);
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));

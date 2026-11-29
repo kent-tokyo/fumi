@@ -15,7 +15,8 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
   Aozora Bunko (青空文庫) support, and CJK PDFs via
   [harumi](https://github.com/kent-tokyo/harumi)
 
-> Status: early development (M0/M1). APIs will change.
+> Status: early development. EPUB, Aozora Bunko, comics and PDF open in the
+> browser today; APIs will change.
 
 ## Goals
 
@@ -42,7 +43,9 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 | [`fumi-aozora`](crates/fumi-aozora) | Aozora Bunko notation to ruby-annotated XHTML |
 | [`fumi-epub`](crates/fumi-epub) | EPUB container, OPF, spine and navigation |
 | [`fumi-comic`](crates/fumi-comic) | CBZ / image folders, page order, spreads |
+| [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text search and rendering (on harumi) |
 | [`fumi-wasm`](crates/fumi-wasm) | WebAssembly bindings |
+| [`fumi-pdf-wasm`](crates/fumi-pdf-wasm) | WebAssembly bindings for PDF, loaded only when a PDF is opened |
 | [`packages/fumi-reader`](packages/fumi-reader) | `<fumi-reader>` web component (npm: `fumi-reader`) |
 
 ## Development
@@ -51,7 +54,7 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p fumi-core
-cargo build -p fumi-wasm --target wasm32-unknown-unknown --release
+cargo build -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
 
 # Web component: build dist/ (needs wasm-bindgen-cli matching Cargo.lock),
 # then run the browser tests against generated fixtures.
