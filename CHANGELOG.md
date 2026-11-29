@@ -43,6 +43,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - `fumi-pdf`: `Pdf::set_font` for stand-in fonts, and the font families a
   page is missing reported from `render()` (CJK names, including
   Shift_JIS-encoded ones, map to Gothic or Mincho) ([#9]).
+- `fumi-archive`: RAR (`.cbr`, RAR 1.5 to 7) and 7z (`.cb7`) comics, with
+  page images and `ComicInfo.xml` extracted in one pass (solid archives
+  included) and repacked as a stored ZIP for `fumi-comic` ([#17]).
 
 #### WebAssembly and `<fumi-reader>`
 
@@ -103,6 +106,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
   `doc-noteref`, or short superscript markers in older books) show the note
   next to the link, from the same file or another one, with a "Go to note"
   link; `fumi-footnote` lets embedders show notes their own way ([#16]).
+- CBR and CB7 comics open like CBZ, detected from their contents. Their
+  decoders are a separate WASM module (`fumi-archive-wasm`), fetched only
+  when such a comic is opened ([#17]).
 
 ### Changed
 
@@ -131,3 +137,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#14]: https://github.com/kent-tokyo/fumi/pull/14
 [#15]: https://github.com/kent-tokyo/fumi/pull/15
 [#16]: https://github.com/kent-tokyo/fumi/pull/16
+[#17]: https://github.com/kent-tokyo/fumi/pull/17

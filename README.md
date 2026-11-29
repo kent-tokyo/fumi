@@ -23,7 +23,7 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 
 ## Goals
 
-- **Formats**: EPUB 2/3 (reflowable and fixed layout), CBZ and image folders,
+- **Formats**: EPUB 2/3 (reflowable and fixed layout), CBZ / CBR / CB7 and image folders,
   PDF (via [harumi](https://github.com/kent-tokyo/harumi)), and Aozora Bunko
   (青空文庫) text/XHTML.
 - **Layout**: follows each book's own writing mode and page direction:
@@ -49,9 +49,11 @@ in the [`fumi-reader` README](packages/fumi-reader/README.md).
 | [`fumi-aozora`](crates/fumi-aozora) | Aozora Bunko notation to ruby-annotated XHTML |
 | [`fumi-epub`](crates/fumi-epub) | EPUB container, OPF, spine and navigation |
 | [`fumi-comic`](crates/fumi-comic) | CBZ / image folders, page order, spreads |
+| [`fumi-archive`](crates/fumi-archive) | RAR (CBR) and 7z (CB7) comics, repacked for `fumi-comic` |
 | [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text search and rendering (on harumi) |
 | [`fumi-wasm`](crates/fumi-wasm) | WebAssembly bindings |
 | [`fumi-pdf-wasm`](crates/fumi-pdf-wasm) | WebAssembly bindings for PDF, loaded only when a PDF is opened |
+| [`fumi-archive-wasm`](crates/fumi-archive-wasm) | WebAssembly bindings for CBR / CB7, loaded only when one is opened |
 | [`packages/fumi-reader`](packages/fumi-reader) | `<fumi-reader>` web component (npm: `fumi-reader`) |
 
 ## Development

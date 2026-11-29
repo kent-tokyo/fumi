@@ -7,10 +7,11 @@ pkg="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$pkg/../.." && pwd)"
 
 # fumi_wasm: the core. fumi_pdf_wasm: PDF, loaded only when a PDF is opened.
-cargo build --manifest-path "$root/Cargo.toml" -p fumi-wasm -p fumi-pdf-wasm --target wasm32-unknown-unknown --release
+# fumi_archive_wasm: CBR / CB7, loaded only when one is opened.
+cargo build --manifest-path "$root/Cargo.toml" -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm --target wasm32-unknown-unknown --release
 rm -rf "$pkg/dist"
 mkdir -p "$pkg/dist/wasm"
-for name in fumi_wasm fumi_pdf_wasm; do
+for name in fumi_wasm fumi_pdf_wasm fumi_archive_wasm; do
   wasm-bindgen --target web --out-dir "$pkg/dist/wasm" \
     "$root/target/wasm32-unknown-unknown/release/$name.wasm"
   wasm="$pkg/dist/wasm/${name}_bg.wasm"

@@ -1,0 +1,23 @@
+[package]
+name = "fumi-archive-wasm"
+description = "WebAssembly bindings for CBR / CB7 comics in the fumi reader, loaded only when one is opened."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.93"
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["cbr", "cb7", "comic", "reader", "wasm"]
+categories = ["compression", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-archive.workspace = true
+wasm-bindgen = "0.2"

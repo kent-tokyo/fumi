@@ -24,8 +24,9 @@ Supported now:
   layout (pages scaled to fit, two-page spreads from `page-spread-*`)
 - Aozora Bunko text, as `.txt` (UTF-8 or Shift_JIS) or the distributed
   `.zip` with illustrations
-- Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP) or a folder
-  of image files. Pages are in natural order (`p2` before `p10`); the
+- Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
+  and CB7 (7z, decoded by a separate WASM module fetched only when one is
+  opened), or a folder of image files. Pages are in natural order (`p2` before `p10`); the
   cover and landscape (already two-page) scans are shown alone; right-to-left
   reading comes from `ComicInfo.xml` (`Manga` = `YesAndRightToLeft`) or the
   `direction` attribute.
@@ -65,7 +66,7 @@ Supported now:
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
 reader.next(); reader.prev();
