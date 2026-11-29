@@ -15,6 +15,7 @@
 mod nav;
 mod opf;
 mod path;
+pub mod text;
 mod xml;
 
 use std::borrow::Cow;

@@ -7,8 +7,14 @@ npm yet; see the [repository README](../../README.md).
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader/dist/fumi-reader.js"></script>
-<fumi-reader src="/books/neko.zip" style="height: 80vh"></fumi-reader>
+<fumi-reader src="/books/neko.zip" controls style="height: 80vh"></fumi-reader>
 ```
+
+With `controls`, tapping the middle of the page shows a toolbar with the
+table of contents, bookmarks, full-text search, a position slider and
+display settings (text size, writing mode, one or two pages, light / sepia /
+dark). Without it the element is bare, for embedders who build their own UI
+on the API below.
 
 Supported now:
 
@@ -33,6 +39,8 @@ Supported now:
 | `spread` | `auto` (two pages when the reader is wider than tall), `single` or `double`; fixed-layout books only |
 | `no-status` | Hide the page indicator |
 | `no-persist` | Do not save the reading position and bookmarks |
+| `controls` | Show the built-in toolbar and panels |
+| `theme` | `light` (default), `sepia` or `dark` |
 
 ## API
 
@@ -45,6 +53,13 @@ reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
 reader.location;    // { section, page, pages }; fixed layout adds { spread, spreads, shown }
 reader.position;    // JSON-serializable position, for goTo() or open(src, { position })
+reader.progress;    // 0–1 through the whole book (sections weighted by length)
+await reader.goToProgress(0.5);
+
+// Full-text search (ruby readings excluded; case and full-/half-width ignored)
+const hits = await reader.search("猫");      // [{ section, occurrence, before, match, after, query }]
+await reader.goTo(hits[3]);                  // shows the page and highlights the matches
+reader.clearSearch();
 
 // Bookmarks
 await reader.addBookmark("optional note"); // { id, position, label, note, created }
@@ -76,9 +91,11 @@ size, the window size or the device changes.
   JSON-serializable object `{ v, title, position, bookmarks, updated }`.
   `null` disables saving.
 
-Keys: the left and right arrows, PageUp/PageDown and Space turn pages; for right-to-left books the
+Keys: the left and right arrows, PageUp/PageDown and Space turn pages; with
+`controls`, `t` opens the contents, `/` search, `b` toggles a bookmark, `m`
+the toolbar and Escape closes; for right-to-left books the
 left arrow goes forward. Clicking the left or right third of the page and
-the mouse wheel turn pages too.
+the mouse wheel turn pages too, and so do horizontal swipes on touch screens.
 
 Styling: `--fumi-background`, `--fumi-color`, `--fumi-muted` and
 `--fumi-margin` (reflowable) and `--fumi-spread-margin` (fixed layout)

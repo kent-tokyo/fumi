@@ -158,6 +158,8 @@ enum Inner {
 #[wasm_bindgen]
 pub struct Book {
     inner: Inner,
+    /// Plain text of each section, extracted on first search.
+    texts: Vec<Option<String>>,
 }
 
 #[wasm_bindgen]
@@ -168,6 +170,7 @@ impl Book {
         let epub = Epub::open(bytes).map_err(js)?;
         Ok(Book {
             inner: Inner::Epub(Box::new(epub)),
+            texts: Vec::new(),
         })
     }
 
@@ -177,6 +180,7 @@ impl Book {
         let comic = Comic::open(bytes).map_err(js)?;
         Ok(Book {
             inner: Inner::Comic(Box::new(comic)),
+            texts: Vec::new(),
         })
     }
 
@@ -202,6 +206,7 @@ impl Book {
                 archive,
                 dir,
             },
+            texts: Vec::new(),
         })
     }
 
@@ -415,6 +420,77 @@ impl Book {
         }
     }
 
+    /// Searches the text of every section (ruby readings excluded; case and
+    /// full-/half-width insensitive). Returns JSON:
+    /// `[{"section", "occurrence", "before", "match", "after"}]`, where
+    /// `occurrence` counts matches within the section.
+    pub fn search(&mut self, query: &str, limit: usize) -> String {
+        let n = self.section_count();
+        if self.texts.len() != n {
+            self.texts = vec![None; n];
+        }
+        let mut out = String::from("[");
+        let mut found = 0;
+        for i in 0..n {
+            if found >= limit || matches!(self.inner, Inner::Comic(_)) {
+                break;
+            }
+            if self.texts[i].is_none() {
+                let text = self
+                    .section(i)
+                    .map(|x| fumi_epub::text::plain_text(&x))
+                    .unwrap_or_default();
+                self.texts[i] = Some(text);
+            }
+            let text = self.texts[i].as_deref().unwrap_or("");
+            for hit in fumi_core::search::find(text, query, 24, limit - found) {
+                if found > 0 {
+                    out.push(',');
+                }
+                found += 1;
+                out.push_str(&format!(
+                    "{{\"section\":{i},\"occurrence\":{},\"before\":",
+                    hit.occurrence
+                ));
+                json::string(&mut out, &hit.before);
+                out.push_str(",\"match\":");
+                json::string(&mut out, &hit.matched);
+                out.push_str(",\"after\":");
+                json::string(&mut out, &hit.after);
+                out.push('}');
+            }
+        }
+        out.push(']');
+        out
+    }
+
+    /// Relative length of each section (uncompressed bytes), for mapping
+    /// whole-book progress to sections.
+    #[wasm_bindgen(js_name = sectionWeights)]
+    pub fn section_weights(&self) -> Vec<u32> {
+        let clamp = |v: u64| u32::try_from(v).unwrap_or(u32::MAX).max(1);
+        match &self.inner {
+            Inner::Epub(e) => (0..e.package.spine.len())
+                .map(|i| {
+                    e.spine_item(i)
+                        .and_then(|m| e.archive().entry(&m.path))
+                        .map_or(1, |z| clamp(z.uncompressed_size))
+                })
+                .collect(),
+            Inner::Aozora { book, .. } => {
+                if book.sections.is_empty() {
+                    vec![1]
+                } else {
+                    book.sections
+                        .iter()
+                        .map(|s| clamp(s.xhtml.len() as u64))
+                        .collect()
+                }
+            }
+            Inner::Comic(c) => vec![1; c.pages.len()],
+        }
+    }
+
     /// Pixel sizes of comic pages, flattened as `[w0, h0, w1, h1, …]` (zeros
     /// when unknown). Empty for other formats.
     #[wasm_bindgen(js_name = pageSizes)]
@@ -498,6 +574,28 @@ mod tests {
         assert_eq!(book.media_type("b/1.png"), "image/png");
         assert_eq!(image_size(&png), Some(vec![1, 800, 1200]));
         assert_eq!(pair_spreads(&[0, 0, 0], true, true), [0, -1, 1, 2]);
+    }
+
+    #[test]
+    fn search_sections() {
+        let mut book = Book::open_aozora(
+            "題\n著者\n\n吾輩《わがはい》は猫である。\n［＃改ページ］\n猫\"の\"名前。ＮＥＫＯ\n",
+            None,
+        )
+        .unwrap();
+        let r = book.search("猫", 10);
+        assert!(
+            r.starts_with(r#"[{"section":0,"occurrence":0,"before":"#),
+            "{r}"
+        );
+        assert!(r.contains(r#"{"section":1,"occurrence":0,"before":"","match":"猫","after":"\"の\"名前。ＮＥＫＯ"#), "{r}");
+        assert!(
+            !book.search("わがはい", 10).contains("section"),
+            "ruby is not searched"
+        );
+        assert!(book.search("neko", 10).contains(r#""match":"ＮＥＫＯ""#));
+        assert_eq!(book.search("猫", 1).matches("section").count(), 1);
+        assert_eq!(book.section_weights().len(), 2);
     }
 
     #[test]

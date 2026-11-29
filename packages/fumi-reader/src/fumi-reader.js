@@ -14,7 +14,9 @@
  *
  * Attributes: src, writing-mode ("vertical" | "horizontal"), font-size (CSS
  * length or percentage), direction ("ltr" | "rtl", overrides the book),
- * spread ("auto" | "single" | "double"), no-status, no-persist.
+ * spread ("auto" | "single" | "double"), theme ("light" | "sepia" | "dark"),
+ * controls (built-in toolbar, contents, search and bookmarks panels),
+ * no-status, no-persist.
  * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-error.
  *
  * The reading position and bookmarks of each book are saved (by default in
@@ -22,6 +24,8 @@
  * position is restored when the same book is opened again. Positions point
  * at a character in the text, so they survive font size and window changes.
  */
+
+import { Controls } from "./ui.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
@@ -76,6 +80,9 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .status { position: absolute; inset: auto 0 8px 0; text-align: center; pointer-events: none;
   font: 12px/1 system-ui, sans-serif; color: var(--fumi-muted, #888); }
 :host([no-status]) .status { display: none; }
+:host([data-ui-open]) .status { visibility: hidden; }
+:host([theme="sepia"]) { --fumi-background: #f4ecd8; --fumi-color: #4b3b2a; --fumi-muted: #8a7a66; }
+:host([theme="dark"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #7c7f86; color-scheme: dark; }
 .spread { position: absolute; inset: var(--fumi-spread-margin, 8px 8px 28px); display: none;
   flex-direction: row; justify-content: center; align-items: center; user-select: none; }
 :host([no-status]) .spread { bottom: 8px; }
@@ -111,6 +118,78 @@ const LOCAL_STORAGE = {
   },
 };
 
+/** Text colours applied inside book pages for each theme. */
+const THEMES = /** @type {Record<string, { color: string, link: string }>} */ ({
+  sepia: { color: "#4b3b2a", link: "#7a4b12" },
+  dark: { color: "#d6d6d6", link: "#8ab4f8" },
+});
+
+/**
+ * Folds a character the way the Rust search does: full-width ASCII to
+ * half-width, ideographic space to space, then lower case when that keeps
+ * one character.
+ * @param {string} c
+ */
+function fold(c) {
+  const code = c.codePointAt(0) ?? 0;
+  if (code >= 0xff01 && code <= 0xff5e) c = String.fromCodePoint(code - 0xfee0);
+  else if (code === 0x3000) c = " ";
+  const lower = c.toLowerCase();
+  return [...lower].length === 1 ? lower : c;
+}
+
+/**
+ * Finds the n-th non-overlapping match of `query` in a document's body text
+ * (ruby readings, scripts and styles excluded, as in the Rust search).
+ * @param {Document} doc
+ * @param {string} query
+ * @param {number} occurrence
+ * @returns {Range | null}
+ */
+function findText(doc, query, occurrence) {
+  const needle = [...query.trim()].map(fold);
+  if (!needle.length || !doc.body) return null;
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      n.parentElement?.closest("rt, rp, script, style") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  /** @type {{ node: Text, offset: number }[]} */
+  const at = [];
+  const chars = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const text = /** @type {Text} */ (n);
+    let offset = 0;
+    for (const ch of text.data) {
+      chars.push(fold(ch));
+      at.push({ node: text, offset });
+      offset += ch.length;
+    }
+  }
+  let seen = 0;
+  for (let i = 0; i + needle.length <= chars.length; ) {
+    let ok = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (chars[i + j] !== needle[j]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) {
+      i++;
+      continue;
+    }
+    if (seen++ === occurrence) {
+      const end = at[i + needle.length - 1];
+      const range = doc.createRange();
+      range.setStart(at[i].node, at[i].offset);
+      range.setEnd(end.node, end.offset + ((end.node.data.codePointAt(end.offset) ?? 0) > 0xffff ? 2 : 1));
+      return range;
+    }
+    i += needle.length;
+  }
+  return null;
+}
+
 const IMAGE_NAME = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i;
 /** How many spreads to keep decoded on each side of the current one. */
 const KEEP = 3;
@@ -119,7 +198,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread"];
+  static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread", "theme", "controls"];
 
   #rpc = /** @type {Rpc | null} */ (null);
   #book = /** @type {any} */ (null);
@@ -150,6 +229,11 @@ export class FumiReader extends HTMLElement {
   /** @type {any[]} */
   #bookmarks = [];
   #saveTimer = 0;
+  /** @type {{ query: string } | null} */
+  #search = null;
+  /** @type {Controls | null} */
+  #controls = null;
+  #touch = { x: 0, y: 0, t: 0 };
 
   constructor() {
     super();
@@ -161,8 +245,10 @@ export class FumiReader extends HTMLElement {
       const x = (e.clientX - r.left) / r.width;
       if (x < 1 / 3) this.#turn("left");
       else if (x > 2 / 3) this.#turn("right");
+      else this.#controls?.toggle();
     });
     this.spreadBox.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
+    this.#wireSwipe(this.spreadBox);
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.tabIndex = 0;
@@ -170,6 +256,7 @@ export class FumiReader extends HTMLElement {
   }
 
   connectedCallback() {
+    if (this.hasAttribute("controls")) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
     // Save a pending position while the page (and the book's iframe) still exists.
@@ -191,6 +278,10 @@ export class FumiReader extends HTMLElement {
   /** @param {string} name @param {string | null} old @param {string | null} value */
   attributeChangedCallback(name, old, value) {
     if (old === value) return;
+    if (name === "controls") {
+      if (value !== null) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
+      return;
+    }
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
     else if (this.#book) this.#relayout();
@@ -230,8 +321,64 @@ export class FumiReader extends HTMLElement {
       section: this.#section,
       fraction,
       ...(anchor && { anchor: anchor.path, offset: anchor.offset }),
-      progress: (this.#section + fraction) / n,
+      progress: this.progress,
     };
+  }
+
+  /** How far through the book the current page is, from 0 to 1. */
+  get progress() {
+    if (!this.#book) return 0;
+    const n = this.#book.sections.length;
+    if (this.#paged) return n > 1 ? this.#section / (n - 1) : 0;
+    const w = this.#weights();
+    const total = w.reduce((a, b) => a + b, 0);
+    const done = w.slice(0, this.#section).reduce((a, b) => a + b, 0);
+    const within = this.#pages > 1 ? this.#page / (this.#pages - 1) : 0;
+    return Math.min(1, (done + within * w[this.#section]) / total);
+  }
+
+  /**
+   * Goes to a point in the book from 0 (start) to 1 (end), weighting
+   * sections by their length.
+   * @param {number} progress
+   */
+  async goToProgress(progress) {
+    if (!this.#book) return;
+    const n = this.#book.sections.length;
+    const p = Math.min(1, Math.max(0, progress));
+    if (this.#paged) return this.#renderSpread(this.#spreadOf(Math.round(p * (n - 1))));
+    const w = this.#weights();
+    let target = p * w.reduce((a, b) => a + b, 0);
+    let i = 0;
+    while (i < n - 1 && target > w[i]) target -= w[i++];
+    const within = Math.min(1, target / w[i]);
+    if (i === this.#section) return this.#show(Math.round(within * (this.#pages - 1)));
+    await this.#render(i, { fraction: within });
+  }
+
+  #weights() {
+    const w = this.#book.weights;
+    return Array.isArray(w) && w.length === this.#book.sections.length ? w : this.#book.sections.map(() => 1);
+  }
+
+  /**
+   * Searches the whole book. Each result has the section, the match with
+   * some text around it, and can be passed to `goTo()` to show and
+   * highlight it. Ruby readings are not searched; case and full-/half-width
+   * forms are ignored.
+   * @param {string} query
+   * @param {{ limit?: number }} [options]
+   */
+  async search(query, { limit = 200 } = {}) {
+    if (!this.#book || !query.trim()) return [];
+    const hits = await this.#call("search", { query, limit });
+    return hits.map((/** @type {any} */ h) => ({ ...h, query }));
+  }
+
+  /** Removes the search highlight. */
+  clearSearch() {
+    this.#search = null;
+    this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-search");
   }
 
   /** Bookmarks of the open book, oldest first. */
@@ -398,7 +545,8 @@ export class FumiReader extends HTMLElement {
       return;
     }
     if (this.#paged) return this.#renderSpread(this.#spreadOf(target.section));
-    if ("anchor" in target || "fraction" in target) await this.#render(target.section, target);
+    if ("occurrence" in target && "query" in target) await this.#render(target.section, target);
+    else if ("anchor" in target || "fraction" in target) await this.#render(target.section, target);
     else await this.#render(target.section, target.page ?? 0);
   }
 
@@ -419,7 +567,7 @@ export class FumiReader extends HTMLElement {
 
   /**
    * @param {number} index
-   * @param {number | "last" | { fraction?: number, anchor?: number[], offset?: number }} page
+   * @param {number | "last" | { fraction?: number, anchor?: number[], offset?: number, query?: string, occurrence?: number }} page
    * @param {string} [fragment]
    */
   async #render(index, page, fragment = "") {
@@ -447,6 +595,15 @@ export class FumiReader extends HTMLElement {
     this.#wire(doc);
 
     let p = page === "last" ? this.#pages - 1 : typeof page === "number" ? page : this.#pageOfPosition(page);
+    if (typeof page === "object" && page.query !== undefined && page.occurrence !== undefined) {
+      this.#search = { query: page.query };
+      const range = findText(doc, page.query, page.occurrence);
+      if (range) {
+        const r = range.getClientRects()[0];
+        if (r) p = this.#pageOfRect(r);
+      }
+    }
+    this.#highlight(doc);
     const target = fragment ? doc.getElementById(fragment) : null;
     if (target) p = this.#pageOf(target);
     this.#show(p);
@@ -562,6 +719,11 @@ export class FumiReader extends HTMLElement {
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
     const size = this.getAttribute("font-size");
     if (size) css += `html { font-size: ${size} !important; }\n`;
+    const theme = THEMES[this.getAttribute("theme") || ""];
+    if (theme) css += `html, body { color: ${theme.color} !important; background: transparent !important; }\na:link, a:visited { color: ${theme.link} !important; }\n`;
+    // A colour scheme matching the host's keeps the iframe from painting an opaque backdrop.
+    css += `:root { color-scheme: ${this.getAttribute("theme") === "dark" ? "dark" : "light"}; }\n`;
+    css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     style.textContent = css;
 
     // Paginate on the root: give it the body's writing mode so that the
@@ -636,11 +798,46 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) this.#follow(href);
         return;
       }
+      if (doc.getSelection()?.toString()) return;
       const x = e.clientX / this.#host.W;
       if (x < 1 / 3) this.#turn("left");
       else if (x > 2 / 3) this.#turn("right");
+      else this.#controls?.toggle();
     });
     doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
+    this.#wireSwipe(doc);
+  }
+
+  /** Highlights every match of the active search in a section document. @param {Document} doc */
+  #highlight(doc) {
+    const win = /** @type {any} */ (doc.defaultView);
+    if (!win?.CSS?.highlights || !win.Highlight) return;
+    win.CSS.highlights.delete("fumi-search");
+    if (!this.#search) return;
+    const ranges = [];
+    for (let i = 0; i < 1000; i++) {
+      const r = findText(doc, this.#search.query, i);
+      if (!r) break;
+      ranges.push(r);
+    }
+    if (ranges.length) win.CSS.highlights.set("fumi-search", new win.Highlight(...ranges));
+  }
+
+  /** Turns pages with horizontal swipes on touch screens. @param {Document | HTMLElement} target */
+  #wireSwipe(target) {
+    target.addEventListener("touchstart", (e) => {
+      const t = /** @type {TouchEvent} */ (e).changedTouches[0];
+      this.#touch = { x: t.clientX, y: t.clientY, t: performance.now() };
+    }, { passive: true });
+    target.addEventListener("touchend", (e) => {
+      const t = /** @type {TouchEvent} */ (e).changedTouches[0];
+      const dx = t.clientX - this.#touch.x;
+      const dy = t.clientY - this.#touch.y;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > 2 * Math.abs(dy) && performance.now() - this.#touch.t < 800) {
+        // Swiping left reveals what is to the right, and vice versa.
+        this.#turn(dx < 0 ? "right" : "left");
+      }
+    }, { passive: true });
   }
 
   /** @param {WheelEvent} e */
@@ -676,6 +873,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {KeyboardEvent} e */
   #onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const ui = this.#controls?.key(e);
+    if (ui === "ignore") return;
+    if (ui === "handled") {
+      e.preventDefault();
+      return;
+    }
     switch (e.key) {
       case "ArrowLeft":
         this.#turn("left");
