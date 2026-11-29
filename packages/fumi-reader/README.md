@@ -14,7 +14,7 @@ With `controls`, tapping the middle of the page shows a toolbar with the
 table of contents, page thumbnails (comics and PDF), bookmarks, full-text
 search, read-aloud, a position
 slider and display settings (text size, writing mode, one or two pages,
-light / sepia / dark, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
+light / sepia / dark / system, page-turn animation, voice speed). Without it the element is bare, for embedders who build their own UI
 on the API below.
 
 Supported now:
@@ -48,7 +48,8 @@ Supported now:
 | `no-status` | Hide the page indicator |
 | `no-persist` | Do not save the reading position and bookmarks |
 | `controls` | Show the built-in toolbar and panels |
-| `theme` | `light` (default), `sepia` or `dark` |
+| `theme` | `light` (default), `sepia`, `dark`, or `auto` to follow the system's light/dark setting (and its changes); see [Themes](#themes) |
+| `pdf-colors` | `theme` (default: PDF pages follow the theme) or `original` (pages keep their own colours) |
 | `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |
 | `pdf-font` | URL of a TrueType/OpenType font for PDF text in fonts the file does not embed (see [PDF fonts](#pdf-fonts)) |
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
@@ -117,6 +118,25 @@ it arrives. A font of any family stands in for families that have none, so a
 single CJK font (which also covers Latin) is usually enough. Without fonts,
 the reader fires `fumi-missing-fonts` with `{ families }` (`"gothic"`,
 `"mincho"`, `"sans"`, `"serif"`, `"mono"`) so you can offer them.
+
+## Themes
+
+The theme colours the reader, its toolbar and panels, and the book:
+reflowable text takes the theme's text and link colours on the theme's
+background. Changing the theme recolours in place, without laying the book
+out again, so the page stays where it is. `reader.resolvedTheme` gives the
+theme in effect (`auto` resolved to `light` or `dark`).
+
+PDF pages follow too, with CSS on the GPU and no re-render: sepia tints the
+paper (white becomes the page colour, ink stays dark) and dark inverts the
+lightness and turns the hues back, so white paper turns dark grey, black
+text light grey, and red stays red. Photos are inverted as well; for a PDF
+of mostly pictures set `pdf-colors="original"` (also in the settings
+panel). The dark filter can be replaced with the `--fumi-pdf-dark-filter`
+custom property, e.g. `invert(1) hue-rotate(180deg)` for pure black.
+
+Comics and fixed-layout EPUB pages keep their own colours on the theme's
+background.
 
 ## Page turns and reading aloud
 

@@ -14,7 +14,8 @@
  *
  * Attributes: src, writing-mode ("vertical" | "horizontal"), font-size (CSS
  * length or percentage), direction ("ltr" | "rtl", overrides the book),
- * spread ("auto" | "single" | "double"), theme ("light" | "sepia" | "dark"),
+ * spread ("auto" | "single" | "double"), theme ("light" | "sepia" | "dark" |
+ * "auto", which follows the system), pdf-colors ("theme" | "original"),
  * controls (built-in toolbar, contents, search and bookmarks panels),
  * animation ("slide" | "none"), speech-rate (read-aloud speed, 1 = normal),
  * pdf-font (URL of a TrueType/OpenType font for text in fonts a PDF does
@@ -87,6 +88,9 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 :host([data-ui-open]) .status { visibility: hidden; }
 :host([theme="sepia"]) { --fumi-background: #f4ecd8; --fumi-color: #4b3b2a; --fumi-muted: #8a7a66; }
 :host([theme="dark"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #7c7f86; color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :host([theme="auto"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #7c7f86; color-scheme: dark; }
+}
 .spread { position: absolute; inset: var(--fumi-spread-margin, 8px 8px 28px); display: none;
   flex-direction: row; justify-content: center; align-items: center; user-select: none; }
 :host([no-status]) .spread { bottom: 8px; }
@@ -101,6 +105,14 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .pdf-page { position: relative; flex: none; background: #fff; }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
 .pdf-page .hit { position: absolute; background: rgba(255, 196, 0, 0.45); mix-blend-mode: multiply; pointer-events: none; }
+/* PDF pages follow the theme on the GPU, with no re-render: sepia tints the
+   paper (white becomes the page colour, ink stays), dark inverts lightness
+   and turns the hues back so colours keep their meaning. */
+:host([data-theme="sepia"]:not([pdf-colors="original"])) .pdf-page { background: var(--fumi-background); }
+:host([data-theme="sepia"]:not([pdf-colors="original"])) .pdf-page canvas { mix-blend-mode: multiply; }
+:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page { background: #000; }
+:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page canvas { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
+:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page .hit { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
 .fxl-page { position: relative; overflow: hidden; flex: none; }
 .fxl-page iframe { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: #fff; }
 `;
@@ -133,6 +145,9 @@ const THEMES = /** @type {Record<string, { color: string, link: string }>} */ ({
   sepia: { color: "#4b3b2a", link: "#7a4b12" },
   dark: { color: "#d6d6d6", link: "#8ab4f8" },
 });
+
+/** The system's dark-mode preference, for `theme="auto"`. */
+const DARK_QUERY = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 
 /**
  * Folds a character the way the Rust search does: full-width ASCII to
@@ -306,6 +321,31 @@ const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 export class FumiReader extends HTMLElement {
   static observedAttributes = ["src", "writing-mode", "font-size", "direction", "spread", "theme", "controls", "pdf-font"];
 
+  /** The theme in effect: `auto` resolved against the system setting. */
+  get resolvedTheme() {
+    const t = this.getAttribute("theme");
+    if (t === "auto") return DARK_QUERY?.matches ? "dark" : "light";
+    return t === "sepia" || t === "dark" ? t : "light";
+  }
+
+  /**
+   * Applies the theme without laying the book out again (colours do not
+   * move text): marks the host for the PDF styles and rewrites the book
+   * page's colour rules.
+   */
+  #applyTheme = () => {
+    const theme = this.resolvedTheme;
+    if (this.dataset.theme !== theme) this.dataset.theme = theme;
+    const doc = this.iframe?.contentDocument;
+    const style = doc?.getElementById("fumi-theme");
+    if (!style) return;
+    const c = THEMES[theme];
+    let css = c ? `html, body { color: ${c.color} !important; background: transparent !important; }\na:link, a:visited { color: ${c.link} !important; }\n` : "";
+    // A colour scheme matching the host's keeps the iframe from painting an opaque backdrop.
+    css += `:root { color-scheme: ${theme === "dark" ? "dark" : "light"}; }\n`;
+    if (style.textContent !== css) style.textContent = css;
+  };
+
   #rpc = /** @type {Rpc | null} */ (null);
   #book = /** @type {any} */ (null);
   #section = 0;
@@ -399,6 +439,8 @@ export class FumiReader extends HTMLElement {
     if (this.hasAttribute("controls")) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
+    DARK_QUERY?.addEventListener("change", this.#applyTheme);
+    this.#applyTheme();
     // Save a pending position while the page (and the book's iframe) still exists.
     addEventListener("pagehide", this.#onPageHide);
   }
@@ -407,6 +449,7 @@ export class FumiReader extends HTMLElement {
 
   disconnectedCallback() {
     removeEventListener("pagehide", this.#onPageHide);
+    DARK_QUERY?.removeEventListener("change", this.#applyTheme);
     this.stopSpeaking();
     this.#flushSave();
     this.#resize?.disconnect();
@@ -424,6 +467,7 @@ export class FumiReader extends HTMLElement {
       return;
     }
     if (name === "pdf-font") return this.#retryFonts();
+    if (name === "theme") return this.#applyTheme();
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread")) this.#repaginate();
     else if (this.#book) this.#relayout();
@@ -645,6 +689,7 @@ export class FumiReader extends HTMLElement {
       this.#bookmarks = [];
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
+        this.dataset.format = this.#book.format;
         const saved = await this.#loadSaved();
         await this.#startPaged(options.position ?? saved?.position);
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
@@ -664,6 +709,7 @@ export class FumiReader extends HTMLElement {
       }
       this.#rpc ??= new Rpc(createWorker());
       this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
+      this.dataset.format = this.#book.format;
       const saved = await this.#loadSaved();
       const start = options.position ?? saved?.position;
       if (this.#book.fixedLayout) {
@@ -877,6 +923,9 @@ export class FumiReader extends HTMLElement {
     const style = doc.createElementNS(XHTML_NS, "style");
     style.setAttribute("id", "fumi-layout");
     head.appendChild(style);
+    const theme = doc.createElementNS(XHTML_NS, "style");
+    theme.setAttribute("id", "fumi-theme");
+    head.appendChild(theme);
 
     const text =
       type === "text/html"
@@ -926,6 +975,7 @@ export class FumiReader extends HTMLElement {
     if (!doc) return;
     const style = /** @type {HTMLStyleElement | null} */ (doc.getElementById("fumi-layout"));
     if (!style) return;
+    this.#applyTheme();
     // Snap the viewport to whole pixels: a fractional width would let a
     // sliver of the next column show at the edge.
     this.iframe.style.width = this.iframe.style.height = "";
@@ -941,10 +991,6 @@ export class FumiReader extends HTMLElement {
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
     const size = this.getAttribute("font-size");
     if (size) css += `html { font-size: ${size} !important; }\n`;
-    const theme = THEMES[this.getAttribute("theme") || ""];
-    if (theme) css += `html, body { color: ${theme.color} !important; background: transparent !important; }\na:link, a:visited { color: ${theme.link} !important; }\n`;
-    // A colour scheme matching the host's keeps the iframe from painting an opaque backdrop.
-    css += `:root { color-scheme: ${this.getAttribute("theme") === "dark" ? "dark" : "light"}; }\n`;
     css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
     style.textContent = css;
