@@ -59,3 +59,42 @@ fn text_search_and_rects() {
     );
     assert!(pdf.match_rects(0, "dog").is_empty());
 }
+
+#[test]
+fn fallback_fonts() {
+    let mut pdf = sample();
+    // Helvetica is not embedded: its text is skipped and reported.
+    let dark = |r: &Raster| r.data.chunks(4).filter(|p| p[0] < 128).count();
+    let before = pdf.render(0, 400, 600).unwrap();
+    assert_eq!(before.missing, [Family::Sans]);
+    assert!(!pdf.has_font(Family::Sans));
+    pdf.set_font(
+        Family::Gothic,
+        include_bytes!("../tests/data/box.ttf").to_vec(),
+    );
+    let after = pdf.render(0, 400, 600).unwrap();
+    assert!(after.missing.is_empty(), "{:?}", after.missing);
+    // The box font draws every letter as a solid block.
+    assert!(
+        dark(&after) > dark(&before) + 1000,
+        "{} vs {}",
+        dark(&after),
+        dark(&before)
+    );
+}
+
+#[test]
+fn font_families() {
+    assert_eq!(Family::for_font("Helvetica-Bold"), Family::Sans);
+    assert_eq!(Family::for_font("Times-Roman"), Family::Serif);
+    assert_eq!(Family::for_font("Courier"), Family::Mono);
+    assert_eq!(
+        Family::for_font("ABCDEF+Ryumin-Light-83pv-RKSJ-H"),
+        Family::Mincho
+    );
+    assert_eq!(Family::for_font("GothicBBB-Medium"), Family::Gothic);
+    assert_eq!(Family::for_font("#82l#82r#83S#83V#83b#83N"), Family::Gothic);
+    assert_eq!(Family::for_font("MS-Mincho"), Family::Mincho);
+    assert_eq!(Family::from_name("mincho"), Some(Family::Mincho));
+    assert_eq!(Family::from_name("x"), None);
+}

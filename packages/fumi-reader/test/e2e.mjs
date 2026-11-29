@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf" };
+const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf" };
 const server = http.createServer(async (req, res) => {
   const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
   try {
@@ -601,6 +601,46 @@ const settle = () => page.waitForTimeout(600);
   await reader(() => document.querySelector("fumi-reader").clearSearch());
   v = await pdfView();
   check("pdf highlight cleared", v.pages[0].hits === 0);
+}
+
+// 11. PDF text in fonts the file does not embed: reported, then drawn with a
+// font fetched on demand.
+{
+  const darkPixels = () => reader(() => {
+    const c = document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending) canvas");
+    const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
+    return dark;
+  });
+  await page.goto(`${base}/demo/index.html`);
+  const missing = await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    const got = new Promise((res) => {
+      r.addEventListener("fumi-missing-fonts", (e) => res(e.detail.families), { once: true });
+      setTimeout(() => res(null), 5000);
+    });
+    await r.open(src);
+    return got;
+  }, `${base}/test/fixtures/sample.pdf`);
+  check("missing PDF fonts reported", JSON.stringify(missing) === '["sans"]', JSON.stringify(missing));
+  const before = await darkPixels();
+  let fontRequests = 0;
+  page.on("request", (r) => r.url().endsWith("box.ttf") && fontRequests++);
+  // Setting a font redraws the shown page with it.
+  await reader((url) => {
+    document.querySelector("fumi-reader").pdfFonts = { gothic: url };
+  }, `${base}/test/fixtures/box.ttf`);
+  await page.waitForFunction((n) => {
+    const c = document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending) canvas");
+    const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
+    return dark > n + 500;
+  }, before, { timeout: 5000 }).catch(() => {});
+  const after = await darkPixels();
+  check("PDF text drawn with a stand-in font", after > before + 500 && fontRequests === 1, `${before} → ${after}, ${fontRequests} request(s)`);
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));
