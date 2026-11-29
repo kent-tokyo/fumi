@@ -879,6 +879,40 @@ const settle = () => page.waitForTimeout(600);
   check("highlight removed", gone.n === 0 && !gone.painted, JSON.stringify(gone));
 }
 
+// 15. Typography settings: font, line spacing, margins, alignment.
+{
+  await open("horizontal.epub");
+  const typo = (attrs) => reader(async (attrs) => {
+    const r = document.querySelector("fumi-reader");
+    for (const [k, v] of Object.entries(attrs)) v === null ? r.removeAttribute(k) : r.setAttribute(k, v);
+    await new Promise((res) => setTimeout(res, 300));
+    const frame = r.shadowRoot.querySelector("iframe");
+    const p = frame.contentDocument.querySelector("p");
+    const cs = getComputedStyle(p);
+    return { pages: r.location.pages, font: cs.fontFamily, lh: parseFloat(cs.lineHeight) / parseFloat(cs.fontSize), align: cs.textAlign, width: frame.getBoundingClientRect().width };
+  }, attrs);
+  const plain = await typo({});
+  const set = await typo({ "font-family": "serif", "line-height": "2.4", "text-align": "justify" });
+  check("font, line spacing and alignment apply", /Mincho|serif/.test(set.font) && Math.abs(set.lh - 2.4) < 0.05 && set.align === "justify" && set.pages > plain.pages, JSON.stringify({ plain, set }));
+  const wide = await typo({ margin: "wide" });
+  const narrow = await typo({ margin: "narrow" });
+  check("margins change the text area", wide.width < plain.width && narrow.width > plain.width, `${narrow.width} > ${plain.width} > ${wide.width}`);
+  const bad = await typo({ "font-family": "x } body { display: none", "line-height": "99", margin: "1px; color: red" });
+  const shown = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body).display);
+  check("bad typography values are ignored", shown !== "none" && !(bad.lh > 2.3) && bad.width === plain.width, JSON.stringify({ bad, shown }));
+  const reset = await typo({ "font-family": null, "line-height": null, margin: null, "text-align": null });
+  check("typography resets", reset.pages === plain.pages && reset.font === plain.font && reset.width === plain.width, JSON.stringify(reset));
+  await reader(() => document.querySelector("fumi-reader").setAttribute("controls", ""));
+  const ui = await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    const shownFor = () => [...r.shadowRoot.querySelectorAll(".settings .reflow")].filter((l) => !l.hidden).length;
+    const epub = shownFor();
+    await r.open(src);
+    return { epub, comic: shownFor() };
+  }, `${base}/test/fixtures/manga.cbz`);
+  check("typography settings only for reflowable books", ui.epub === 4 && ui.comic === 0, JSON.stringify(ui));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

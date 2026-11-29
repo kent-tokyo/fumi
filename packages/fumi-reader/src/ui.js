@@ -53,7 +53,7 @@ const STYLE = `
 .pct { min-width: 7em; text-align: end; color: var(--fumi-muted, #888); font-variant-numeric: tabular-nums; }
 .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(360px, 88%); z-index: 3; display: flex; flex-direction: column;
   background: var(--ui-bg); border-right: 1px solid var(--ui-line); box-shadow: 4px 0 24px rgba(0,0,0,.12); }
-.panel[hidden], .settings[hidden] { display: none; }
+.panel[hidden], .settings[hidden], .settings label[hidden] { display: none; }
 .tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--ui-line); }
 .tabs .close { margin-left: auto; }
 .pane { flex: 1; overflow: auto; padding: 4px 6px 12px; }
@@ -152,6 +152,10 @@ export class Controls {
 </div>
 <div class="settings" hidden role="dialog" aria-label="Display settings">
   <label>Text size <span class="row"><button data-size="-1" aria-label="Smaller">A−</button><span class="size">100%</span><button data-size="1" aria-label="Larger">A+</button></span></label>
+  <label class="reflow">Font <select data-attr="font-family"><option value="">As the book</option><option value="serif">Serif (Mincho)</option><option value="sans-serif">Sans (Gothic)</option></select></label>
+  <label class="reflow">Line spacing <select data-attr="line-height"><option value="">As the book</option><option value="1.4">Tight</option><option value="1.7">Normal</option><option value="2">Loose</option><option value="2.4">Very loose</option></select></label>
+  <label class="reflow">Margins <select data-attr="margin"><option value="">Normal</option><option value="narrow">Narrow</option><option value="wide">Wide</option></select></label>
+  <label class="reflow">Alignment <select data-attr="text-align"><option value="">As the book</option><option value="justify">Justified</option><option value="start">Ragged</option></select></label>
   <label>Writing <select data-attr="writing-mode"><option value="">As the book</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
   <label>Pages <select data-attr="spread"><option value="">Auto</option><option value="single">One page</option><option value="double">Two pages</option></select></label>
   <label>Theme <select data-attr="theme"><option value="">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option><option value="auto">System</option></select></label>
@@ -355,6 +359,7 @@ export class Controls {
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-tab="search"]')).hidden = !searchable;
     /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]')).hidden = !this.reader.canSpeak;
     /** @type {HTMLElement} */ (this.ui.querySelector(".pdf-colors")).hidden = book.format !== "pdf";
+    for (const el of this.ui.querySelectorAll(".settings .reflow")) /** @type {HTMLElement} */ (el).hidden = Boolean(book.fixedLayout);
     this.#onSpeech();
     this.#onRelocate();
   }
