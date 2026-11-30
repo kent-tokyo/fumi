@@ -3,3 +3,4 @@
 /packages/*/dist
 /packages/*/pkg
 /packages/*/test/fixtures
+/packages/*/LICENSE-*
