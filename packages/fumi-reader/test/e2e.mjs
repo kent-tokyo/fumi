@@ -1257,6 +1257,56 @@ const settle = () => page.waitForTimeout(600);
   check("stopSpeaking stops the narration", stopped < 800, `${stopped} ms`);
 }
 
+// 23. Accessibility: axe-core finds no violations in the reader and its
+// panels; the panel tabs work from the keyboard; pages have names.
+{
+  let axePath = null;
+  try {
+    axePath = require.resolve("axe-core/axe.min.js");
+  } catch {
+    console.log("skip accessibility audit (npm install axe-core to run it)");
+  }
+  if (axePath) {
+    const axeSource = await fs.readFile(axePath, "utf8");
+    const audit = async () => {
+      await page.addScriptTag({ content: axeSource });
+      return page.evaluate(async () => (await axe.run(document, { resultTypes: ["violations"] })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" >> ")).join(", ")}`));
+    };
+    for (const [file, theme] of [["horizontal.epub", ""], ["manga.cbz", "dark"], ["notes.epub", "sepia"]]) {
+      await open(file);
+      if (theme) await page.evaluate((t) => document.querySelector("fumi-reader").setAttribute("theme", t), theme);
+      const found = [...(await audit())];
+      for (const act of ["toc", "settings"]) {
+        await page.evaluate((a) => document.querySelector("fumi-reader").shadowRoot.querySelector(`[data-act="${a}"]`).click(), act);
+        found.push(...(await audit()));
+        await page.keyboard.press("Escape");
+      }
+      check(`no accessibility violations (${file}${theme ? `, ${theme}` : ""})`, found.length === 0, [...new Set(found)].join(" | "));
+    }
+  }
+  await open("horizontal.epub");
+  const tabs = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.shadowRoot.querySelector('[data-act="toc"]').click();
+    await new Promise((res) => setTimeout(res, 50));
+    return r.shadowRoot.activeElement?.dataset.tab;
+  });
+  await page.keyboard.press("ArrowRight");
+  const after = await page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    const a = r.shadowRoot.activeElement;
+    return { tab: a?.dataset.tab, selected: a?.getAttribute("aria-selected"), pane: [...r.shadowRoot.querySelectorAll("[data-pane]")].find((p) => !p.hidden)?.dataset.pane, loc: r.location.page };
+  });
+  check("panel tabs: focus, arrows move and select", tabs === "toc" && after.tab === "marks" && after.selected === "true" && after.pane === "marks" && after.loc === 0, JSON.stringify({ tabs, after }));
+  await page.keyboard.press("Escape");
+  await open("manga.cbz");
+  const names = await page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    return { alt: r.shadowRoot.querySelector(".spread img")?.alt, frame: r.shadowRoot.querySelector("iframe").title, status: r.shadowRoot.querySelector(".status").getAttribute("aria-live") };
+  });
+  check("pages and the reader are named", names.alt === "Page 1" && names.frame === "Neko #1" && names.status === "polite", JSON.stringify(names));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();
