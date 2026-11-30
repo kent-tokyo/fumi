@@ -1339,6 +1339,25 @@ const settle = () => page.waitForTimeout(600);
   const cbzSize = await size("big.cbz");
   check("large CBZ opens in parts", cbz.partial && cbz.sections.length === 20 && f.loaded && JSON.stringify(f.loc.shown) === "[0]", JSON.stringify(f));
   check("CBZ pages are fetched as shown", fetched("big.cbz") < cbzSize * 0.6, `${fetched("big.cbz")} of ${cbzSize}`);
+  ranges.length = 0;
+  const bigPdf = await openUrl("big.pdf", { partial: true });
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending) .sr"), null, { timeout: 5000 }).catch(() => {});
+  const pdfShown = await page.evaluate(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending) .sr")?.textContent);
+  const pdfSize = await size("big.pdf");
+  check("large PDF opens in parts", bigPdf.partial && bigPdf.sections.length === 20 && pdfShown === "Big page 1 cat", JSON.stringify({ partial: bigPdf.partial, n: bigPdf.sections.length, pdfShown }));
+  check("PDF pages are fetched as shown", fetched("big.pdf") < pdfSize * 0.3, `${fetched("big.pdf")} of ${pdfSize}`);
+  const pdfLater = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    const hits = await r.search("cat");
+    await r.goTo({ section: 12 });
+    // Page 13 (a two-page spread may show it beside page 12).
+    const sr = () => [...r.shadowRoot.querySelectorAll(".spread > .pdf-page:not(.pending) .sr")].map((e) => e.textContent).find((t) => t === "Big page 13 cat");
+    for (let i = 0; i < 50 && !sr(); i++) await new Promise((res) => setTimeout(res, 100));
+    return { hits: hits.length, last: hits.at(-1)?.section, text: sr() };
+  });
+  check("PDF search and later pages load in parts", pdfLater.hits === 20 && pdfLater.last === 19 && pdfLater.text === "Big page 13 cat", JSON.stringify(pdfLater));
+  const wholePdf = await openUrl("big.pdf", { partial: false });
+  check("same PDF id whether read in parts or whole", wholePdf.id === bigPdf.id && !wholePdf.partial, `${wholePdf.id} ${bigPdf.id}`);
   const plain = await openUrl("big.epub?norange", { partial: true });
   check("servers without ranges send it whole", !plain.partial && plain.sections.length === 10);
 }

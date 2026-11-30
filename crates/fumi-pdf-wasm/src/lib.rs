@@ -22,6 +22,44 @@ impl PdfBook {
         })
     }
 
+    /// Opens a PDF of `size` bytes of which only some ranges are loaded
+    /// (HTTP range requests): `ranges` is `[start, end, …]` and `bytes`
+    /// their contents, concatenated. Throws `missing bytes: a-b,…` until
+    /// what opening needs is there; `fill()` and `takeMissing()` then load
+    /// the rest as pages are read.
+    #[wasm_bindgen(js_name = openSparse)]
+    pub fn open_sparse(size: f64, ranges: &[f64], bytes: &[u8]) -> Result<PdfBook, JsError> {
+        let mut chunks = Vec::new();
+        let mut at = 0usize;
+        for pair in ranges.chunks_exact(2) {
+            let n = (pair[1] - pair[0]).max(0.0) as usize;
+            let Some(src) = bytes.get(at..at + n) else {
+                return Err(JsError::new("range outside the bytes"));
+            };
+            chunks.push((pair[0] as u64, src.to_vec()));
+            at += n;
+        }
+        Ok(Self {
+            pdf: Pdf::open_sparse(size as u64, chunks).map_err(js)?,
+        })
+    }
+
+    /// Loads `bytes` at `offset` into a PDF opened with `openSparse`.
+    pub fn fill(&self, offset: f64, bytes: Box<[u8]>) {
+        self.pdf.fill(offset as u64, bytes.into_vec());
+    }
+
+    /// Byte ranges reads since the last call needed and did not find, as
+    /// `[start, end, …]`: load them with `fill()` and read again.
+    #[wasm_bindgen(js_name = takeMissing)]
+    pub fn take_missing(&self) -> Vec<f64> {
+        self.pdf
+            .take_missing()
+            .iter()
+            .flat_map(|r| [r.start as f64, r.end as f64])
+            .collect()
+    }
+
     #[wasm_bindgen(getter)]
     pub fn title(&self) -> String {
         self.pdf.title().into()
@@ -217,6 +255,13 @@ impl PdfBook {
             .collect::<Vec<_>>()
             .join(",")
     }
+}
+
+/// A PDF's id from its size, its first 1024 and its last 2048 bytes (the
+/// same whether it is read whole or in parts).
+#[wasm_bindgen(js_name = pdfId)]
+pub fn pdf_id(size: f64, head: &[u8], tail: &[u8]) -> String {
+    fumi_pdf::fingerprint(size as u64, head, tail)
 }
 
 /// RGBA8 pixels of a rendered page.

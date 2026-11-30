@@ -1,4 +1,5 @@
 use super::*;
+use std::ops::Range;
 
 fn sample() -> Pdf {
     let bytes = include_bytes!("../tests/data/sample.pdf");
@@ -190,4 +191,59 @@ fn lines_and_word_gaps() {
     // One box per line.
     assert_eq!(pdf.span_rects(1, a, a + 5).len(), 2);
     assert_eq!(pdf.match_rects(1, "b c").len(), 1);
+}
+
+/// Opens `bytes` in parts, fetching what each attempt asks for.
+fn open_in_parts(bytes: &[u8]) -> (Pdf, usize) {
+    let fetch = |r: &Range<u64>| (r.start, bytes[r.start as usize..r.end as usize].to_vec());
+    let mut have: Vec<(u64, Vec<u8>)> = Vec::new();
+    for round in 1..20 {
+        match Pdf::open_chunked(bytes.len() as u64, have.clone(), 64) {
+            Ok(pdf) => return (pdf, round),
+            Err(e) => {
+                assert!(!e.missing_ranges().is_empty(), "{e}");
+                assert!(e.to_string().starts_with("missing bytes: "), "{e}");
+                have.extend(e.missing_ranges().iter().map(fetch));
+            }
+        }
+    }
+    panic!("never opened");
+}
+
+/// Runs `read` until the PDF has every byte it needs.
+fn complete<T>(pdf: &Pdf, bytes: &[u8], read: impl Fn(&Pdf) -> T) -> T {
+    for _ in 0..20 {
+        let v = read(pdf);
+        let missing = pdf.take_missing();
+        if missing.is_empty() {
+            return v;
+        }
+        for r in missing {
+            pdf.fill(r.start, bytes[r.start as usize..r.end as usize].to_vec());
+        }
+    }
+    panic!("never complete");
+}
+
+#[test]
+fn read_in_parts() {
+    let bytes = include_bytes!("../tests/data/sample.pdf");
+    let full = sample();
+    let (pdf, rounds) = open_in_parts(bytes);
+    assert!(Pdf::open_sparse(bytes.len() as u64, [(0, bytes.to_vec())]).is_ok());
+    assert!(pdf.is_sparse() && !full.is_sparse());
+    assert!(rounds >= 2, "{rounds}");
+    assert_eq!(pdf.page_count(), 3);
+    assert_eq!(pdf.page_size(2), full.page_size(2));
+    assert_eq!(complete(&pdf, bytes, |p| p.text(1)), full.text(1));
+    assert_eq!(
+        complete(&pdf, bytes, |p| p.outline().to_vec()),
+        full.outline()
+    );
+    let r = complete(&pdf, bytes, |p| {
+        p.render(0, 100, 100).map(|r| r.data).unwrap_or_default()
+    });
+    assert_eq!(r, full.render(0, 100, 100).unwrap().data);
+    assert_eq!(complete(&pdf, bytes, |p| p.needed_fonts(0)), [Family::Sans]);
+    assert!(full.take_missing().is_empty());
 }

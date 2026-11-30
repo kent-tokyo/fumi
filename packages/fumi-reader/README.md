@@ -40,7 +40,7 @@ Supported now:
   copy, highlights and notes, links (web addresses open in a new tab, links
   inside the document go to their page), and annotations such as stamps and
   filled-in forms drawn on the page. The PDF engine is a
-  separate WASM module (about 1 MB gzipped), downloaded only when a PDF is
+  separate WASM module (about 1.06 MB gzipped), downloaded only when a PDF is
   opened. For text in fonts the PDF does not embed, see
   [PDF fonts](#pdf-fonts).
 
@@ -70,12 +70,15 @@ Supported now:
 
 ## Large books from a URL
 
-An EPUB or CBZ opened from a URL of 16 MiB or more is read in parts when the
+An EPUB, CBZ or PDF opened from a URL of 16 MiB or more is read in parts when the
 server answers range requests: the start and end of the file (with the ZIP
 directory) first, then the package documents, then each section, image and
 comic page as it is shown, searched or prefetched. Comics also fetch the
 first 64 KiB of every page when they open, for the page sizes that decide
-spreads. Servers without range support simply send the whole file.
+spreads. A PDF reads its cross-reference tables and every page's
+dictionary (for the page sizes) when it opens, then each page's content,
+fonts and images as the page is shown or searched. Servers without range
+support simply send the whole file.
 Cross-origin servers must allow the `Range` request header and expose
 `Content-Range`. `partial: true` reads in parts whatever the size,
 `partial: false` never.
@@ -86,7 +89,7 @@ Cross-origin servers must allow the `Range` request header and expose
 const reader = document.querySelector("fumi-reader");
 await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
-await reader.open(url, { partial: true });   // EPUB / CBZ in parts with range requests (default "auto": 16 MiB or more)
+await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
 reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
