@@ -284,6 +284,10 @@ const FORMATS = /** @type {Record<string, string>} */ ({
   "text/html": "html",
   "application/xhtml+xml": "html",
   "text/markdown": "markdown",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.oasis.opendocument.text": "odt",
+  "application/rtf": "rtf",
+  "text/rtf": "rtf",
   "text/x-markdown": "markdown",
 });
 
@@ -302,7 +306,7 @@ export function formatOf(type) {
  * @param {Publication} pub
  */
 export function bestAcquisition(pub) {
-  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "text", "markdown"];
+  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "docx", "odt", "rtf", "text", "markdown"];
   const rank = (/** @type {Link} */ l) => {
     const f = formatOf(l.type);
     const i = f ? order.indexOf(f) : -1;

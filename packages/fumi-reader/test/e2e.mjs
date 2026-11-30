@@ -1469,6 +1469,29 @@ const settle = () => page.waitForTimeout(600);
   check("markdown table", table);
 }
 
+// 22b3. Word, OpenDocument and RTF documents, converted to EPUB.
+{
+  const docx = await open("leaves.docx");
+  check("docx metadata and chapters", docx.meta.format === "docx" && docx.meta.title === "Leaves of Grass" && docx.meta.author === "Walt Whitman" && docx.meta.language === "en" && docx.meta.toc.map((t) => t.label).join("|") === "Song of Myself|Children of Adam", JSON.stringify({ format: docx.meta.format, title: docx.meta.title, language: docx.meta.language, toc: docx.meta.toc }));
+  const f = await frame();
+  check("docx image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+  const note = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector('a[role="doc-noteref"]')?.getAttribute("href"));
+  check("docx footnote reference", note === "fumi-notes.xhtml#fn1", note);
+
+  const odt = await open("daodejing.odt");
+  check("odt metadata, vertical and right-to-left", odt.meta.format === "odt" && odt.meta.title === "道德經" && odt.meta.author === "老子" && odt.meta.language === "zh-Hant" && odt.meta.direction === "rtl" && odt.meta.sections.length === 2, JSON.stringify({ format: odt.meta.format, title: odt.meta.title, language: odt.meta.language, direction: odt.meta.direction }));
+  const wm = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body).writingMode);
+  check("odt tb-rl page is vertical", wm === "vertical-rl", wm);
+
+  const rtf = await open("sanguo.rtf");
+  check("rtf metadata and GBK text", rtf.meta.format === "rtf" && rtf.meta.title === "Sanguo" && rtf.meta.language === "zh-Hans" && rtf.meta.toc[0]?.label === "第一回", JSON.stringify({ format: rtf.meta.format, title: rtf.meta.title, language: rtf.meta.language, toc: rtf.meta.toc }));
+  const p = await reader(() => {
+    const el = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p");
+    return { text: el?.textContent, bold: el?.querySelector("b")?.textContent };
+  });
+  check("rtf paragraph decoded with bold", /^话说天下大势，分久必合，合久必分。 ?bold$/.test(p.text || "") && p.bold === "bold", JSON.stringify(p));
+}
+
 // 22c. MOBI 6 and KF8 (AZW3), converted to EPUB by the converter module.
 {
   const mobi = await open("tale.mobi");

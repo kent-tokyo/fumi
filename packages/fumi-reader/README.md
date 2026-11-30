@@ -53,6 +53,12 @@ Supported now:
 - Markdown (`.md`, or `format: "markdown"`): CommonMark with tables,
   footnotes and strikethrough; YAML front matter `title`, `author` and `lang`
   become the metadata
+- Word (`.docx`), OpenDocument Text (`.odt`) and RTF documents: headings
+  become chapters and the contents; bold, italic, underline, lists, tables,
+  links and bookmarks, images, footnotes and endnotes (as pop-up notes), ruby
+  and vertical writing (Word `tbRl` sections, ODT `tb-rl` pages) are kept;
+  RTF text in legacy code pages (GBK, Big5, Shift_JIS…) is decoded.
+  Converted by the module that converts FB2 and MOBI
 - Plain text, HTML and Markdown are converted to EPUB by the module that
   converts FB2 and MOBI, fetched only when one is opened
 - Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
@@ -117,7 +123,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "docx" | "odt" | "rtf" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }

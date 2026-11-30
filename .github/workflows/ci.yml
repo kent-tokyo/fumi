@@ -39,7 +39,7 @@ jobs:
       - name: Build WASM modules
         run: cargo build -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm -p fumi-convert-wasm -p fumi-text-wasm --target wasm32-unknown-unknown --release
       - name: Parsers build for the web without native-only features
-        run: cargo build -p fumi-aozora -p fumi-epub -p fumi-fb2 -p fumi-mobi -p fumi-text --no-default-features --target wasm32-unknown-unknown --release
+        run: cargo build -p fumi-aozora -p fumi-epub -p fumi-fb2 -p fumi-mobi -p fumi-text -p fumi-office --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
         run: |
           f=target/wasm32-unknown-unknown/release/fumi_wasm.wasm
@@ -57,7 +57,7 @@ jobs:
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
           echo "fumi_archive_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$gz" -le 614400
-          # The FB2 / MOBI converters load only when such a book is opened. Budget: 200 KB gzipped.
+          # The FB2 / MOBI / DOCX / ODT / RTF converters load only when such a book is opened. Budget: 200 KB gzipped.
           f=target/wasm32-unknown-unknown/release/fumi_convert_wasm.wasm
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
           echo "fumi_convert_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"

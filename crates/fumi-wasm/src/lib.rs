@@ -34,8 +34,8 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 /// `"epub"`, `"fb2"`, `"fb2-zip"` (a ZIP containing a `.fb2`), `"aozora-zip"`
 /// (a ZIP containing a `.txt`), `"html-zip"` (a ZIP containing an HTML
 /// book: Project Gutenberg `-h.zip`, calibre HTMLZ), `"comic"` (a ZIP of
-/// images), `"zip"` (any other ZIP), `"pdf"`, `"cbr"`, `"cb7"`, `"mobi"`
-/// (MOBI, AZW, AZW3), `"html"` or `"text"`.
+/// images), `"docx"`, `"odt"`, `"zip"` (any other ZIP), `"pdf"`, `"cbr"`,
+/// `"cb7"`, `"mobi"` (MOBI, AZW, AZW3), `"rtf"`, `"html"` or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -59,6 +59,8 @@ pub fn detect(bytes: &[u8]) -> String {
     if !bytes.starts_with(b"PK\x03\x04") {
         return if fumi_fb2::is_fb2(bytes) {
             "fb2"
+        } else if bytes.starts_with(b"{\\rtf") {
+            "rtf"
         } else if is_html(bytes) {
             "html"
         } else {
@@ -76,6 +78,13 @@ pub fn detect(bytes: &[u8]) -> String {
 fn classify<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> &'static str {
     if zip.entry("META-INF/container.xml").is_some() {
         "epub"
+    } else if zip.entry("word/document.xml").is_some() {
+        "docx"
+    } else if zip
+        .read("mimetype")
+        .is_ok_and(|m| m.starts_with(b"application/vnd.oasis.opendocument.text"))
+    {
+        "odt"
     } else if zip
         .entries()
         .iter()
@@ -816,6 +825,26 @@ mod tests {
             true,
         );
         assert_eq!(detect(&html), "html-zip");
+        let docx = build(
+            &[
+                ("word/document.xml", b"<w:document/>".as_slice()),
+                ("word/media/a.png", b"PNG"),
+            ],
+            true,
+        );
+        assert_eq!(detect(&docx), "docx");
+        let odt = build(
+            &[
+                (
+                    "mimetype",
+                    b"application/vnd.oasis.opendocument.text".as_slice(),
+                ),
+                ("Pictures/a.png", b"PNG"),
+            ],
+            false,
+        );
+        assert_eq!(detect(&odt), "odt");
+        assert_eq!(detect(b"{\\rtf1\\ansi hello}"), "rtf");
         assert_eq!(text_language("這個們說"), "");
         assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
         assert_eq!(detect(b"Rar!\x1a\x07\x01\x00"), "cbr");

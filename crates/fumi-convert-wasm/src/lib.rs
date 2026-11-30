@@ -47,3 +47,45 @@ pub fn fb2_to_epub(text: &str) -> Result<Vec<u8>, JsError> {
 pub fn mobi_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
     fumi_mobi::to_epub(bytes).map_err(js)
 }
+
+/// Converts a Word document (DOCX) to an EPUB 3.
+#[wasm_bindgen(js_name = docxToEpub)]
+pub fn docx_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_office::docx_to_epub(bytes).map_err(js)
+}
+
+/// Converts an OpenDocument text (ODT) to an EPUB 3.
+#[wasm_bindgen(js_name = odtToEpub)]
+pub fn odt_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_office::odt_to_epub(bytes).map_err(js)
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// `globalThis.fumiDecode(label, bytes)`: decodes text in a legacy code
+    /// page with `TextDecoder`. Set by the worker before calling `rtfToEpub`.
+    #[wasm_bindgen(js_namespace = globalThis, js_name = fumiDecode)]
+    fn fumi_decode(label: &str, bytes: &[u8]) -> String;
+}
+
+/// Converts an RTF document to an EPUB 3. Text in legacy code pages other
+/// than windows-1252 is decoded by `globalThis.fumiDecode(label, bytes)`.
+#[wasm_bindgen(js_name = rtfToEpub)]
+pub fn rtf_to_epub(bytes: &[u8]) -> Vec<u8> {
+    fumi_office::rtf_to_epub(bytes, &|label, data| fumi_decode(label, data))
+}
+
+/// `"docx"`, `"odt"` or `""`: what kind of word-processor document a ZIP is.
+#[wasm_bindgen(js_name = officeKind)]
+pub fn office_kind(bytes: &[u8]) -> String {
+    let Ok(zip) = ZipArchive::new(bytes) else {
+        return String::new();
+    };
+    if fumi_office::is_docx(&zip) {
+        "docx".into()
+    } else if fumi_office::is_odt(&zip) {
+        "odt".into()
+    } else {
+        String::new()
+    }
+}
