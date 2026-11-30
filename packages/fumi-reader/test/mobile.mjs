@@ -87,6 +87,16 @@ await settle();
 l = await loc();
 check("tap on the right turns back", l.page === 0, `${JSON.stringify(l)} ${await input()}`);
 
+// The margins beside the text turn pages too.
+await page.touchscreen.tap(...at(0.03));
+await settle();
+l = await loc();
+check("tap on the left margin turns forward", l.page === 1, `${JSON.stringify(l)} ${await input()}`);
+await page.touchscreen.tap(...at(0.97));
+await settle();
+l = await loc();
+check("tap on the right margin turns back", l.page === 0, `${JSON.stringify(l)} ${await input()}`);
+
 // Swipes: right to left reveals what is to the right (back), left to right
 // goes forward. Touch events sent into the book's frame, as a finger would.
 const swipe = (dx) =>

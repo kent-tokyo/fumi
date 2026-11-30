@@ -871,6 +871,18 @@ export class FumiReader extends HTMLElement {
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
     this.tabIndex = 0;
+    // Taps on the page margins, around the book's frame, turn pages too:
+    // on a phone the edges of the screen are where the thumb goes.
+    this.addEventListener("click", (e) => {
+      const t = e.composedPath()[0];
+      if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip || !this.#book) return;
+      if (!this.notePop.hidden) return this.hideFootnote();
+      const r = this.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) this.#turn("left");
+      else if (x > 2 / 3) this.#turn("right");
+      else this.#controls?.toggle();
+    });
     this.addEventListener("keydown", (e) => this.#onKey(e));
     // Copy text selected on a PDF page.
     this.addEventListener("copy", (e) => {
