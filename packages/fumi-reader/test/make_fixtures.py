@@ -456,3 +456,41 @@ with zipfile.ZipFile(out / "carol-h.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("46-h/46-h.htm", pg_html)
     z.writestr("46-h/images/ill.png", png(60, 40, (40, 120, 40)))
 (out / "notes.md").write_text("---\ntitle: Field Notes\nauthor: A. Writer\nlang: en\n---\n\n# Spring\n\nThe *first* entry.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n# Summer\n\nThe second entry.\n", encoding="utf-8")
+
+# Word, OpenDocument and RTF documents.
+W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+     'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+     'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"')
+def wp(text, style=None):
+    ppr = f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>' if style else ""
+    return f'<w:p>{ppr}<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
+song = "I celebrate myself, and sing myself, and what I assume you shall assume. "
+docx_body = (wp("Song of Myself", "Heading1") + wp(song * 6) * 8
+             + '<w:p><w:r><w:t>A note</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>.</w:t></w:r></w:p>'
+             + '<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="p" descr="Grass"/><a:graphic><a:graphicData><a:blip r:embed="rId9"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+             + wp("Children of Adam", "Heading1") + wp(song * 6) * 8)
+with zipfile.ZipFile(out / "leaves.docx", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+    z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    z.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8"?><w:document {W}><w:body>{docx_body}<w:sectPr/></w:body></w:document>')
+    z.writestr("word/styles.xml", f'<w:styles {W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>')
+    z.writestr("word/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/grass.png"/></Relationships>')
+    z.writestr("word/footnotes.xml", f'<w:footnotes {W}><w:footnote w:id="1"><w:p><w:r><w:t>Leaves of grass.</w:t></w:r></w:p></w:footnote></w:footnotes>')
+    z.writestr("word/media/grass.png", png(40, 40, (60, 160, 60)))
+    z.writestr("docProps/core.xml", '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Leaves of Grass</dc:title><dc:creator>Walt Whitman</dc:creator></cp:coreProperties>')
+odt_para = "<text:p>道可道，非常道；名可名，非常名。無名天地之始，有名萬物之母。這個們說國來時。</text:p>" * 10
+odt_content = f"""<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">
+<office:body><office:text><text:h text:outline-level="1">第一章</text:h>{odt_para}<text:h text:outline-level="1">第二章</text:h>{odt_para}</office:text></office:body></office:document-content>"""
+with zipfile.ZipFile(out / "daodejing.odt", "w") as z:
+    z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+    z.writestr("content.xml", odt_content)
+    z.writestr("styles.xml", '<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties style:writing-mode="tb-rl"/></style:page-layout></office:automatic-styles></office:document-styles>')
+    z.writestr("meta.xml", '<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0"><office:meta><dc:title>道德經</dc:title><meta:initial-creator>老子</meta:initial-creator></office:meta></office:document-meta>')
+gbk_hex = "".join(f"\\'{b:02x}" for b in "话说天下大势，分久必合，合久必分。".encode("gbk"))
+rtf = ("{\\rtf1\\ansi\\ansicpg936\\deff0{\\fonttbl{\\f0\\fnil\\fcharset134 SimSun;}}"
+       "{\\stylesheet{\\s1 heading 1;}}{\\info{\\title Sanguo}{\\author Luo}}\n"
+       "{\\pard\\s1 " + "".join(f"\\'{b:02x}" for b in "第一回".encode("gbk")) + "\\par}\n"
+       + ("\\pard " + gbk_hex + " \\b bold\\b0\\par\n") * 20 + "}")
+(out / "sanguo.rtf").write_bytes(rtf.encode("ascii"))

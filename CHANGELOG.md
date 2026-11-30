@@ -12,6 +12,12 @@ crate is at `0.0.1` in the repository.
 
 ### Added
 
+- Word (DOCX), OpenDocument Text (ODT) and RTF documents, converted to EPUB
+  by the converter module (new crate `fumi-office`): headings as chapters and
+  contents, character formatting, lists, tables, links and bookmarks,
+  images, footnotes and endnotes, ruby, vertical writing, and RTF text in
+  legacy code pages.
+- OPDS: DOCX, ODT and RTF acquisition links.
 - Plain text in any language: the encoding is detected (UTF-8, UTF-16,
   GB18030/GBK, Big5, Shift_JIS, EUC-KR, windows-1252) and so is the language
   (Simplified/Traditional Chinese, Japanese, Korean, English and other

@@ -660,6 +660,7 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
         sections,
         toc: Package::toc_tree(&flat),
         resources: Vec::new(),
+        page_progression: String::new(),
     }
 }
 

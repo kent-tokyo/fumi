@@ -17,6 +17,9 @@ pub struct Package {
     pub toc: Vec<TocItem>,
     /// Images, stylesheets and other files referenced by the sections.
     pub resources: Vec<Resource>,
+    /// Page progression: `"rtl"` for right-to-left (vertical CJK books), or
+    /// empty for the default.
+    pub page_progression: String,
 }
 
 /// One content document.
@@ -155,7 +158,11 @@ impl Package {
             o.push_str(media_type(&r.path));
             o.push_str("\"/>\n");
         }
-        o.push_str("</manifest>\n<spine>\n");
+        if self.page_progression == "rtl" {
+            o.push_str("</manifest>\n<spine page-progression-direction=\"rtl\">\n");
+        } else {
+            o.push_str("</manifest>\n<spine>\n");
+        }
         for i in 0..self.sections.len() {
             o.push_str(&format!("<itemref idref=\"s{i}\"/>\n"));
         }
@@ -192,10 +199,12 @@ fn list(o: &mut String, items: &[TocItem]) {
     o.push_str("</ol>\n");
 }
 
-/// The start of an XHTML content document up to and including `<body>`.
-pub(crate) fn document_head(title: &str, lang: &str, css: &str) -> String {
+/// The start of an XHTML content document up to and including `<body>`,
+/// with the EPUB namespace declared (for `epub:type`).
+#[must_use]
+pub fn document_head(title: &str, lang: &str, css: &str) -> String {
     let mut o = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"",
     );
     if !lang.is_empty() {
         o.push_str(" lang=\"");
@@ -213,4 +222,4 @@ pub(crate) fn document_head(title: &str, lang: &str, css: &str) -> String {
 }
 
 /// The end of a content document.
-pub(crate) const DOCUMENT_TAIL: &str = "</body>\n</html>\n";
+pub const DOCUMENT_TAIL: &str = "</body>\n</html>\n";

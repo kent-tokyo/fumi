@@ -1437,7 +1437,7 @@ export class FumiReader extends HTMLElement {
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
    * @param {{ format?: string, position?: any, partial?: boolean | "auto" }} [options] format: "epub" |
-   *   "fb2" | "fb2-zip" | "mobi" | "aozora" | "aozora-zip" | "text" | "markdown" | "html" | "html-zip" | "comic" |
+   *   "fb2" | "fb2-zip" | "mobi" | "docx" | "odt" | "rtf" | "aozora" | "aozora-zip" | "text" | "markdown" | "html" | "html-zip" | "comic" |
    *   "cbr" | "cb7" | "pdf" (default: detected from the contents and the file name); position: where to start (default: the
    *   saved position, else the beginning); partial: for a URL, read an EPUB or
    *   CBZ in parts with range requests ("auto": when it is 16 MiB or more)

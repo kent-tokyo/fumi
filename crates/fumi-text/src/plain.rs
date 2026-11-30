@@ -597,6 +597,7 @@ impl PlainBook {
             sections,
             toc: Package::toc_tree(&flat),
             resources: Vec::new(),
+            page_progression: String::new(),
         }
     }
 }

@@ -1,0 +1,24 @@
+[package]
+name = "fumi-office"
+description = "Word (DOCX), OpenDocument (ODT) and RTF to EPUB 3 converters for the fumi reader."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["docx", "odt", "rtf", "epub", "reader"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+fumi-text.workspace = true
+quick-xml = "0.42"
+
+[dev-dependencies]
+fumi-epub.workspace = true

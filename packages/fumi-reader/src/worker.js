@@ -44,7 +44,7 @@ function loadArchive() {
 }
 
 /**
- * Converters from other e-book formats (FB2, MOBI, AZW3) to EPUB, in their own WASM
+ * Converters from other e-book formats (FB2, MOBI, AZW3, DOCX, ODT, RTF) to EPUB, in their own WASM
  * module as well.
  * @type {Promise<typeof import("./wasm/fumi_convert_wasm.js")> | null}
  */
@@ -469,6 +469,24 @@ const handlers = {
       }
       book = Book.openEpub(m.fb2ToEpub(text));
       return { id, ...metadata(book), format: "fb2" };
+    } else if (kind === "docx" || kind === "odt" || kind === "rtf") {
+      // Word, OpenDocument and RTF documents, converted to an EPUB.
+      const id = fingerprint(data);
+      const m = await loadConvert();
+      if (kind === "rtf") {
+        // RTF text in legacy code pages (GBK, Big5, Shift_JIS…).
+        /** @type {any} */ (globalThis).fumiDecode ??= (/** @type {string} */ label, /** @type {Uint8Array} */ bytes) => {
+          try {
+            return new TextDecoder(label).decode(bytes);
+          } catch {
+            return new TextDecoder("windows-1252").decode(bytes);
+          }
+        };
+        book = Book.openEpub(m.rtfToEpub(data));
+      } else {
+        book = Book.openEpub(kind === "docx" ? m.docxToEpub(data) : m.odtToEpub(data));
+      }
+      return { id, ...metadata(book), format: kind };
     } else if (kind === "mobi" || kind === "azw3" || kind === "azw") {
       const id = fingerprint(data);
       const m = await loadConvert();
