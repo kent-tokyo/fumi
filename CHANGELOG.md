@@ -10,6 +10,31 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.2] - 2026-11-30
+
+### Fixed
+
+- iPhone and iPad (and Safari on the Mac): tapping or swiping a book did
+  nothing, so pages did not turn and the menu did not open. WebKit runs no
+  event listeners in a frame sandboxed without `allow-scripts`; the section
+  frame now allows scripts, while the book's own scripts are still removed and
+  a content security policy blocks anything left (`script-src 'none'`). Nested
+  frames, plug-ins and `<meta http-equiv>` are removed from book content too.
+- Taps on plain text are detected from touch events, since iOS Safari sends no
+  click for them.
+
+### Added
+
+- A small ⋯ menu button, always shown with `controls`, so the menu can be found
+  without knowing to tap the middle of the page.
+- Display settings behind an **Aa** button; on narrow screens they open as a
+  bottom sheet. Touch targets are at least 44 px on touch screens, and the bars
+  keep clear of the notch and home indicator.
+- Japanese labels for the built-in controls, chosen from the browser's
+  language or the new `ui-lang` attribute.
+- The demo page folds its extra controls behind "More" on phones.
+- Phone tests (`test/mobile.mjs`) in Chromium and WebKit with touch.
+
 ## [fumi-reader 0.1.1] - 2026-11-30
 
 ### Added
@@ -205,7 +230,8 @@ First release of `fumi-reader` on npm, with everything below.
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.1...HEAD
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.2...HEAD
+[fumi-reader 0.1.2]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.1...fumi-reader-v0.1.2
 [fumi-reader 0.1.1]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...fumi-reader-v0.1.1
 [fumi-reader 0.1.0]: https://github.com/kent-tokyo/fumi/commits/fumi-reader-v0.1.0
 [#2]: https://github.com/kent-tokyo/fumi/pull/2
