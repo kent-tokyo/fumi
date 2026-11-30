@@ -35,7 +35,8 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 /// (a ZIP containing a `.txt`), `"html-zip"` (a ZIP containing an HTML
 /// book: Project Gutenberg `-h.zip`, calibre HTMLZ), `"comic"` (a ZIP of
 /// images), `"docx"`, `"odt"`, `"zip"` (any other ZIP), `"pdf"`, `"cbr"`,
-/// `"cb7"`, `"mobi"` (MOBI, AZW, AZW3), `"rtf"`, `"html"` or `"text"`.
+/// `"cb7"`, `"mobi"` (MOBI, AZW, AZW3), `"palmdoc"` (PalmDOC or zTXT text),
+/// `"chm"`, `"umd"`, `"tcr"`, `"rtf"`, `"html"` or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -52,9 +53,29 @@ pub fn detect(bytes: &[u8]) -> String {
     if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
         return "cb7".into();
     }
-    // PalmDB type of Mobipocket and Kindle books.
-    if matches!(bytes.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd")) {
-        return "mobi".into();
+    // PalmDB type of Mobipocket and Kindle books. Plain PalmDOC books say
+    // TEXtREAd too, without a MOBI header in record 0.
+    match bytes.get(60..68) {
+        Some(b"BOOKMOBI") => return "mobi".into(),
+        Some(b"TEXtREAd") => {
+            let record0 = bytes
+                .get(78..82)
+                .map(|o| u32::from_be_bytes([o[0], o[1], o[2], o[3]]) as usize);
+            let mobi = record0.and_then(|r| bytes.get(r + 16..r + 20)) == Some(b"MOBI");
+            return if mobi { "mobi" } else { "palmdoc" }.into();
+        }
+        Some(b"zTXTGPlm") => return "palmdoc".into(),
+        _ => {}
+    }
+    // Older formats, converted by the separate legacy module.
+    if bytes.starts_with(b"ITSF") {
+        return "chm".into();
+    }
+    if bytes.starts_with(&[0x89, 0x9B, 0x9A, 0xDE]) {
+        return "umd".into();
+    }
+    if bytes.starts_with(b"!!8-Bit!!") {
+        return "tcr".into();
     }
     if !bytes.starts_with(b"PK\x03\x04") {
         return if fumi_fb2::is_fb2(bytes) {
@@ -845,6 +866,17 @@ mod tests {
         );
         assert_eq!(detect(&odt), "odt");
         assert_eq!(detect(b"{\\rtf1\\ansi hello}"), "rtf");
+        assert_eq!(detect(b"ITSF\x03\0\0\0"), "chm");
+        assert_eq!(detect(&[0x89, 0x9B, 0x9A, 0xDE, b'#']), "umd");
+        assert_eq!(detect(b"!!8-Bit!!"), "tcr");
+        let mut pdb = vec![0u8; 120];
+        pdb[60..68].copy_from_slice(b"TEXtREAd");
+        pdb[78..82].copy_from_slice(&86u32.to_be_bytes());
+        assert_eq!(detect(&pdb), "palmdoc");
+        pdb[86 + 16..86 + 20].copy_from_slice(b"MOBI");
+        assert_eq!(detect(&pdb), "mobi");
+        pdb[60..68].copy_from_slice(b"zTXTGPlm");
+        assert_eq!(detect(&pdb), "palmdoc");
         assert_eq!(text_language("這個們說"), "");
         assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
         assert_eq!(detect(b"Rar!\x1a\x07\x01\x00"), "cbr");

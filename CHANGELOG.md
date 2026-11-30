@@ -12,6 +12,12 @@ crate is at `0.0.1` in the repository.
 
 ### Added
 
+- Older formats, converted by a new WASM module loaded only when one is
+  opened (new crates `fumi-legacy` and `fumi-legacy-wasm`): CHM (compiled HTML
+  help, LZX-compressed, with its contents and legacy encodings), UMD (Chinese
+  mobile books, with chapters and cover), and PalmDOC / zTXT `.pdb` and TCR
+  text, read like plain text. Plain PalmDOC books were previously opened as
+  MOBI and lost their line breaks.
 - Word (DOCX), OpenDocument Text (ODT) and RTF documents, converted to EPUB
   by the converter module (new crate `fumi-office`): headings as chapters and
   contents, character formatting, lists, tables, links and bookmarks,

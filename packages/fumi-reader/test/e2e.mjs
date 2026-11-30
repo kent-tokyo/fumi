@@ -1492,6 +1492,34 @@ const settle = () => page.waitForTimeout(600);
   check("rtf paragraph decoded with bold", /^话说天下大势，分久必合，合久必分。 ?bold$/.test(p.text || "") && p.bold === "bold", JSON.stringify(p));
 }
 
+// 22b4. Older formats: PalmDOC, TCR, UMD and CHM, by the legacy module.
+{
+  const pdb = await open("expectations.pdb");
+  check("palmdoc title from the database name, chapters", pdb.meta.format === "palmdoc" && pdb.meta.title === "Great Expectations" && pdb.meta.language === "en" && pdb.meta.toc.map((t) => t.label).join("|") === "CHAPTER I|CHAPTER II", JSON.stringify({ format: pdb.meta.format, title: pdb.meta.title, language: pdb.meta.language, toc: pdb.meta.toc }));
+  const para = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")?.textContent);
+  check("palmdoc windows-1252 text joined into paragraphs", /^My father's family name .* Pip\. Café\.$/.test(para || ""), para);
+
+  const tcr = await open("fables.tcr");
+  const tcrText = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body.textContent);
+  check("tcr phrases expanded", tcr.meta.format === "tcr" && /A hungry fox saw some grapes hanging from the vine\./.test(tcrText || ""), JSON.stringify({ format: tcr.meta.format, text: tcrText?.slice(0, 120) }));
+
+  const umd = await open("sanguo.umd");
+  check("umd metadata and chapters", umd.meta.format === "umd" && umd.meta.title === "三国演义" && umd.meta.author === "罗贯中" && umd.meta.language === "zh-Hans" && umd.meta.toc.map((t) => t.label).join("|") === "第一回|第二回", JSON.stringify({ format: umd.meta.format, title: umd.meta.title, author: umd.meta.author, language: umd.meta.language, toc: umd.meta.toc }));
+  const umdP = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")?.textContent);
+  check("umd text", /^话说天下大势/.test(umdP || ""), umdP);
+
+  const chm = await open("guide.chm");
+  check("chm metadata and contents", chm.meta.format === "chm" && chm.meta.title === "帮助手册" && chm.meta.language === "zh-Hans" && chm.meta.toc.map((t) => t.label).join("|") === "第一章|第二章" && chm.meta.sections.length === 2, JSON.stringify({ format: chm.meta.format, title: chm.meta.title, language: chm.meta.language, toc: chm.meta.toc, n: chm.meta.sections.length }));
+  await page.waitForTimeout(300);
+  const page1 = await reader(() => {
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const img = d.querySelector("img");
+    const h1 = d.querySelector("h1");
+    return { p: d.querySelector("p")?.textContent, img: !!img && img.complete && img.naturalWidth > 0, color: h1 ? getComputedStyle(h1).color : "" };
+  });
+  check("chm GBK page with its image and stylesheet", page1.p === "这是第一章的内容。" && page1.img && page1.color === "rgb(200, 0, 0)", JSON.stringify(page1));
+}
+
 // 22c. MOBI 6 and KF8 (AZW3), converted to EPUB by the converter module.
 {
   const mobi = await open("tale.mobi");

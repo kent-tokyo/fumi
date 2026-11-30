@@ -288,6 +288,11 @@ const FORMATS = /** @type {Record<string, string>} */ ({
   "application/vnd.oasis.opendocument.text": "odt",
   "application/rtf": "rtf",
   "text/rtf": "rtf",
+  "application/vnd.ms-htmlhelp": "chm",
+  "application/x-chm": "chm",
+  "application/vnd.palm": "palmdoc",
+  "application/x-palm-database": "palmdoc",
+  "application/x-umd": "umd",
   "text/x-markdown": "markdown",
 });
 
@@ -306,7 +311,7 @@ export function formatOf(type) {
  * @param {Publication} pub
  */
 export function bestAcquisition(pub) {
-  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "docx", "odt", "rtf", "text", "markdown"];
+  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "docx", "odt", "rtf", "chm", "umd", "palmdoc", "text", "markdown"];
   const rank = (/** @type {Link} */ l) => {
     const f = formatOf(l.type);
     const i = f ? order.indexOf(f) : -1;

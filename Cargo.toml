@@ -23,6 +23,7 @@ fumi-fb2 = { path = "crates/fumi-fb2", version = "0.0.1" }
 fumi-mobi = { path = "crates/fumi-mobi", version = "0.0.1" }
 fumi-text = { path = "crates/fumi-text", version = "0.0.1", default-features = false }
 fumi-office = { path = "crates/fumi-office", version = "0.0.1" }
+fumi-legacy = { path = "crates/fumi-legacy", version = "0.0.1" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

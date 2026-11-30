@@ -1,0 +1,27 @@
+[package]
+name = "fumi-legacy"
+description = "Older e-book formats for the fumi reader: CHM (compiled HTML), UMD, PalmDOC and zTXT, and TCR, converted to EPUB 3 or plain text."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["chm", "umd", "palmdoc", "ebook", "reader"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+fumi-text.workspace = true
+fumi-mobi.workspace = true
+lzxd = "0.2"
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+
+[dev-dependencies]
+fumi-epub.workspace = true
+lzxc = "0.2"
