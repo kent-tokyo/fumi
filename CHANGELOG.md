@@ -55,7 +55,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
   files rebuilt from their skeleton and fragment tables with `kindle:pos`,
   `kindle:embed` and `kindle:flow` resolved; MOBI 6 split at page breaks
   with `filepos` links and `recindex` images; contents from the NCX index;
-  encrypted books rejected ([#MOBI]).
+  encrypted books rejected ([#22]).
 
 #### WebAssembly and `<fumi-reader>`
 
@@ -123,7 +123,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
   such as windows-1251) open as EPUBs, converted by a separate WASM module
   (`fumi-convert-wasm`) fetched only when one is opened ([#20]).
 - MOBI, AZW and AZW3 books open as EPUBs, converted by the same module
-  ([#MOBI]).
+  ([#22]).
 - `spreadShift`: two-page spreads can pair one page later (the cover joins
   page 2), for scans whose spreads come out split; remembered per book, with
   a "Page pairs" row in the display settings ([#18]).
@@ -182,3 +182,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
+[#22]: https://github.com/kent-tokyo/fumi/pull/22
