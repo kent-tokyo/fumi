@@ -495,6 +495,56 @@ fn le64(d: &[u8], at: usize) -> Result<u64, ZipError> {
         .ok_or(ZipError::Malformed("truncated"))
 }
 
+/// Writes an uncompressed ZIP of `(name, data)` files, or `None` when it
+/// would exceed the classic ZIP limits (4 GiB, 65535 entries). CRCs are left
+/// zero: [`ZipArchive`] does not check them.
+pub fn write_stored<N: AsRef<str>, B: AsRef<[u8]>>(files: &[(N, B)]) -> Option<Vec<u8>> {
+    let total: usize = files
+        .iter()
+        .map(|(n, d)| 2 * n.as_ref().len() + d.as_ref().len() + 76)
+        .sum();
+    if total > u32::MAX as usize || files.len() > u16::MAX as usize {
+        return None;
+    }
+    let mut out = Vec::with_capacity(total + 22);
+    let mut central = Vec::new();
+    for (name, data) in files {
+        let (name, data) = (name.as_ref(), data.as_ref());
+        let offset = out.len() as u32;
+        let size = (data.len() as u32).to_le_bytes();
+        let fields = |h: &mut Vec<u8>| {
+            h.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            h.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
+            h.extend_from_slice(&[0; 2]); // stored
+            h.extend_from_slice(&[0; 8]); // time, date, crc
+            h.extend_from_slice(&size);
+            h.extend_from_slice(&size);
+            h.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            h.extend_from_slice(&[0; 2]); // extra
+        };
+        out.extend_from_slice(b"PK\x03\x04");
+        fields(&mut out);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        central.extend_from_slice(b"PK\x01\x02");
+        central.extend_from_slice(&20u16.to_le_bytes()); // made by
+        fields(&mut central);
+        central.extend_from_slice(&[0; 10]); // comment, disk, attrs
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let cd_offset = out.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(b"PK\x05\x06");
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&[0; 2]);
+    Some(out)
+}
+
 /// Test helper: builds a ZIP archive in memory.
 #[doc(hidden)]
 pub mod testing {

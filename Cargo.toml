@@ -19,6 +19,7 @@ fumi-epub = { path = "crates/fumi-epub", version = "0.0.1" }
 fumi-aozora = { path = "crates/fumi-aozora", version = "0.0.1" }
 fumi-comic = { path = "crates/fumi-comic", version = "0.0.1" }
 fumi-archive = { path = "crates/fumi-archive", version = "0.0.1" }
+fumi-fb2 = { path = "crates/fumi-fb2", version = "0.0.1" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

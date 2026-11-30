@@ -1,0 +1,23 @@
+[package]
+name = "fumi-fb2"
+description = "FictionBook (FB2) to XHTML converter for the fumi reader."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["fb2", "fictionbook", "ebook", "reader", "xhtml"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+quick-xml = "0.42"
+
+[dev-dependencies]
+fumi-epub.workspace = true
