@@ -31,7 +31,7 @@ impl PdfBook {
     pub fn open_sparse(size: f64, ranges: &[f64], bytes: &[u8]) -> Result<PdfBook, JsError> {
         let mut chunks = Vec::new();
         let mut at = 0usize;
-        for pair in ranges.chunks_exact(2) {
+        for pair in ranges.as_chunks::<2>().0 {
             let n = (pair[1] - pair[0]).max(0.0) as usize;
             let Some(src) = bytes.get(at..at + n) else {
                 return Err(JsError::new("range outside the bytes"));
