@@ -318,3 +318,59 @@ frag_idx = indx([[6, 2, 1, 0], [0, 0, 0, 1]], frag_entries)
 recs = [mobi_header(len(text), 8, 2, [(100, b"Herman Melville"), (503, b"Moby-Dick"), (524, b"en")], fdst=3, fdst_count=2, ncx=8, frag=6, skel=4),
         text, png(60, 40, (40, 120, 160)), fdst] + skel_idx + frag_idx + ncx
 (out / "moby.azw3").write_bytes(palmdb(b"BOOKMOBI", recs))
+
+# OPDS catalogs: Atom (navigation, acquisition with paging, OpenSearch) and OPDS 2 JSON.
+opds = out / "opds"
+opds.mkdir(exist_ok=True)
+(opds / "cover.png").write_bytes(png(48, 72, (90, 60, 140)))
+A = 'xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:thr="http://purl.org/syndication/thread/1.0" xmlns:dc="http://purl.org/dc/terms/"'
+NAV = "application/atom+xml;profile=opds-catalog;kind=navigation"
+ACQF = "application/atom+xml;profile=opds-catalog;kind=acquisition"
+(opds / "root.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:root</id><title>Test Library</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="self" href="root.xml" type="{NAV}"/><link rel="start" href="root.xml" type="{NAV}"/>
+<link rel="search" href="osd.xml" type="application/opensearchdescription+xml"/>
+<entry><title>New books</title><id>urn:fumi:new</id><updated>2026-01-01T00:00:00Z</updated><content type="text">Recently added</content>
+<link rel="subsection" href="new.xml" type="{ACQF}" thr:count="3"/></entry>
+<entry><title>OPDS 2 shelf</title><id>urn:fumi:json</id><updated>2026-01-01T00:00:00Z</updated>
+<link rel="subsection" href="feed.json" type="application/opds+json"/></entry>
+</feed>""", encoding="utf-8")
+def acq_entry(title, author, href, typ, summary):
+    return f"""<entry><title>{title}</title><id>urn:fumi:{title}</id><updated>2026-01-01T00:00:00Z</updated><author><name>{author}</name></author>
+<dc:language>en</dc:language><summary>{summary}</summary>
+<link rel="http://opds-spec.org/image/thumbnail" href="cover.png" type="image/png"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="{href}" type="{typ}"/></entry>"""
+(opds / "new.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:new</id><title>New books</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="next" href="page2.xml" type="{ACQF}"/>
+{acq_entry("Eugene Onegin", "Alexander Pushkin", "../onegin.fb2", "application/x-fictionbook+xml", "A novel in verse.")}
+<entry><title>A Tale of Two Cities</title><id>urn:fumi:tale</id><updated>2026-01-01T00:00:00Z</updated><author><name>Charles Dickens</name></author>
+<link rel="http://opds-spec.org/acquisition/buy" href="https://example.invalid/buy" type="text/html"/>
+<link rel="http://opds-spec.org/acquisition" href="../tale.mobi" type="application/x-mobipocket-ebook"/>
+<link rel="http://opds-spec.org/acquisition" href="../horizontal.epub" type="application/epub+zip"/></entry>
+</feed>""", encoding="utf-8")
+(opds / "page2.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:new2</id><title>New books (2)</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="previous" href="new.xml" type="{ACQF}"/>
+{acq_entry("Neko", "Natsume Soseki", "../neko_ruby.zip", "application/zip", "")}
+</feed>""", encoding="utf-8")
+(opds / "osd.xml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><ShortName>Test</ShortName>
+<Url type="text/html" template="https://example.invalid/?q={searchTerms}"/>
+<Url type="application/atom+xml;profile=opds-catalog" template="search.xml?q={searchTerms}&amp;page={startPage?}"/>
+</OpenSearchDescription>""", encoding="utf-8")
+(opds / "search.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:search</id><title>Search results</title><updated>2026-01-01T00:00:00Z</updated>
+{acq_entry("Moby-Dick", "Herman Melville", "../moby.azw3", "application/x-mobi8-ebook", "Call me Ishmael.")}
+</feed>""", encoding="utf-8")
+import json
+(opds / "feed.json").write_text(json.dumps({
+    "metadata": {"title": "OPDS 2 shelf"},
+    "links": [{"rel": "self", "href": "feed.json", "type": "application/opds+json"},
+              {"rel": "search", "href": "search.xml{?query}", "type": "application/atom+xml", "templated": True}],
+    "navigation": [{"href": "new.xml", "title": "New books", "type": ACQF}],
+    "groups": [{"metadata": {"title": "Featured"}, "publications": [{
+        "metadata": {"title": "縦書きテスト", "author": [{"name": "fumi"}], "language": "ja", "description": "<p>Vertical <b>EPUB</b></p>"},
+        "links": [{"rel": "http://opds-spec.org/acquisition/open-access", "href": "../vertical.epub", "type": "application/epub+zip"}],
+        "images": [{"href": "cover.png", "type": "image/png", "width": 48}]}]}],
+}), encoding="utf-8")

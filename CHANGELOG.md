@@ -159,6 +159,10 @@ Nothing has been published to crates.io or npm yet; every crate and the
   in a new tab, only `http(s):` and `mailto:`; in-document links go to their
   page). Each page's text and links are exposed to screen readers. Stand-in
   fonts a page needs are fetched before it is drawn ([#21]).
+- `<fumi-catalog>` (`fumi-reader/catalog`): OPDS 1.x and 2.0 catalogs with
+  navigation, shelves, paging, OpenSearch and templated search, opening a
+  book's best format in a `<fumi-reader>`; `loadCatalog()`, `parseOpds()`
+  and `searchUrl()` for custom catalog UIs ([#24]).
 
 ### Changed
 
@@ -196,3 +200,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
 [#21]: https://github.com/kent-tokyo/fumi/pull/21
 [#22]: https://github.com/kent-tokyo/fumi/pull/22
+[#24]: https://github.com/kent-tokyo/fumi/pull/24

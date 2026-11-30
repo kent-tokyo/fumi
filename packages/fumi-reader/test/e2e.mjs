@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf" };
+const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf", ".xml": "application/atom+xml", ".json": "application/opds+json" };
 // Range requests, logged per file, for books read in parts.
 const ranges = [];
 const server = http.createServer(async (req, res) => {
@@ -1427,6 +1427,84 @@ const settle = () => page.waitForTimeout(600);
   check("azw3 is searchable", hits.length > 0 && hits[0].section === 1, `${hits.length}`);
 }
 
+// 22d. OPDS catalogs: navigation, paging, OpenSearch, OPDS 2, opening books.
+{
+  await page.goto(`${base}/demo/catalog.html?src=${encodeURIComponent(`${base}/test/fixtures/opds/root.xml`)}`);
+  const cat = (fn, arg) => page.evaluate(fn, arg);
+  const shown = () => cat(() => {
+    const c = document.getElementById("catalog");
+    const r = c.shadowRoot;
+    return {
+      title: r.querySelector(".title").textContent,
+      nav: [...r.querySelectorAll(".nav a")].map((a) => a.firstChild.textContent),
+      pubs: [...r.querySelectorAll(".pub .title")].map((t) => t.textContent),
+      buttons: [...r.querySelectorAll(".pub button")].map((b) => b.textContent),
+      back: !r.querySelector(".back").hidden,
+      next: !r.querySelector(".next").hidden,
+      prev: !r.querySelector(".prev").hidden,
+      search: !r.querySelector(".search").hidden,
+      status: r.querySelector(".status").textContent,
+    };
+  });
+  const loaded = () => cat(() => new Promise((res) => {
+    document.getElementById("catalog").addEventListener("fumi-catalog-load", () => res(true), { once: true });
+    setTimeout(() => res(false), 5000);
+  }));
+  await page.waitForFunction(() => document.getElementById("catalog").catalog !== null, null, { timeout: 5000 }).catch(() => {});
+  let v = await shown();
+  check("opds root: navigation entries and search", v.title === "Test Library" && v.nav.join("|") === "New books|OPDS 2 shelf" && v.search && !v.back, JSON.stringify(v));
+  let wait = loaded();
+  await page.locator("fumi-catalog .nav a").first().click();
+  await wait;
+  v = await shown();
+  check("opds acquisition feed: publications, formats, paging", v.title === "New books" && v.pubs.join("|") === "Eugene Onegin|A Tale of Two Cities" && v.buttons.join("|") === "Read|Read|MOBI" && v.back && v.next && !v.prev, JSON.stringify(v));
+  wait = loaded();
+  await page.locator("fumi-catalog .next").click();
+  await wait;
+  v = await shown();
+  check("opds next page", v.pubs.join("|") === "Neko" && v.prev, JSON.stringify(v));
+  wait = loaded();
+  await page.locator("fumi-catalog .back").click();
+  await wait;
+  // The EPUB is preferred over the MOBI of the same book.
+  const opened = await cat(async () => {
+    const r = document.getElementById("reader");
+    const ev = new Promise((res) => document.getElementById("catalog").addEventListener("fumi-catalog-open", (e) => res(e.detail.url), { once: true }));
+    const ready = new Promise((res) => r.addEventListener("fumi-relocate", () => res(true), { once: true }));
+    const buttons = [...document.getElementById("catalog").shadowRoot.querySelectorAll(".pub button")];
+    buttons[1].click();
+    const url = await ev;
+    await ready;
+    return { url, title: r.book?.title, format: r.book?.format };
+  });
+  check("opds Read opens the best format in the reader", opened.url.endsWith("/horizontal.epub") && opened.format === "epub", JSON.stringify(opened));
+  wait = loaded();
+  await page.locator("fumi-catalog input[type=search]").fill("whale");
+  await page.locator("fumi-catalog .search button").click();
+  await wait;
+  v = await shown();
+  const searched = await cat(() => document.getElementById("catalog").catalog.url);
+  check("opds OpenSearch template", v.title === "Search results" && v.pubs.join("|") === "Moby-Dick" && /search\.xml\?q=whale&page=$/.test(searched), searched + " " + JSON.stringify(v));
+  await cat(() => document.getElementById("catalog").load(new URL("../test/fixtures/opds/feed.json", location.href).href));
+  v = await shown();
+  const json = await cat(() => {
+    const c = document.getElementById("catalog").catalog;
+    return { groups: c.groups.map((g) => g.title), summary: c.groups[0].publications[0].summary, search: c.search };
+  });
+  check("opds 2 json: navigation, groups, templated search", v.title === "OPDS 2 shelf" && v.nav.join("|") === "New books" && v.pubs.join("|") === "縦書きテスト" && json.groups.join() === "Featured" && json.summary === "Vertical EPUB" && json.search?.templated, JSON.stringify({ v, json }));
+  const url2 = await cat(async () => {
+    const m = await import("../dist/fumi-catalog.js");
+    return m.searchUrl(document.getElementById("catalog").catalog, "a b");
+  });
+  check("opds 2 search URL from the template", url2.endsWith("/opds/search.xml?query=a%20b"), url2);
+  const bad = await cat(async () => {
+    const c = document.getElementById("catalog");
+    await c.load(new URL("../test/fixtures/opds/osd.xml", location.href).href).catch(() => {});
+    return c.shadowRoot.querySelector(".status").textContent;
+  });
+  check("opds load errors are shown", /Could not load the catalog: not an OPDS feed/.test(bad), bad);
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {
@@ -1453,6 +1531,10 @@ const settle = () => page.waitForTimeout(600);
       }
       check(`no accessibility violations (${file}${theme ? `, ${theme}` : ""})`, found.length === 0, [...new Set(found)].join(" | "));
     }
+    await page.goto(`${base}/demo/catalog.html?src=${encodeURIComponent(`${base}/test/fixtures/opds/new.xml`)}`);
+    await page.waitForFunction(() => document.getElementById("catalog").catalog !== null, null, { timeout: 5000 }).catch(() => {});
+    const found = await audit();
+    check("no accessibility violations (catalog)", found.length === 0, [...new Set(found)].join(" | "));
   }
   await open("horizontal.epub");
   const tabs = await page.evaluate(async () => {

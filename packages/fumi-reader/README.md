@@ -250,6 +250,39 @@ text meets WCAG AA contrast in the light, sepia and dark themes. The browser
 tests check the reader and its panels with axe-core. Put `<fumi-reader>`
 inside your page's `<main>` (or another landmark).
 
+## OPDS catalogs
+
+`<fumi-catalog>` browses an OPDS catalog, OPDS 1.x (Atom) or OPDS 2.0
+(JSON), and opens the chosen book in a reader:
+
+```html
+<script type="module" src="fumi-catalog.js"></script>
+<fumi-catalog src="https://example.org/opds" reader="reader"></fumi-catalog>
+<fumi-reader id="reader" controls></fumi-reader>
+```
+
+It lists navigation entries, publications (cover, authors, summary and one
+button per format the reader opens, the best first: EPUB, FB2, MOBI, comics,
+PDF), grouped shelves, next and previous pages, and search through
+OpenSearch descriptions or templated links. Feeds that have no search of
+their own keep the one from where they were reached. Back returns to the
+previous feed.
+
+- `src`: the catalog; `reader`: id of the `<fumi-reader>` that opens books;
+  `credentials`: the fetch credentials mode (for example `include`).
+- `load(url)`, `back()`, `search(terms)`, `open(publication, link?)` and
+  the `catalog` property.
+- Events: `fumi-catalog-load` (`{ catalog }`), `fumi-catalog-open`
+  (cancelable, `{ url, format, publication, link }`: cancel it to open the
+  book another way) and `fumi-catalog-error` (`{ error }`).
+- The same module exports `loadCatalog()`, `parseOpds()`, `searchUrl()`,
+  `searchCatalog()`, `bestAcquisition()` and `formatOf()` for embedders who
+  build their own catalog UI.
+
+The page must be able to fetch the catalog and its books: a catalog on
+another origin has to allow CORS. Buy and subscribe links are not offered.
+`demo/catalog.html?src=…` shows a catalog next to a reader.
+
 ## Saving the reading position
 
 The reader remembers where each book was left and reopens it there. The
