@@ -69,9 +69,9 @@ pub(crate) fn read<'a>(
     let tags: Vec<[u8; 4]> = tagx
         .get(12..tagx_len.min(tagx.len()))
         .unwrap_or(&[])
-        .chunks_exact(4)
-        .map(|c| [c[0], c[1], c[2], c[3]])
-        .collect();
+        .as_chunks::<4>()
+        .0
+        .to_vec();
     let cncx: Vec<&[u8]> = (0..ncncx)
         .filter_map(|i| records.get(at + 1 + count + i).copied())
         .collect();
