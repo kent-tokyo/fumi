@@ -73,7 +73,7 @@ jobs:
       - name: Browser tests (Chromium)
         working-directory: packages/fumi-reader
         run: |
-          npm install --no-save --no-package-lock playwright
+          npm install --no-save --no-package-lock playwright axe-core
           npx playwright install --with-deps chromium
           python3 test/make_fixtures.py
           cargo run -p fumi-archive --example fixtures -- test/fixtures

@@ -224,6 +224,18 @@ menu on the `fumi-selection` and `fumi-highlight-click` events. Highlights
 are saved with the reading position (below) and survive font size and
 window changes.
 
+## Accessibility
+
+The reader is a region named after the open book, and the book's pages are
+real HTML in a titled frame, so screen readers read the text as it is laid
+out. Comic and PDF pages are named "Page N". Page turns are announced through
+the status line (a polite live region; hidden with `no-status`). The built-in
+controls are buttons and form fields with names, the panel tabs follow the
+ARIA tab pattern (arrow keys, Home, End), dialogs close with Escape, and muted
+text meets WCAG AA contrast in the light, sepia and dark themes. The browser
+tests check the reader and its panels with axe-core. Put `<fumi-reader>`
+inside your page's `<main>` (or another landmark).
+
 ## Saving the reading position
 
 The reader remembers where each book was left and reopens it there. The

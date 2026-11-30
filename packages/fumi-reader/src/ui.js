@@ -50,11 +50,13 @@ const STYLE = `
 :host([data-ui-open]) .bar { transform: none; opacity: 1; pointer-events: auto; }
 .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; padding: 0 4px; }
 .slider { flex: 1; min-width: 0; accent-color: var(--fumi-color, #111); }
-.pct { min-width: 7em; text-align: end; color: var(--fumi-muted, #888); font-variant-numeric: tabular-nums; }
+.pct { min-width: 7em; text-align: end; color: var(--fumi-muted, #5f5f5f); font-variant-numeric: tabular-nums; }
 .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(360px, 88%); z-index: 3; display: flex; flex-direction: column;
   background: var(--ui-bg); border-right: 1px solid var(--ui-line); box-shadow: 4px 0 24px rgba(0,0,0,.12); }
 .panel[hidden], .settings[hidden], .settings label[hidden] { display: none; }
 .tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--ui-line); }
+.tablist { display: flex; gap: 2px; flex-wrap: wrap; }
+.ui button[aria-selected="true"] { background: var(--ui-line); }
 .tabs .close { margin-left: auto; }
 .pane { flex: 1; overflow: auto; padding: 4px 6px 12px; }
 .pane[hidden] { display: none; }
@@ -67,15 +69,15 @@ const STYLE = `
   border-radius: 3px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .pages img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pages button.current .thumb { outline: 2px solid #3b82f6; outline-offset: 2px; }
-.pages small { color: var(--fumi-muted, #888); font-variant-numeric: tabular-nums; }
+.pages small { color: var(--fumi-muted, #5f5f5f); font-variant-numeric: tabular-nums; }
 .toc button.current { font-weight: 700; }
 .marks li > div { display: flex; align-items: start; }
 .marks .go { flex: 1; min-width: 0; }
-.marks small, .results small { display: block; color: var(--fumi-muted, #888); }
-.empty { color: var(--fumi-muted, #888); padding: 12px 8px; }
+.marks small, .results small { display: block; color: var(--fumi-muted, #5f5f5f); }
+.empty { color: var(--fumi-muted, #5f5f5f); padding: 12px 8px; }
 .search form { display: flex; gap: 6px; padding: 4px 2px 8px; }
 .search input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--fumi-background, #fff); }
-.count { color: var(--fumi-muted, #888); padding: 0 8px 6px; }
+.count { color: var(--fumi-muted, #5f5f5f); padding: 0 8px 6px; }
 .results mark { background: rgba(255, 196, 0, .55); color: inherit; border-radius: 2px; }
 .settings { position: absolute; top: 48px; right: 8px; z-index: 3; width: 260px; padding: 12px; display: grid; gap: 10px;
   background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
@@ -102,7 +104,7 @@ const STYLE = `
 .notes .go { flex: 1; min-width: 0; border-inline-start: 4px solid var(--c); border-radius: 0 6px 6px 0; }
 .notes .quote { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .notes .memo { display: block; margin-top: 2px; white-space: pre-wrap; }
-.notes small { display: block; color: var(--fumi-muted, #888); }
+.notes small { display: block; color: var(--fumi-muted, #5f5f5f); }
 `;
 
 export class Controls {
@@ -132,19 +134,20 @@ export class Controls {
   <span class="pct"></span>
 </div>
 <div class="panel" hidden role="dialog" aria-label="Contents">
-  <div class="tabs" role="tablist">
-    <button role="tab" data-tab="toc">Contents</button>
-    <button role="tab" data-tab="pages" hidden>Pages</button>
-    <button role="tab" data-tab="marks">Bookmarks</button>
-    <button role="tab" data-tab="notes">Highlights</button>
-    <button role="tab" data-tab="search">Search</button>
+  <div class="tabs">
+    <div class="tablist" role="tablist" aria-label="Panels">
+      ${["toc:Contents", "pages:Pages", "marks:Bookmarks", "notes:Highlights", "search:Search"].map((t) => {
+        const [k, label] = t.split(":");
+        return `<button role="tab" data-tab="${k}" id="tab-${k}" aria-controls="pane-${k}" aria-selected="false" tabindex="-1"${k === "pages" ? " hidden" : ""}>${label}</button>`;
+      }).join("")}
+    </div>
     <button class="close" aria-label="Close">${icon("close")}</button>
   </div>
-  <div class="pane toc" data-pane="toc"></div>
-  <div class="pane pages" data-pane="pages"></div>
-  <div class="pane marks" data-pane="marks"></div>
-  <div class="pane notes" data-pane="notes"></div>
-  <div class="pane search" data-pane="search">
+  <div class="pane toc" data-pane="toc" id="pane-toc" role="tabpanel" aria-labelledby="tab-toc"></div>
+  <div class="pane pages" data-pane="pages" id="pane-pages" role="tabpanel" aria-labelledby="tab-pages"></div>
+  <div class="pane marks" data-pane="marks" id="pane-marks" role="tabpanel" aria-labelledby="tab-marks"></div>
+  <div class="pane notes" data-pane="notes" id="pane-notes" role="tabpanel" aria-labelledby="tab-notes"></div>
+  <div class="pane search" data-pane="search" id="pane-search" role="tabpanel" aria-labelledby="tab-search">
     <form><input type="search" placeholder="Search this book" aria-label="Search this book" enterkeyhint="search"></form>
     <div class="count" aria-live="polite"></div>
     <ol class="results"></ol>
@@ -197,6 +200,20 @@ export class Controls {
     });
 
     ui.addEventListener("click", (e) => this.#onClick(e));
+    $(".tablist").addEventListener("keydown", (e) => {
+      const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+      if (!keys.includes(e.key)) return;
+      // Keep the reader from turning pages.
+      e.preventDefault();
+      e.stopPropagation();
+      const tabs = /** @type {HTMLElement[]} */ ([...this.panel.querySelectorAll("[data-tab]:not([hidden])")]);
+      const i = tabs.indexOf(/** @type {HTMLElement} */ (e.target));
+      const n = tabs.length;
+      const j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + n) % n;
+      const next = tabs[j];
+      this.openPanel(/** @type {any} */ (next.dataset.tab));
+      next.focus();
+    });
     this.slider.addEventListener("input", () => this.#showPct(Number(this.slider.value) / 1000));
     this.slider.addEventListener("change", () => reader.goToProgress(Number(this.slider.value) / 1000));
     $(".search form").addEventListener("submit", (e) => {
@@ -299,13 +316,16 @@ export class Controls {
     this.settings.hidden = true;
     this.panel.hidden = false;
     for (const b of this.panel.querySelectorAll("[data-tab]")) {
-      b.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (b).dataset.tab === tab));
-      b.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (b).dataset.tab === tab));
+      const on = /** @type {HTMLElement} */ (b).dataset.tab === tab;
+      b.setAttribute("aria-selected", String(on));
+      // One tab stop for the tab list; arrow keys move between tabs.
+      b.setAttribute("tabindex", on ? "0" : "-1");
     }
     for (const p of this.panel.querySelectorAll("[data-pane]")) {
       /** @type {HTMLElement} */ (p).hidden = /** @type {HTMLElement} */ (p).dataset.pane !== tab;
     }
     if (tab === "search") this.input.focus();
+    else if (!this.panel.contains(this.reader.shadowRoot.activeElement)) /** @type {HTMLElement | null} */ (this.panel.querySelector(`[data-tab="${tab}"]`))?.focus();
     else if (tab === "toc") this.panel.querySelector(".toc .current")?.scrollIntoView({ block: "center" });
     else if (tab === "pages") this.panel.querySelector(".pages .current")?.scrollIntoView({ block: "center" });
   }

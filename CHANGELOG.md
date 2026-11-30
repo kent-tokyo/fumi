@@ -127,6 +127,11 @@ Nothing has been published to crates.io or npm yet; every crate and the
   highlighting each fragment and turning pages with it (`narrated`).
   `fumi-epub`: `media-overlay` on manifest items, SMIL parsing with clock
   values, and `Epub::overlay()` ([#18]).
+- Accessibility: the reader is a labelled region named after the book;
+  page images and PDF pages are named "Page N"; the page status is a polite
+  live region; panel tabs follow the ARIA tab pattern with arrow keys;
+  muted text meets WCAG AA contrast in every theme. The browser tests run
+  axe-core over the reader and its panels ([#19]).
 
 ### Changed
 
@@ -160,3 +165,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#16]: https://github.com/kent-tokyo/fumi/pull/16
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
+[#19]: https://github.com/kent-tokyo/fumi/pull/19

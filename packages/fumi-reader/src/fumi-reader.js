@@ -88,13 +88,13 @@ const STYLE = `
 .page { position: absolute; inset: var(--fumi-margin, 32px 40px); }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
 .status { position: absolute; inset: auto 0 8px 0; text-align: center; pointer-events: none;
-  font: 12px/1 system-ui, sans-serif; color: var(--fumi-muted, #888); }
+  font: 12px/1 system-ui, sans-serif; color: var(--fumi-muted, #6b6b6b); }
 :host([no-status]) .status { display: none; }
 :host([data-ui-open]) .status { visibility: hidden; }
-:host([theme="sepia"]) { --fumi-background: #f4ecd8; --fumi-color: #4b3b2a; --fumi-muted: #8a7a66; }
-:host([theme="dark"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #7c7f86; color-scheme: dark; }
+:host([theme="sepia"]) { --fumi-background: #f4ecd8; --fumi-color: #4b3b2a; --fumi-muted: #6b5c49; }
+:host([theme="dark"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #9a9ea6; color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
-  :host([theme="auto"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #7c7f86; color-scheme: dark; }
+  :host([theme="auto"]) { --fumi-background: #16171a; --fumi-color: #d6d6d6; --fumi-muted: #9a9ea6; color-scheme: dark; }
 }
 .spread { position: absolute; inset: var(--fumi-spread-margin, 8px 8px 28px); display: none;
   flex-direction: row; justify-content: center; align-items: center; user-select: none; }
@@ -127,7 +127,7 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 .note-pop .body > :first-child { margin-top: 0; }
 .note-pop .body > :last-child { margin-bottom: 0; }
 .note-pop .actions { display: flex; justify-content: end; gap: 4px; margin-top: 6px; font: 13px/1.2 system-ui, sans-serif; }
-.note-pop button { font: inherit; color: var(--fumi-muted, #888); background: none; border: 0; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.note-pop button { font: inherit; color: var(--fumi-muted, #6b6b6b); background: none; border: 0; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
 .note-pop button:hover { color: inherit; background: color-mix(in srgb, var(--fumi-color, #111) 10%, transparent); }
 .strip { position: absolute; inset: 0; overflow: hidden auto; display: none; overscroll-behavior: contain; }
 :host([data-strip]) .strip { display: block; }
@@ -656,6 +656,8 @@ export class FumiReader extends HTMLElement {
   #spreads = [];
   #spread = 0;
   #double = false;
+  /** @type {ElementInternals | null} */
+  #internals = null;
   /** Two-page spreads pair one page later (saved per book). */
   #shift = false;
   /** @type {File[] | null} pages opened from local image files */
@@ -698,8 +700,15 @@ export class FumiReader extends HTMLElement {
 
   constructor() {
     super();
+    // The reader is a labelled region (named after the book once one opens).
+    this.#internals = this.attachInternals?.() ?? null;
+    if (this.#internals) {
+      this.#internals.role = "region";
+      this.#internals.ariaRoleDescription = "book reader";
+      this.#internals.ariaLabel = "Book";
+    }
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status"></div><div class="note-pop" part="footnote" role="dialog" aria-label="Note" hidden><div class="body"></div><div class="actions"><button class="go">Go to note</button><button class="close">Close</button></div></div>`;
+    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="Book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status" role="status" aria-live="polite" aria-atomic="true"></div><div class="note-pop" part="footnote" role="dialog" aria-label="Note" hidden><div class="body"></div><div class="actions"><button class="go">Go to note</button><button class="close">Close</button></div></div>`;
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
       if (this.#gesture.moved) return;
@@ -1281,6 +1290,7 @@ export class FumiReader extends HTMLElement {
         this.dataset.format = this.#book.format;
         const saved = await this.#loadSaved();
         await this.#startPaged(this.#position(options.position) ?? saved?.position);
+        this.#named();
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
         return;
       }
@@ -1309,6 +1319,7 @@ export class FumiReader extends HTMLElement {
         const first = this.#book.sections.findIndex((/** @type {any} */ s) => s.linear);
         await this.#render(Math.max(0, first), 0);
       }
+      this.#named();
       this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
     } catch (err) {
       this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
@@ -1325,6 +1336,13 @@ export class FumiReader extends HTMLElement {
     if (typeof pos === "string") return this.#fromCfi(pos);
     if (pos && typeof pos.cfi === "string" && typeof pos.section !== "number") return this.#fromCfi(pos.cfi);
     return pos;
+  }
+
+  /** Names the reader region and the page frame after the open book. */
+  #named() {
+    const title = this.#book?.title || "Book";
+    if (this.#internals) this.#internals.ariaLabel = title;
+    this.iframe.title = title;
   }
 
   /** Turns to the next page (or the start of the next section). */
@@ -2262,7 +2280,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (this.#files || this.#book.format === "comic") {
       const img = new Image();
       img.className = "pending";
-      img.alt = "";
+      img.alt = `Page ${index + 1}`;
       img.draggable = false;
       img.src = await this.#imageUrl(index);
       await img.decode().catch(() => {});
@@ -2323,6 +2341,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   async #pdfPage(index) {
     const wrap = document.createElement("div");
     wrap.className = "pdf-page pending";
+    wrap.setAttribute("role", "img");
+    wrap.setAttribute("aria-label", `Page ${index + 1}`);
     const sizes = this.#book.sizes;
     wrap.dataset.w = String(sizes[2 * index] || 612);
     wrap.dataset.h = String(sizes[2 * index + 1] || 792);
@@ -2604,7 +2624,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         const w = sizes[2 * i];
         const h = sizes[2 * i + 1];
         if (w > 0 && h > 0) el.style.setProperty("--r", String(w / h));
-        if (this.#book.format === "pdf") el.className = "pdf-page";
+        if (this.#book.format === "pdf") {
+          el.className = "pdf-page";
+          el.setAttribute("role", "img");
+          el.setAttribute("aria-label", `Page ${i + 1}`);
+        }
         return el;
       }),
     );
@@ -2651,7 +2675,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         el.replaceChildren(canvas);
       } else {
         const img = new Image();
-        img.alt = "";
+        img.alt = `Page ${index + 1}`;
         img.draggable = false;
         img.src = await this.#imageUrl(index);
         if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return;

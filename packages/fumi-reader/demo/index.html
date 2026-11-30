@@ -10,6 +10,7 @@
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; }
   #meta { color: #666; font-size: 13px; }
+  main { min-height: 0; }
   fumi-reader { height: 100%; }
 </style>
 <script type="module" src="../dist/fumi-reader.js"></script>
@@ -17,19 +18,19 @@
 <body>
 <header>
   <h1>fumi</h1>
-  <input type="file" id="file" accept=".epub,.zip,.cbz,.cbr,.cb7,.txt,.html,.pdf" title="Open a book">
+  <label>Book <input type="file" id="file" accept=".epub,.zip,.cbz,.cbr,.cb7,.txt,.html,.pdf" title="Open a book"></label>
   <label>Folder <input type="file" id="folder" webkitdirectory multiple title="Open a folder of images"></label>
-  <select id="toc"><option value="">Contents</option></select>
+  <select id="toc" aria-label="Contents"><option value="">Contents</option></select>
   <button id="prev">Prev</button><button id="next">Next</button>
-  <button id="mark" title="Bookmark this page">☆</button>
-  <select id="marks"><option value="">Bookmarks</option></select>
+  <button id="mark" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
+  <select id="marks" aria-label="Bookmarks"><option value="">Bookmarks</option></select>
   <label>Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
   <label>Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
   <label>Spread <select id="spread"><option value="">auto</option><option>single</option><option>double</option></select></label>
   <label>Direction <select id="dir"><option value="">book</option><option>rtl</option><option>ltr</option></select></label>
   <span id="meta"></span>
 </header>
-<fumi-reader id="reader" controls></fumi-reader>
+<main><fumi-reader id="reader" controls></fumi-reader></main>
 <script type="module">
   const reader = document.getElementById("reader");
   const $ = (id) => document.getElementById(id);
