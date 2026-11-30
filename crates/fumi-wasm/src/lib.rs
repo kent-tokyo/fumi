@@ -373,6 +373,16 @@ impl Book {
         }
     }
 
+    /// The colophon (底本, input and proofreading credits…) of an Aozora
+    /// Bunko book as plain text, one line per line; empty for other formats.
+    #[wasm_bindgen(getter)]
+    pub fn colophon(&self) -> String {
+        match &self.inner {
+            Inner::Aozora { book, .. } => book.colophon_text(),
+            _ => String::new(),
+        }
+    }
+
     /// BCP 47 language tag, when known.
     #[wasm_bindgen(getter)]
     pub fn language(&self) -> String {
@@ -744,6 +754,11 @@ mod tests {
             ("題".into(), "著者".into(), "rtl".into())
         );
         assert_eq!(book.section_count(), 2);
+        assert_eq!(book.colophon(), "");
+        let with =
+            Book::open_aozora("題\n著者\n\n本文\n\n底本：「本」\n入力：誰か\n", None).unwrap();
+        assert_eq!(with.colophon(), "底本：「本」\n入力：誰か");
+        assert!(with.section(0).unwrap().contains("<p>入力：誰か</p>"));
         assert!(
             book.section(0)
                 .unwrap()
