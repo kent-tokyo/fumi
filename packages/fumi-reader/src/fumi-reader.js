@@ -876,6 +876,9 @@ export class FumiReader extends HTMLElement {
     this.addEventListener("click", (e) => {
       const t = e.composedPath()[0];
       if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip || !this.#book) return;
+      // WebKit can send the click of a tap already handled in the book's
+      // frame to the element around it instead.
+      if (performance.now() - this.#tapped < 700) return;
       if (!this.notePop.hidden) return this.hideFootnote();
       const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
