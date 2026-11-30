@@ -358,6 +358,31 @@ const handlers = {
     return out;
   },
 
+  /**
+   * The text layer of a PDF page: each glyph's text, the separator before
+   * it ("_" none, " " word space, "n" line break), whether it is vertical,
+   * and its box as page fractions (flattened [left, top, width, height]).
+   * @param {{ index: number }} msg
+   */
+  glyphs({ index }) {
+    if (!pdf) return { text: [], sep: "", vertical: [], rects: new Float32Array(0) };
+    const { text, sep, vertical } = JSON.parse(pdf.glyphsJson(index));
+    return { text, sep, vertical, rects: pdf.glyphRects(index) };
+  },
+
+  /** Links of a PDF page: `[{ rect, uri } | { rect, page }]`. @param {{ index: number }} msg */
+  links({ index }) {
+    if (!pdf) return [];
+    return JSON.parse(pdf.linksJson(index));
+  },
+
+  /** Stand-in font families a PDF page needs, found without rendering it. @param {{ index: number }} msg */
+  neededFonts({ index }) {
+    if (!pdf) return [];
+    const s = pdf.neededFonts(index);
+    return s ? s.split(",") : [];
+  },
+
   /** @param {{ text: string }} msg */
   fingerprint({ text }) {
     return fingerprint(new TextEncoder().encode(text));

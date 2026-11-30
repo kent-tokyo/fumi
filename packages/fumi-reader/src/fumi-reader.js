@@ -118,6 +118,16 @@ iframe { border: 0; width: 100%; height: 100%; display: block; background: trans
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page { background: #000; }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page canvas { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page .hit { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
+.pdf-page { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pdf-page .marks { position: absolute; inset: 0; pointer-events: none; }
+.pdf-page .mark, .pdf-page .sel { position: absolute; mix-blend-mode: multiply; }
+.pdf-page .mark.noted { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.45); }
+.pdf-page .sel { background: rgba(56, 132, 255, 0.32); }
+:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page :is(.mark, .sel) { mix-blend-mode: screen; }
+.pdf-page a.link { position: absolute; z-index: 1; border-radius: 2px; }
+.pdf-page a.link:hover { background: rgba(56, 132, 255, 0.12); }
+.pdf-page a.link:focus-visible { outline: 2px solid #3884ff; outline-offset: 1px; }
+.pdf-page .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre-wrap; }
 .fxl-page { position: relative; overflow: hidden; flex: none; }
 .note-pop { position: absolute; z-index: 5; box-sizing: border-box; width: max-content; max-width: min(440px, calc(100% - 24px));
   max-height: 45%; overflow: auto; padding: 12px 14px 8px; border-radius: 10px; font: 15px/1.65 serif;
@@ -233,6 +243,92 @@ function findText(doc, query, occurrence) {
     i += needle.length;
   }
   return null;
+}
+
+/**
+ * The text layer of a PDF page: each glyph's text, the separator before it
+ * ("_" none, " " word space, "n" line break), whether it is vertical, and
+ * its box as page fractions (flattened [left, top, width, height]).
+ * @typedef {{ text: string[], sep: string, vertical: number[], rects: Float32Array }} PdfGlyphs
+ */
+
+/** @type {Record<string, string>} */
+const SEPARATORS = { _: "", " ": " ", n: "\n" };
+
+/**
+ * The glyph at or nearest to a point (page fractions), or -1 when none is
+ * within `near`.
+ * @param {PdfGlyphs} g @param {number} fx @param {number} fy @param {number} near
+ */
+export function glyphAt(g, fx, fy, near) {
+  const r = g.rects;
+  let best = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < g.text.length; i++) {
+    const x = r[4 * i];
+    const y = r[4 * i + 1];
+    const w = r[4 * i + 2];
+    const h = r[4 * i + 3];
+    const dx = fx < x ? x - fx : fx > x + w ? fx - x - w : 0;
+    const dy = fy < y ? y - fy : fy > y + h ? fy - y - h : 0;
+    // Prefer the line the point is on over a closer glyph of another line.
+    const d = g.vertical[i] ? 3 * dx + dy : dx + 3 * dy;
+    if (d === 0) return i;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return bestD <= near ? best : -1;
+}
+
+/**
+ * Glyphs `from..=to` of a page as one box per line (page fractions).
+ * @param {PdfGlyphs} g @param {number} from @param {number} to
+ */
+export function spanRects(g, from, to) {
+  const r = g.rects;
+  const out = [];
+  /** @type {number[] | null} */
+  let cur = null;
+  for (let i = Math.max(0, from); i <= Math.min(to, g.text.length - 1); i++) {
+    const x = r[4 * i];
+    const y = r[4 * i + 1];
+    const x1 = x + r[4 * i + 2];
+    const y1 = y + r[4 * i + 3];
+    if (cur && i > from && g.sep[i] !== "n") {
+      const l = Math.min(cur[0], x);
+      const t = Math.min(cur[1], y);
+      cur = [l, t, Math.max(cur[0] + cur[2], x1) - l, Math.max(cur[1] + cur[3], y1) - t];
+    } else {
+      if (cur) out.push(cur);
+      cur = [x, y, x1 - x, y1 - y];
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** The text of glyphs `from..=to`. @param {PdfGlyphs} g @param {number} from @param {number} to */
+export function spanText(g, from, to) {
+  let out = "";
+  for (let i = Math.max(0, from); i <= Math.min(to, g.text.length - 1); i++) out += (i > from ? SEPARATORS[g.sep[i]] ?? "" : "") + g.text[i];
+  return out;
+}
+
+/**
+ * The word around glyph `i`, as [first, last]: letters and digits not
+ * parted by a space or line break. A CJK character is a word of its own.
+ * @param {PdfGlyphs} g @param {number} i
+ */
+export function wordAt(g, i) {
+  const isWord = (/** @type {number} */ k) => /^[\p{L}\p{N}\p{M}'’_-]+$/u.test(g.text[k]) && !/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(g.text[k]);
+  if (!isWord(i)) return [i, i];
+  let a = i;
+  let b = i;
+  while (a > 0 && g.sep[a] === "_" && isWord(a - 1)) a--;
+  while (b + 1 < g.text.length && g.sep[b + 1] === "_" && isWord(b + 1)) b++;
+  return [a, b];
 }
 
 /** Highlight colours: background painted over the text, by name. */
@@ -678,6 +774,22 @@ export class FumiReader extends HTMLElement {
   #fontLoads = new Map();
   /** Families reported missing (once per book). */
   #reportedFonts = new Set();
+  /** Stand-in font families each PDF page needs, by page. @type {Map<number, Promise<string[]>>} */
+  #neededFonts = new Map();
+  /** Text layers of PDF pages, by page (loaded as pages are shown). @type {Map<number, Promise<PdfGlyphs>>} */
+  #glyphLoads = new Map();
+  /** @type {Map<number, PdfGlyphs>} */
+  #glyphs = new Map();
+  /**
+   * Text selected on a PDF page: glyphs from `min(a0, focus)` to
+   * `max(a1, focus)` (a0..a1: where the selection started).
+   * @type {{ page: number, a0: number, a1: number, focus: number } | null}
+   */
+  #pdfSel = null;
+  /** A text drag on a PDF page in progress (or just ended). @type {{ wrap: HTMLElement, page: number, id: number, x: number, y: number, moved: boolean, anchor?: number } | null} */
+  #textDrag = null;
+  /** A touch held on PDF text, which selects a word when held long enough. @type {{ timer: number, id: number, x: number, y: number } | null} */
+  #press = null;
   // Persistence.
   /** @type {FumiStorage | null | undefined} undefined: the default */
   #storage = undefined;
@@ -712,6 +824,7 @@ export class FumiReader extends HTMLElement {
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
       if (this.#gesture.moved) return;
+      if (this.#pdfSel) return this.clearSelection();
       const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
       // Zoomed in, the sides of the page are content to look at, not buttons.
@@ -738,6 +851,7 @@ export class FumiReader extends HTMLElement {
     this.stripBox = /** @type {HTMLElement} */ (root.querySelector(".strip"));
     this.stripBox.addEventListener("scroll", () => this.#onStripScroll(), { passive: true });
     this.stripBox.addEventListener("click", (e) => {
+      if (this.#pdfSel) return this.clearSelection();
       const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
       if (x < 1 / 3) this.#turn("left");
@@ -749,6 +863,13 @@ export class FumiReader extends HTMLElement {
     this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
     this.tabIndex = 0;
     this.addEventListener("keydown", (e) => this.#onKey(e));
+    // Copy text selected on a PDF page.
+    this.addEventListener("copy", (e) => {
+      const sel = this.#pdfSel && this.#pdfSelection();
+      if (!sel || !e.clipboardData) return;
+      e.clipboardData.setData("text/plain", sel.text);
+      e.preventDefault();
+    });
   }
 
   connectedCallback() {
@@ -956,7 +1077,7 @@ export class FumiReader extends HTMLElement {
   clearSearch() {
     this.#search = null;
     this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-search");
-    for (const el of this.spreadBox.querySelectorAll(".hit")) el.remove();
+    for (const el of /** @type {ShadowRoot} */ (this.shadowRoot).querySelectorAll(".hit")) el.remove();
   }
 
   /** Bookmarks of the open book, oldest first. */
@@ -1042,6 +1163,7 @@ export class FumiReader extends HTMLElement {
    * `{ text, rect }` with the rect relative to the reader element.
    */
   get selection() {
+    if (this.#book?.format === "pdf") return this.#pdfSelection();
     const range = this.#liveSelection() ?? this.#selRange;
     if (!range) return null;
     const text = rangeText(range);
@@ -1059,6 +1181,12 @@ export class FumiReader extends HTMLElement {
 
   /** Clears the text selection in the book. */
   clearSelection() {
+    if (this.#pdfSel) {
+      const page = this.#pdfSel.page;
+      this.#pdfSel = null;
+      this.#repaintPdf(page);
+      this.dispatchEvent(new CustomEvent("fumi-selection", { detail: null }));
+    }
     this.iframe.contentDocument?.getSelection()?.removeAllRanges();
     if (this.#selRange) {
       this.#selRange = null;
@@ -1074,6 +1202,7 @@ export class FumiReader extends HTMLElement {
    *   HIGHLIGHT_COLORS (default "yellow")
    */
   async addHighlight({ color = "yellow", note = "" } = {}) {
+    if (this.#book?.format === "pdf") return this.#addPdfHighlight(color, note);
     const doc = this.iframe.contentDocument;
     const range = this.#liveSelection() ?? this.#selRange;
     if (!this.#book || !doc?.body || !range) return null;
@@ -1132,6 +1261,7 @@ export class FumiReader extends HTMLElement {
   async #highlightsChanged() {
     const doc = this.iframe.contentDocument;
     if (doc && !this.#paged) this.#paintHighlights(doc);
+    if (this.#book?.format === "pdf") this.#repaintPdf();
     this.dispatchEvent(new CustomEvent("fumi-highlights", { detail: this.highlights }));
     clearTimeout(this.#saveTimer);
     await this.#save();
@@ -1912,7 +2042,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     }, { passive: true });
     target.addEventListener("touchend", (e) => {
       // Not while zoomed in (dragging pans), pinching, or scrolling a scrolled section.
-      if (this.#zoom > 1 || /** @type {TouchEvent} */ (e).touches.length || this.#gesture.dist) return;
+      if (this.#zoom > 1 || /** @type {TouchEvent} */ (e).touches.length || this.#gesture.dist || this.#textDrag) return;
       if (this.#scrolled && !this.#paged) return;
       const t = /** @type {TouchEvent} */ (e).changedTouches[0];
       const dx = t.clientX - this.#touch.x;
@@ -2258,6 +2388,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     }
     this.#spread = index;
     this.#section = pages[0];
+    if (this.#pdfSel && !pages.includes(this.#pdfSel.page)) this.clearSelection();
     this.#fitFixed();
 
     const n = this.#book.sections.length;
@@ -2351,6 +2482,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     wrap.append(canvas);
     await this.#paintPdf(wrap);
     this.spreadBox.append(wrap);
+    this.#wirePdfText(wrap);
+    await this.#pdfLayers(wrap).catch(() => {});
     if (this.#search) await this.#pdfHits(wrap, this.#search.query);
     return wrap;
   }
@@ -2358,6 +2491,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** Draws a PDF page's bitmap into its canvas. @param {HTMLElement} wrap */
   async #paintPdf(wrap) {
     const index = Number(wrap.dataset.index);
+    await this.#fontsFor(index);
     const { width, height, bitmap, missing } = await this.#pdfBitmap(index);
     if (missing.length) this.#needFonts(missing);
     const canvas = /** @type {HTMLCanvasElement} */ (wrap.querySelector("canvas"));
@@ -2377,6 +2511,366 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
       wrap.append(el);
     }
+  }
+
+  // ---- PDF text: selection, highlights and links ----
+
+  /**
+   * Fetches the stand-in fonts a PDF page needs before it is drawn, when
+   * a URL is set for them (so the page is drawn once, with its text).
+   * @param {number} index
+   */
+  async #fontsFor(index) {
+    let needed = this.#neededFonts.get(index);
+    if (!needed) {
+      needed = this.#call("neededFonts", { index }).catch(() => []);
+      this.#neededFonts.set(index, needed);
+    }
+    const loads = [];
+    for (const family of await needed) {
+      const url = this.#pdfFonts[family] || this.getAttribute("pdf-font") || Object.values(this.#pdfFonts)[0];
+      if (!url) continue;
+      const key = `${family}\n${url}`;
+      let load = this.#fontLoads.get(key);
+      if (!load) {
+        load = this.#call("font", { family, url: new URL(url, document.baseURI).href }).then(
+          () => true,
+          (err) => {
+            this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
+            return false;
+          },
+        );
+        this.#fontLoads.set(key, load);
+      }
+      loads.push(load);
+    }
+    await Promise.all(loads);
+  }
+
+  /** The text layer of a PDF page. @param {number} index @returns {Promise<PdfGlyphs>} */
+  #glyphsOf(index) {
+    let load = this.#glyphLoads.get(index);
+    if (!load) {
+      const book = this.#book;
+      load = this.#call("glyphs", { index }).then((/** @type {PdfGlyphs} */ g) => {
+        if (book === this.#book) this.#glyphs.set(index, g);
+        return g;
+      });
+      load.catch(() => this.#glyphLoads.delete(index));
+      this.#glyphLoads.set(index, load);
+      // Keep the text of the pages near the reader only.
+      if (this.#glyphLoads.size > 48) {
+        const oldest = /** @type {number} */ (this.#glyphLoads.keys().next().value);
+        this.#glyphLoads.delete(oldest);
+        this.#glyphs.delete(oldest);
+      }
+    }
+    return load;
+  }
+
+  /** Adds the links, highlights and readable text of a PDF page. @param {HTMLElement} wrap */
+  async #pdfLayers(wrap) {
+    const index = Number(wrap.dataset.index);
+    const book = this.#book;
+    const [glyphs, links] = await Promise.all([this.#glyphsOf(index), this.#call("links", { index })]);
+    if (book !== this.#book || !wrap.isConnected) return;
+    for (const el of wrap.querySelectorAll(":scope > :is(a.link, .sr)")) el.remove();
+    const text = glyphs.text.map((t, i) => (i ? SEPARATORS[glyphs.sep[i]] ?? "" : "") + t).join("");
+    if (text.trim()) {
+      // The page's text for screen readers (the canvas is only pixels).
+      const sr = document.createElement("div");
+      sr.className = "sr";
+      sr.textContent = text;
+      wrap.append(sr);
+    }
+    for (const link of /** @type {{ rect: number[], uri?: string, page?: number }[]} */ (links)) {
+      const a = document.createElement("a");
+      a.className = "link";
+      const [x, y, w, h] = link.rect;
+      a.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`;
+      if (link.uri !== undefined) {
+        // Only web and mail addresses: never javascript: or local files.
+        if (!/^(https?:|mailto:)/i.test(link.uri)) continue;
+        a.href = link.uri;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.setAttribute("aria-label", link.uri);
+        a.title = link.uri;
+      } else if (typeof link.page === "number") {
+        const page = link.page;
+        a.href = `#page-${page + 1}`;
+        a.setAttribute("aria-label", `Page ${page + 1}`);
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          this.goTo({ section: page });
+        });
+      } else continue;
+      a.addEventListener("click", (e) => e.stopPropagation());
+      a.addEventListener("pointerdown", (e) => e.stopPropagation());
+      wrap.append(a);
+    }
+    if (text.trim() || links.length) {
+      wrap.setAttribute("role", "group");
+    }
+    this.#paintPdfMarks(wrap);
+  }
+
+  /** Repaints highlights and the selection on the shown PDF pages (or one page). @param {number} [page] */
+  #repaintPdf(page) {
+    for (const wrap of /** @type {HTMLElement[]} */ ([.../** @type {ShadowRoot} */ (this.shadowRoot).querySelectorAll(".pdf-page")])) {
+      if (page === undefined || Number(wrap.dataset.index) === page) this.#paintPdfMarks(wrap);
+    }
+  }
+
+  /** Paints a PDF page's highlights and selection. @param {HTMLElement} wrap */
+  #paintPdfMarks(wrap) {
+    const index = Number(wrap.dataset.index);
+    const glyphs = this.#glyphs.get(index);
+    let layer = /** @type {HTMLElement | null} */ (wrap.querySelector(":scope > .marks"));
+    if (!glyphs) return layer?.replaceChildren();
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.className = "marks";
+      wrap.querySelector("canvas")?.after(layer);
+    }
+    const boxes = [];
+    for (const h of this.#highlights) {
+      if (h.section !== index) continue;
+      for (const [x, y, w, ht] of spanRects(glyphs, h.start.offset, h.end.offset - 1)) {
+        const el = document.createElement("div");
+        el.className = h.note ? "mark noted" : "mark";
+        el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${ht * 100}%;background:${HIGHLIGHT_COLORS[h.color] ?? HIGHLIGHT_COLORS.yellow}`;
+        boxes.push(el);
+      }
+    }
+    const s = this.#pdfSel;
+    if (s && s.page === index) {
+      for (const [x, y, w, ht] of spanRects(glyphs, Math.min(s.a0, s.focus), Math.max(s.a1, s.focus))) {
+        const el = document.createElement("div");
+        el.className = "sel";
+        el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${ht * 100}%`;
+        boxes.push(el);
+      }
+    }
+    layer.replaceChildren(...boxes);
+  }
+
+  /** The PDF selection as `{ text, rect }`, or null. */
+  #pdfSelection() {
+    const s = this.#pdfSel;
+    const glyphs = s && this.#glyphs.get(s.page);
+    if (!s || !glyphs) return null;
+    const from = Math.min(s.a0, s.focus);
+    const to = Math.max(s.a1, s.focus);
+    const text = spanText(glyphs, from, to);
+    if (!text.trim()) return null;
+    return { text, rect: this.#pdfRect(s.page, spanRects(glyphs, from, to)) };
+  }
+
+  /**
+   * The box around page-fraction rects of a shown PDF page, relative to
+   * the reader element.
+   * @param {number} page @param {number[][]} rects
+   */
+  #pdfRect(page, rects) {
+    const wrap = /** @type {HTMLElement | null} */ (/** @type {ShadowRoot} */ (this.shadowRoot).querySelector(`.pdf-page[data-index="${page}"]`));
+    const h = this.getBoundingClientRect();
+    if (!wrap || !rects.length) return { x: 0, y: 0, width: 0, height: 0 };
+    const r = wrap.getBoundingClientRect();
+    const left = Math.min(...rects.map((q) => q[0]));
+    const top = Math.min(...rects.map((q) => q[1]));
+    const right = Math.max(...rects.map((q) => q[0] + q[2]));
+    const bottom = Math.max(...rects.map((q) => q[1] + q[3]));
+    // Clip to the reader (a zoomed or scrolled page reaches past it).
+    const x0 = Math.max(0, r.left + left * r.width - h.left);
+    const y0 = Math.max(0, r.top + top * r.height - h.top);
+    const x1 = Math.min(h.width, r.left + right * r.width - h.left);
+    const y1 = Math.min(h.height, r.top + bottom * r.height - h.top);
+    return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
+  }
+
+  /** @param {string} color @param {string} note */
+  async #addPdfHighlight(color, note) {
+    const s = this.#pdfSel;
+    const glyphs = s && this.#glyphs.get(s.page);
+    if (!s || !glyphs) return null;
+    const from = Math.min(s.a0, s.focus);
+    const to = Math.max(s.a1, s.focus);
+    const text = spanText(glyphs, from, to);
+    if (!text.trim()) return null;
+    const highlight = {
+      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      section: s.page,
+      // Glyph indices on the page (end exclusive), like DOM range offsets.
+      start: { path: [], offset: from },
+      end: { path: [], offset: to + 1 },
+      text: text.length > 500 ? `${text.slice(0, 500)}…` : text,
+      color: HIGHLIGHT_COLORS[color] ? color : "yellow",
+      note,
+      created: new Date().toISOString(),
+      position: { section: s.page },
+    };
+    this.#highlights.push(highlight);
+    this.#sortHighlights();
+    this.clearSelection();
+    await this.#highlightsChanged();
+    return { ...highlight };
+  }
+
+  /** A pointer's place on a PDF page, as page fractions. @param {HTMLElement} wrap @param {{ clientX: number, clientY: number }} e */
+  #pagePoint(wrap, e) {
+    const r = wrap.getBoundingClientRect();
+    return [(e.clientX - r.left) / Math.max(1, r.width), (e.clientY - r.top) / Math.max(1, r.height)];
+  }
+
+  #selectionChanged() {
+    const sel = this.#pdfSelection();
+    this.dispatchEvent(new CustomEvent("fumi-selection", { detail: sel }));
+  }
+
+  /**
+   * Text selection on a PDF page: drag with a mouse, or hold a finger on
+   * a word (then drag to extend). Double-click selects a word.
+   * @param {HTMLElement} wrap
+   */
+  #wirePdfText(wrap) {
+    if (wrap.dataset.wired) return;
+    wrap.dataset.wired = "1";
+    const glyphAtEvent = (/** @type {PointerEvent | MouseEvent} */ e, /** @type {number} */ near) => {
+      const glyphs = this.#glyphs.get(Number(wrap.dataset.index));
+      if (!glyphs) return -1;
+      const [fx, fy] = this.#pagePoint(wrap, e);
+      return glyphAt(glyphs, fx, fy, near);
+    };
+    const select = (/** @type {number} */ a0, /** @type {number} */ a1, /** @type {number} */ focus) => {
+      const page = Number(wrap.dataset.index);
+      const old = this.#pdfSel?.page;
+      this.#pdfSel = { page, a0, a1, focus };
+      if (old !== undefined && old !== page) this.#repaintPdf(old);
+      this.#paintPdfMarks(wrap);
+    };
+    const capture = (/** @type {number} */ id) => {
+      try {
+        wrap.setPointerCapture(id);
+      } catch {
+        // The pointer is already up.
+      }
+    };
+    const word = (/** @type {number} */ i) => {
+      const glyphs = /** @type {PdfGlyphs} */ (this.#glyphs.get(Number(wrap.dataset.index)));
+      return wordAt(glyphs, i);
+    };
+    wrap.addEventListener("pointerdown", (e) => {
+      if (/** @type {Element} */ (e.target).closest?.("a")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const i = glyphAtEvent(e, 0.004);
+      if (i < 0) return;
+      if (e.pointerType === "mouse") {
+        // Dragging on text selects it, instead of panning the page.
+        e.stopPropagation();
+        const s = this.#pdfSel;
+        const page = Number(wrap.dataset.index);
+        if (e.shiftKey && s && s.page === page) {
+          select(s.a0, s.a1, i);
+          this.#textDrag = { wrap, page, id: e.pointerId, x: e.clientX, y: e.clientY, moved: true };
+        } else {
+          this.#textDrag = { wrap, page, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, anchor: i };
+        }
+        capture(e.pointerId);
+        return;
+      }
+      // Touch: a long press selects the word under the finger.
+      if (this.#press) clearTimeout(this.#press.timer);
+      const id = e.pointerId;
+      const { clientX: x, clientY: y } = e;
+      this.#press = {
+        id,
+        x,
+        y,
+        timer: window.setTimeout(() => {
+          this.#press = null;
+          const [a, b] = word(i);
+          select(a, b, a);
+          // The finger now selects: no pan, swipe or tap for this touch.
+          this.#pointers.delete(id);
+          this.#gesture.moved = true;
+          this.#textDrag = { wrap, page: Number(wrap.dataset.index), id, x, y, moved: true };
+          capture(id);
+          this.#selectionChanged();
+          navigator.vibrate?.(10);
+        }, 450),
+      };
+    });
+    wrap.addEventListener("pointermove", (e) => {
+      if (this.#press && this.#press.id === e.pointerId && Math.hypot(e.clientX - this.#press.x, e.clientY - this.#press.y) > 8) {
+        clearTimeout(this.#press.timer);
+        this.#press = null;
+      }
+      const d = this.#textDrag;
+      if (d && d.id === e.pointerId && d.wrap === wrap) {
+        e.stopPropagation();
+        if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) return;
+        const i = glyphAtEvent(e, Infinity);
+        if (i < 0) return;
+        if (!d.moved) {
+          d.moved = true;
+          const a = /** @type {number} */ (d.anchor);
+          select(a, a, i);
+        } else if (this.#pdfSel) select(this.#pdfSel.a0, this.#pdfSel.a1, i);
+        return;
+      }
+      if (e.pointerType === "mouse" && !e.buttons) wrap.style.cursor = glyphAtEvent(e, 0.004) >= 0 ? "text" : "";
+    });
+    const end = (/** @type {PointerEvent} */ e) => {
+      if (this.#press?.id === e.pointerId) {
+        clearTimeout(this.#press.timer);
+        this.#press = null;
+      }
+      const d = this.#textDrag;
+      if (!d || d.id !== e.pointerId) return;
+      if (!d.moved) {
+        // A plain click on text: a tap, as anywhere else.
+        this.#textDrag = null;
+        return;
+      }
+      this.#selectionChanged();
+      // Let the click (and touchend) that ends the drag see it, then forget it.
+      setTimeout(() => {
+        if (this.#textDrag === d) this.#textDrag = null;
+      }, 0);
+    };
+    wrap.addEventListener("pointerup", end);
+    wrap.addEventListener("pointercancel", end);
+    wrap.addEventListener("click", (e) => {
+      if (this.#textDrag?.moved) {
+        e.stopPropagation();
+        return;
+      }
+      if (this.#pdfSel) return;
+      // A click on a highlight opens it.
+      const index = Number(wrap.dataset.index);
+      const glyphs = this.#glyphs.get(index);
+      if (!glyphs) return;
+      const [fx, fy] = this.#pagePoint(wrap, e);
+      for (const h of this.#highlights) {
+        if (h.section !== index) continue;
+        const rects = spanRects(glyphs, h.start.offset, h.end.offset - 1);
+        if (rects.some(([x, y, w, ht]) => fx >= x && fx <= x + w && fy >= y && fy <= y + ht)) {
+          e.stopPropagation();
+          this.dispatchEvent(new CustomEvent("fumi-highlight-click", { detail: { highlight: { ...h }, rect: this.#pdfRect(index, rects) } }));
+          return;
+        }
+      }
+    });
+    wrap.addEventListener("dblclick", (e) => {
+      const i = glyphAtEvent(e, 0.004);
+      if (i < 0) return;
+      // Select the word, instead of zooming.
+      e.stopPropagation();
+      const [a, b] = word(i);
+      select(a, b, a);
+      this.#selectionChanged();
+    });
   }
 
   /**
@@ -2585,6 +3079,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     for (const entry of this.#pdfPages.values()) entry.bitmap.then((b) => b.bitmap.close()).catch(() => {});
     this.#pdfPages.clear();
     this.#reportedFonts.clear();
+    this.#neededFonts.clear();
+    this.#glyphLoads.clear();
+    this.#glyphs.clear();
+    this.#pdfSel = null;
+    this.#textDrag = null;
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
     this.#teardownStrip();
   }
@@ -2664,6 +3163,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         const scale = Math.min(3, globalThis.devicePixelRatio || 1);
         const w = Math.max(1, Math.round(el.clientWidth * scale));
         const h = Math.max(1, Math.round(el.clientHeight * scale)) + 1;
+        await this.#fontsFor(index);
         const { width, height, bitmap, missing } = await this.#call("render", { index, width: w, height: h });
         if (missing.length) this.#needFonts(missing);
         if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return bitmap.close();
@@ -2673,6 +3173,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
         bitmap.close();
         el.replaceChildren(canvas);
+        this.#wirePdfText(el);
+        await this.#pdfLayers(el).catch(() => {});
+        if (this.#search) await this.#pdfHits(el, this.#search.query);
       } else {
         const img = new Image();
         img.alt = `Page ${index + 1}`;
