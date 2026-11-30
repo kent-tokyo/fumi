@@ -79,10 +79,15 @@ jobs:
         working-directory: packages/fumi-reader
         run: |
           npm install --no-save --no-package-lock playwright axe-core@4.14.1
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
           python3 test/make_fixtures.py
           cargo run -p fumi-archive --example fixtures -- test/fixtures
           node test/e2e.mjs
+      - name: Phone tests (Chromium and WebKit, touch)
+        working-directory: packages/fumi-reader
+        run: |
+          node test/mobile.mjs chromium
+          node test/mobile.mjs webkit
 
       - name: Benchmarks compile and run once
         run: cargo bench --workspace --benches -- --test

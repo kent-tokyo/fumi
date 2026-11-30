@@ -4,7 +4,8 @@
  *
  * Parsing and conversion run in Rust/WebAssembly inside a Web Worker; this
  * file only moves pages around. Each section is shown in a sandboxed iframe
- * (scripts disabled) and paginated with CSS multi-column layout: columns run
+ * (the book's scripts removed and blocked by a content security policy) and
+ * paginated with CSS multi-column layout: columns run
  * left/right for horizontal text and top/bottom for vertical text, so pages
  * always break between lines.
  *
@@ -83,7 +84,7 @@ class Rpc {
 const GAP = 64;
 
 const STYLE = `
-:host { display: block; position: relative; overflow: hidden; height: 100%; min-height: 240px;
+:host { display: block; position: relative; overflow: hidden; height: 100%; min-height: 240px; touch-action: manipulation;
   background: var(--fumi-background, #fff); color: var(--fumi-color, #111); outline: none; }
 .page { position: absolute; inset: var(--fumi-margin, 32px 40px); }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
@@ -809,7 +810,11 @@ export class FumiReader extends HTMLElement {
   #search = null;
   /** @type {Controls | null} */
   #controls = null;
-  #touch = { x: 0, y: 0, t: 0 };
+  #touch = { x: 0, y: 0, t: 0, n: 0 };
+  /** When a touch on a section was last handled as a tap, so that its click is ignored. */
+  #tapped = -Infinity;
+  /** Where that tap was, in the frame's coordinates. */
+  #tapPoint = { x: 0, y: 0 };
   #animating = false;
   /** @type {{ stopped: boolean } | null} */
   #speech = null;
@@ -824,7 +829,7 @@ export class FumiReader extends HTMLElement {
       this.#internals.ariaLabel = "Book";
     }
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin" title="Book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status" role="status" aria-live="polite" aria-atomic="true"></div><div class="note-pop" part="footnote" role="dialog" aria-label="Note" hidden><div class="body"></div><div class="actions"><button class="go">Go to note</button><button class="close">Close</button></div></div>`;
+    root.innerHTML = `<style>${STYLE}</style><div class="page"><iframe sandbox="allow-same-origin allow-scripts" title="Book"></iframe></div><div class="spread" part="spread"></div><div class="strip" part="strip"></div><div class="status" part="status" role="status" aria-live="polite" aria-atomic="true"></div><div class="note-pop" part="footnote" role="dialog" aria-label="Note" hidden><div class="body"></div><div class="actions"><button class="go">Go to note</button><button class="close">Close</button></div></div>`;
     this.spreadBox = /** @type {HTMLElement} */ (root.querySelector(".spread"));
     this.spreadBox.addEventListener("click", (e) => {
       if (this.#gesture.moved) return;
@@ -868,6 +873,22 @@ export class FumiReader extends HTMLElement {
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
     this.tabIndex = 0;
+    // Taps on the page margins, around the book's frame, turn pages too:
+    // on a phone the edges of the screen are where the thumb goes.
+    this.addEventListener("click", (e) => {
+      const t = e.composedPath()[0];
+      if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip || !this.#book) return;
+      // WebKit can send the click of a tap already handled in the book's
+      // frame (late, and to the element around it) instead.
+      const f = this.iframe.getBoundingClientRect();
+      if (performance.now() - this.#tapped < 1000 && Math.hypot(e.clientX - f.left - this.#tapPoint.x, e.clientY - f.top - this.#tapPoint.y) < 24) return;
+      if (!this.notePop.hidden) return this.hideFootnote();
+      const r = this.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (x < 1 / 3) this.#turn("left");
+      else if (x > 2 / 3) this.#turn("right");
+      else this.#controls?.toggle();
+    });
     this.addEventListener("keydown", (e) => this.#onKey(e));
     // Copy text selected on a PDF page.
     this.addEventListener("copy", (e) => {
@@ -1670,9 +1691,13 @@ export class FumiReader extends HTMLElement {
       type = "text/html";
       doc = new DOMParser().parseFromString(html, type);
     }
-    for (const s of [...doc.getElementsByTagName("script")]) s.remove();
-    // Scripts never run in the sandboxed frame; drop handler attributes too
-    // so the browser does not report each one as blocked.
+    // The book's own scripts never run. The section frame allows scripts
+    // only so that the reader's listeners fire in it (WebKit runs no event
+    // listeners at all in a frame sandboxed without allow-scripts, so taps,
+    // swipes and selection did nothing in Safari). Scripts, handler
+    // attributes, nested frames and plug-ins are removed, and a content
+    // security policy blocks whatever is left (javascript: URLs and the like).
+    for (const s of [...doc.querySelectorAll("script, iframe, frame, frameset, object, embed, applet, portal, meta[http-equiv]")]) s.remove();
     for (const el of doc.querySelectorAll("*")) {
       for (const a of [...el.attributes]) if (/^on/i.test(a.localName)) el.removeAttributeNode(a);
     }
@@ -1705,6 +1730,10 @@ export class FumiReader extends HTMLElement {
     await Promise.all(jobs);
 
     const head = doc.head || doc.documentElement.insertBefore(doc.createElementNS(XHTML_NS, "head"), doc.documentElement.firstChild);
+    const csp = doc.createElementNS(XHTML_NS, "meta");
+    csp.setAttribute("http-equiv", "Content-Security-Policy");
+    csp.setAttribute("content", "script-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'");
+    head.insertBefore(csp, head.firstChild);
     const style = doc.createElementNS(XHTML_NS, "style");
     style.setAttribute("id", "fumi-layout");
     head.appendChild(style);
@@ -1770,7 +1799,7 @@ export class FumiReader extends HTMLElement {
     this.iframe.style.width = `${W}px`;
     this.iframe.style.height = `${H}px`;
 
-    let css = "";
+    let css = "html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }\n";
     const mode = this.getAttribute("writing-mode");
     if (mode === "vertical") css += "html, body { writing-mode: vertical-rl !important; }\n";
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
@@ -1999,27 +2028,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   #wire(doc) {
     doc.addEventListener("keydown", (e) => this.#onKey(e));
     doc.addEventListener("click", (e) => {
-      const link = /** @type {Element} */ (e.target).closest?.("a[href]");
-      if (link) {
-        e.preventDefault();
-        const href = link.getAttribute("href") || "";
-        if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-          if (isNoteref(link)) this.#footnote(link, href);
-          else this.#follow(href);
-        }
-        return;
-      }
-      if (!this.notePop.hidden) return this.hideFootnote();
-      if (doc.getSelection()?.toString()) return;
-      const hit = this.#highlightAt(doc, e.clientX, e.clientY);
-      if (hit) {
-        this.dispatchEvent(new CustomEvent("fumi-highlight-click", { detail: { highlight: { ...hit.h }, rect: this.#hostRect(hit.range) } }));
-        return;
-      }
-      const x = e.clientX / this.#host.W;
-      if (x < 1 / 3) this.#turn("left");
-      else if (x > 2 / 3) this.#turn("right");
-      else this.#controls?.toggle();
+      // A touch already handled as a tap (see #wireSwipe).
+      if (performance.now() - this.#tapped < 700) return e.preventDefault();
+      this.#onDocTap(doc, e);
     });
     doc.addEventListener("wheel", (e) => this.#onWheel(e), { passive: false });
     doc.addEventListener("selectionchange", () => this.#onSelectionChange());
@@ -2032,6 +2043,36 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       e.preventDefault();
     });
     this.#wireSwipe(doc);
+  }
+
+  /**
+   * A tap (or click) on a section: follows links, opens footnotes and
+   * highlights, else turns the page (sides) or shows the controls (middle).
+   * @param {Document} doc
+   * @param {{ target: EventTarget | null, clientX: number, clientY: number, preventDefault(): void }} e
+   */
+  #onDocTap(doc, e) {
+    const link = /** @type {Element} */ (e.target).closest?.("a[href]");
+    if (link) {
+      e.preventDefault();
+      const href = link.getAttribute("href") || "";
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+        if (isNoteref(link)) this.#footnote(link, href);
+        else this.#follow(href);
+      }
+      return;
+    }
+    if (!this.notePop.hidden) return this.hideFootnote();
+    if (doc.getSelection()?.toString()) return;
+    const hit = this.#highlightAt(doc, e.clientX, e.clientY);
+    if (hit) {
+      this.dispatchEvent(new CustomEvent("fumi-highlight-click", { detail: { highlight: { ...hit.h }, rect: this.#hostRect(hit.range) } }));
+      return;
+    }
+    const x = e.clientX / this.#host.W;
+    if (x < 1 / 3) this.#turn("left");
+    else if (x > 2 / 3) this.#turn("right");
+    else this.#controls?.toggle();
   }
 
   /** Highlights every match of the active search in a section document. @param {Document} doc */
@@ -2049,20 +2090,36 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (ranges.length) win.CSS.highlights.set("fumi-search", new win.Highlight(...ranges));
   }
 
-  /** Turns pages with horizontal swipes on touch screens. @param {Document | HTMLElement} target */
+  /**
+   * Turns pages with horizontal swipes on touch screens. On a section
+   * document, short taps are handled here too: iOS Safari sends no click for
+   * a tap on plain text when only the document listens for clicks.
+   * @param {Document | HTMLElement} target
+   */
   #wireSwipe(target) {
     target.addEventListener("touchstart", (e) => {
       const t = /** @type {TouchEvent} */ (e).changedTouches[0];
-      this.#touch = { x: t.clientX, y: t.clientY, t: performance.now() };
+      this.#touch = { x: t.clientX, y: t.clientY, t: performance.now(), n: /** @type {TouchEvent} */ (e).touches.length };
     }, { passive: true });
     target.addEventListener("touchend", (e) => {
-      // Not while zoomed in (dragging pans), pinching, or scrolling a scrolled section.
-      if (this.#zoom > 1 || /** @type {TouchEvent} */ (e).touches.length || this.#gesture.dist || this.#textDrag) return;
-      if (this.#scrolled && !this.#paged) return;
-      const t = /** @type {TouchEvent} */ (e).changedTouches[0];
+      const te = /** @type {TouchEvent} */ (e);
+      const t = te.changedTouches[0];
       const dx = t.clientX - this.#touch.x;
       const dy = t.clientY - this.#touch.y;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > 2 * Math.abs(dy) && performance.now() - this.#touch.t < 800) {
+      const dt = performance.now() - this.#touch.t;
+      if (target.nodeType === Node.DOCUMENT_NODE && this.#touch.n === 1 && !te.touches.length && Math.hypot(dx, dy) < 10 && dt < 500) {
+        const el = /** @type {Element} */ (te.target);
+        // Links keep their own click (iOS sends one for them).
+        if (el?.closest?.("a[href]") || this.#zoom > 1) return;
+        this.#tapped = performance.now();
+        this.#tapPoint = { x: t.clientX, y: t.clientY };
+        this.#onDocTap(/** @type {Document} */ (target), { target: el, clientX: t.clientX, clientY: t.clientY, preventDefault() {} });
+        return;
+      }
+      // Not while zoomed in (dragging pans), pinching, or scrolling a scrolled section.
+      if (this.#zoom > 1 || te.touches.length || this.#gesture.dist || this.#textDrag) return;
+      if (this.#scrolled && !this.#paged) return;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > 2 * Math.abs(dy) && dt < 800) {
         // Swiping left reveals what is to the right, and vice versa.
         this.#turn(dx < 0 ? "right" : "left");
       }

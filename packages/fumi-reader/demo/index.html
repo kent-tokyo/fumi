@@ -2,16 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>fumi reader demo</title>
 <style>
   html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  body { height: 100dvh; }
   body { display: grid; grid-template-rows: auto 1fr; }
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; }
   header h1 { font-size: 15px; margin: 0 8px 0 0; }
   #meta { color: #666; font-size: 13px; }
   main { min-height: 0; }
   fumi-reader { height: 100%; }
+  #more { display: none; }
+  /* Phones: the book first. The extra demo controls fold away; the reader's own
+     menu (tap the middle of the page, or the ⋯ button) has the settings. */
+  @media (max-width: 700px) {
+    header { padding: 6px max(10px, env(safe-area-inset-left)); gap: 6px; }
+    header .opt { display: none; }
+    header.open .opt { display: inline-flex; }
+    #more { display: inline-block; margin-left: auto; }
+    #meta { display: none; }
+    header h1 { margin: 0; }
+    #file { max-width: 11em; }
+    button, select, input { font-size: 16px; min-height: 36px; }
+  }
 </style>
 <script type="module" src="../dist/fumi-reader.js"></script>
 </head>
@@ -19,15 +33,16 @@
 <header>
   <h1>fumi</h1>
   <label>Book <input type="file" id="file" accept=".epub,.fb2,.mobi,.azw3,.azw,.prc,.zip,.cbz,.cbr,.cb7,.txt,.html,.pdf" title="Open a book"></label>
-  <label>Folder <input type="file" id="folder" webkitdirectory multiple title="Open a folder of images"></label>
-  <select id="toc" aria-label="Contents"><option value="">Contents</option></select>
-  <button id="prev">Prev</button><button id="next">Next</button>
-  <button id="mark" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
-  <select id="marks" aria-label="Bookmarks"><option value="">Bookmarks</option></select>
-  <label>Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
-  <label>Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
-  <label>Spread <select id="spread"><option value="">auto</option><option>single</option><option>double</option></select></label>
-  <label>Direction <select id="dir"><option value="">book</option><option>rtl</option><option>ltr</option></select></label>
+  <label class="opt">Folder <input type="file" id="folder" webkitdirectory multiple title="Open a folder of images"></label>
+  <select class="opt" id="toc" aria-label="Contents"><option value="">Contents</option></select>
+  <button class="opt" id="prev">Prev</button><button class="opt" id="next">Next</button>
+  <button class="opt" id="mark" title="Bookmark this page" aria-label="Bookmark this page">☆</button>
+  <select class="opt" id="marks" aria-label="Bookmarks"><option value="">Bookmarks</option></select>
+  <label class="opt">Size <select id="size"><option value="">auto</option><option>90%</option><option>110%</option><option>130%</option></select></label>
+  <label class="opt">Mode <select id="mode"><option value="">book</option><option value="vertical">vertical</option><option value="horizontal">horizontal</option></select></label>
+  <label class="opt">Spread <select id="spread"><option value="">auto</option><option>single</option><option>double</option></select></label>
+  <label class="opt">Direction <select id="dir"><option value="">book</option><option>rtl</option><option>ltr</option></select></label>
+  <button id="more" aria-expanded="false">More</button>
   <span id="meta"></span>
 </header>
 <main><fumi-reader id="reader" controls></fumi-reader></main>
@@ -53,6 +68,7 @@
   };
   reader.addEventListener("fumi-bookmarks", refreshMarks);
   reader.addEventListener("fumi-relocate", refreshMarks);
+  $("more").onclick = () => $("more").setAttribute("aria-expanded", String(document.querySelector("header").classList.toggle("open")));
   $("prev").onclick = () => reader.prev();
   $("next").onclick = () => reader.next();
   $("size").onchange = (e) => reader.setAttribute("font-size", e.target.value);
