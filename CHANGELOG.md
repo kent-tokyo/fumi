@@ -31,6 +31,14 @@ crate is at `0.0.1` in the repository.
   Hyphenation display setting.
 - OPDS: HTML and Markdown acquisition links.
 
+### Fixed
+
+- ZIP archives with bytes prepended to them open: Project Gutenberg's EPUBs
+  start with another ZIP segment, so the offsets they record were off and
+  opening failed with "missing META-INF/container.xml" (#32). The central
+  directory and entries are found where they really are, as Info-ZIP and
+  Python's `zipfile` do; range loading asks for the right bytes too.
+
 ## [fumi-reader 0.1.2] - 2026-11-30
 
 ### Fixed

@@ -141,9 +141,9 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
         if !covers(len.saturating_sub(22), len) {
             return Err(ZipError::Missing(vec![tail]));
         }
-        let (cd_start, _) = locate_central_directory(bytes)?;
-        if !covers(cd_start as u64, len) {
-            return Err(ZipError::Missing(vec![(cd_start as u64, len)]));
+        let cd_start = locate_central_directory(bytes)?.start as u64;
+        if !covers(cd_start, len) {
+            return Err(ZipError::Missing(vec![(cd_start, len)]));
         }
         let mut zip = Self::new(data)?;
         zip.present = Some(present);
@@ -305,37 +305,77 @@ fn merge(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 
 type Directory = (Vec<ZipEntry>, HashMap<String, usize>, (usize, usize));
 
-/// Finds the central directory: its start and end, and the entry count.
-fn locate_central_directory(data: &[u8]) -> Result<(usize, (usize, u64)), ZipError> {
+/// Where the central directory lies.
+struct Located {
+    start: usize,
+    end: usize,
+    count: u64,
+    /// Bytes prepended to the archive (a self-extractor stub, or another
+    /// archive): the recorded offsets are relative to the archive's own
+    /// start, so this is added to each of them.
+    shift: u64,
+}
+
+/// Finds the central directory: its start and end, the entry count, and how
+/// far the recorded offsets are off.
+fn locate_central_directory(data: &[u8]) -> Result<Located, ZipError> {
     let eocd = find_eocd(data).ok_or(ZipError::Malformed("end of central directory not found"))?;
     let mut count = u64::from(le16(data, eocd + 10)?);
     let mut cd_size = u64::from(le32(data, eocd + 12)?);
     let mut cd_offset = u64::from(le32(data, eocd + 16)?);
+    // The central directory ends where the end records begin.
+    let mut cd_end = eocd as u64;
 
     if (count == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF)
         && eocd >= 20
         && le32(data, eocd - 20)? == SIG_EOCD64_LOCATOR
     {
-        let e64 = usize::try_from(le64(data, eocd - 20 + 8)?)
+        let mut e64 = usize::try_from(le64(data, eocd - 20 + 8)?)
             .map_err(|_| ZipError::Malformed("zip64 offset"))?;
+        // With prepended bytes the recorded offset is off; the record
+        // usually sits right before its locator.
+        if le32(data, e64).ok() != Some(SIG_EOCD64) && eocd >= 76 {
+            e64 = eocd - 76;
+        }
         if le32(data, e64)? != SIG_EOCD64 {
             return Err(ZipError::Malformed("zip64 end of central directory"));
         }
         count = le64(data, e64 + 32)?;
         cd_size = le64(data, e64 + 40)?;
         cd_offset = le64(data, e64 + 48)?;
+        cd_end = e64 as u64;
     }
 
-    let start = to_usize(cd_offset)?;
+    // Offsets are relative to the archive's own start. When bytes precede
+    // it, the directory sits later than recorded, by as much as the end
+    // records do (what Info-ZIP and Python's zipfile assume). Trust the
+    // recorded offset when a directory is really there.
+    let recorded = to_usize(cd_offset)?;
+    let shift = match cd_end.checked_sub(cd_offset.saturating_add(cd_size)) {
+        Some(s) if s > 0 && cd_size > 0 && le32(data, recorded).ok() != Some(SIG_CENTRAL) => s,
+        _ => 0,
+    };
+
+    let start = to_usize(cd_offset + shift)?;
     let end = start
         .checked_add(to_usize(cd_size)?)
         .filter(|&e| e <= data.len())
         .ok_or(ZipError::Malformed("central directory out of bounds"))?;
-    Ok((start, (end, count)))
+    Ok(Located {
+        start,
+        end,
+        count,
+        shift,
+    })
 }
 
 fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
-    let (start, (end, count)) = locate_central_directory(data)?;
+    let Located {
+        start,
+        end,
+        count,
+        shift,
+    } = locate_central_directory(data)?;
 
     // Cap the pre-allocation so a hostile count cannot exhaust memory.
     let mut entries = Vec::with_capacity(count.min(65_536) as usize);
@@ -364,6 +404,7 @@ fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
             &mut compressed_size,
             &mut local_header_offset,
         );
+        let local_header_offset = local_header_offset.saturating_add(shift);
 
         let name = match String::from_utf8(raw_name.clone()) {
             Ok(s) => s,
@@ -687,5 +728,49 @@ mod tests {
         assert!(matches!(ar.read("a.txt"), Err(ZipError::Missing(_))));
         assert!(ar.take_missing()[0].0 == 0);
         assert_eq!(err.to_string(), format!("missing bytes: 0-{len}"));
+    }
+
+    #[test]
+    fn prepended_bytes_shift_offsets() {
+        // Like Project Gutenberg's EPUBs (issue #32): another archive comes
+        // first, and the offsets are relative to the second one's start.
+        let text = "The Time Traveller".repeat(100);
+        let book = testing::build(
+            &[
+                ("mimetype", b"application/epub+zip"),
+                ("META-INF/container.xml", text.as_bytes()),
+            ],
+            true,
+        );
+        let mut data = testing::build(&[("stub", &[1u8; 32_000])], false);
+        data.extend_from_slice(&book);
+        let ar = ZipArchive::new(&data).unwrap();
+        assert_eq!(ar.entries().len(), 2);
+        assert_eq!(ar.read_to_string("META-INF/container.xml").unwrap(), text);
+        assert_eq!(&*ar.read("mimetype").unwrap(), b"application/epub+zip");
+        assert_eq!(
+            ar.central_directory(),
+            ZipArchive::new(&book).unwrap().central_directory()
+        );
+
+        // Sparse: the directory is asked for where it really is.
+        let len = data.len() as u64;
+        let tail = (len - 22, len);
+        let mut sparse = vec![0u8; data.len()];
+        sparse[tail.0 as usize..].copy_from_slice(&data[tail.0 as usize..]);
+        let Err(ZipError::Missing(want)) = ZipArchive::sparse(sparse.clone(), &[tail]) else {
+            panic!("expected missing bytes");
+        };
+        let cd = len - ar.central_directory().len() as u64;
+        assert_eq!(want, [(cd, len)]);
+        sparse[cd as usize..].copy_from_slice(&data[cd as usize..]);
+        let mut zip = ZipArchive::sparse(sparse, &[(cd, len)]).unwrap();
+        let Err(ZipError::Missing(want)) = zip.read("META-INF/container.xml") else {
+            panic!("expected missing bytes");
+        };
+        for (a, b) in want {
+            zip.fill(a, &data[a as usize..b as usize]);
+        }
+        assert_eq!(zip.read_to_string("META-INF/container.xml").unwrap(), text);
     }
 }
