@@ -163,6 +163,10 @@ Nothing has been published to crates.io or npm yet; every crate and the
   navigation, shelves, paging, OpenSearch and templated search, opening a
   book's best format in a `<fumi-reader>`; `loadCatalog()`, `parseOpds()`
   and `searchUrl()` for custom catalog UIs ([#24]).
+- Panel view for comics (`panel-view`, `panelView`, `panels()`,
+  `fumi-panel`): pages are zoomed panel by panel in reading order before
+  turning. `fumi-core::panels` finds panels by recursive cuts along
+  light or dark gutters ([#25]).
 
 ### Changed
 
@@ -201,3 +205,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#21]: https://github.com/kent-tokyo/fumi/pull/21
 [#22]: https://github.com/kent-tokyo/fumi/pull/22
 [#24]: https://github.com/kent-tokyo/fumi/pull/24
+[#25]: https://github.com/kent-tokyo/fumi/pull/25

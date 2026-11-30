@@ -374,3 +374,21 @@ import json
         "links": [{"rel": "http://opds-spec.org/acquisition/open-access", "href": "../vertical.epub", "type": "application/epub+zip"}],
         "images": [{"href": "cover.png", "type": "image/png", "width": 48}]}]}],
 }), encoding="utf-8")
+
+# A comic with panel gutters, for panel view: page 1 has a wide panel over
+# two side by side; page 2 has two stacked panels.
+def paneled(w, h, boxes):
+    rows = [bytearray(b"\xff" * (w * 3)) for _ in range(h)]
+    for (bx, by, bw, bh, rgb) in boxes:
+        for y in range(by, by + bh):
+            for x in range(bx, bx + bw):
+                edge = x in (bx, bx + bw - 1) or y in (by, by + bh - 1)
+                rows[y][3 * x:3 * x + 3] = b"\x00\x00\x00" if edge else bytes(rgb)
+    raw = b"".join(b"\x00" + bytes(r) for r in rows)
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+with zipfile.ZipFile(out / "panels.cbz", "w") as z:
+    z.writestr("p1.png", paneled(300, 450, [(15, 15, 270, 180, (200, 80, 80)), (15, 210, 130, 225, (80, 200, 80)), (155, 210, 130, 225, (80, 80, 200))]))
+    z.writestr("p2.png", paneled(300, 450, [(15, 15, 270, 205, (220, 200, 60)), (15, 235, 270, 200, (60, 200, 220))]))
+    z.writestr("ComicInfo.xml", "<ComicInfo><Title>Panels</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>")

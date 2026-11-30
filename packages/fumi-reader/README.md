@@ -250,6 +250,24 @@ text meets WCAG AA contrast in the light, sepia and dark themes. The browser
 tests check the reader and its panels with axe-core. Put `<fumi-reader>`
 inside your page's `<main>` (or another landmark).
 
+## Panel view
+
+With `panel-view` (or `reader.panelView = true`, or "Panel by panel" in the
+built-in settings), turning pages in a comic steps through each page's
+panels first. Each panel is zoomed to fill the view, and the page turns
+after its last panel. Panels are found in the page image along its gutters,
+the rows and columns of the margin colour, light or dark. They come in
+reading order: top to bottom, and right to left in right-to-left books.
+Diagonal or overlapping panels stay together as one. Pages without gutters
+are shown whole.
+
+- `panels(index)` resolves to a page's panels as fractions of the page
+  (`{ x, y, w, h }`), detected once and cached.
+- `canPanelView` says whether the open book has image pages. Panel view is
+  off for PDF, EPUB and the scrolled strip.
+- `fumi-panel` fires on each step with `{ panel, count, page }`. `panel`
+  is -1 for the whole page.
+
 ## OPDS catalogs
 
 `<fumi-catalog>` browses an OPDS catalog, OPDS 1.x (Atom) or OPDS 2.0
