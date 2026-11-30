@@ -37,9 +37,9 @@ jobs:
       - run: cargo test --workspace
 
       - name: Build WASM modules
-        run: cargo build -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm --target wasm32-unknown-unknown --release
+        run: cargo build -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm -p fumi-convert-wasm --target wasm32-unknown-unknown --release
       - name: Parsers build for the web without native-only features
-        run: cargo build -p fumi-aozora -p fumi-epub --no-default-features --target wasm32-unknown-unknown --release
+        run: cargo build -p fumi-aozora -p fumi-epub -p fumi-fb2 --no-default-features --target wasm32-unknown-unknown --release
       - name: Report WASM size
         run: |
           f=target/wasm32-unknown-unknown/release/fumi_wasm.wasm
@@ -57,6 +57,11 @@ jobs:
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
           echo "fumi_archive_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$gz" -le 614400
+          # The FB2 converter loads only when such a book is opened. Budget: 200 KB gzipped.
+          f=target/wasm32-unknown-unknown/release/fumi_convert_wasm.wasm
+          raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
+          echo "fumi_convert_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$gz" -le 204800
 
       - name: Install wasm-bindgen-cli matching Cargo.lock
         run: |

@@ -1257,6 +1257,26 @@ const settle = () => page.waitForTimeout(600);
   check("stopSpeaking stops the narration", stopped < 800, `${stopped} ms`);
 }
 
+// 22b. FictionBook (FB2) in windows-1251, plain and zipped.
+{
+  const { meta } = await open("onegin.fb2");
+  check("fb2 metadata", meta.format === "fb2" && meta.title === "Евгений Онегин" && meta.author === "Александр Пушкин" && meta.direction === "ltr", JSON.stringify({ format: meta.format, title: meta.title, author: meta.author }));
+  check("fb2 sections and nested contents", meta.sections.length === 4 && meta.toc.length === 3 && meta.toc[0].children?.[0]?.label === "Строфа II", JSON.stringify(meta.toc));
+  let f = await frame();
+  check("fb2 cover image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  const ch = await reader(() => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { h: doc.querySelector("h2")?.textContent, lang: doc.documentElement.lang, ref: doc.querySelector('a[role="doc-noteref"]')?.getAttribute("href") };
+  });
+  check("fb2 chapter text decoded from windows-1251", ch.h === "Глава первая" && ch.lang === "ru" && ch.ref === "fumi-section-3.xhtml#n1", JSON.stringify(ch));
+  const hits = await reader(() => document.querySelector("fumi-reader").search("честных"));
+  check("fb2 is searchable", hits.length > 0 && hits[0].section === 1, `${hits.length}`);
+  const zipped = await open("onegin.fb2.zip");
+  check("fb2.zip opens the same book", zipped.meta.format === "fb2" && zipped.meta.title === "Евгений Онегин" && zipped.meta.sections.length === 4);
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {

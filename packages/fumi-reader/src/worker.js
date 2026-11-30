@@ -43,6 +43,21 @@ function loadArchive() {
   return archiveModule;
 }
 
+/**
+ * Converters from other e-book formats (FB2) to EPUB, in their own WASM
+ * module as well.
+ * @type {Promise<typeof import("./wasm/fumi_convert_wasm.js")> | null}
+ */
+let convertModule = null;
+
+function loadConvert() {
+  convertModule ??= import("./wasm/fumi_convert_wasm.js").then(async (m) => {
+    await m.default({ module_or_path: new URL("./wasm/fumi_convert_wasm_bg.wasm", import.meta.url) });
+    return m;
+  });
+  return convertModule;
+}
+
 /** @param {any} p */
 function pdfMetadata(p) {
   const n = p.pageCount;
@@ -288,6 +303,19 @@ const handlers = {
       const m = await loadArchive();
       book = Book.openComic(m.toZip(data));
       return { id, ...metadata(book) };
+    } else if (kind === "fb2" || kind === "fb2-zip") {
+      // Converted to an EPUB; the original file keys saved positions.
+      const id = fingerprint(data);
+      const m = await loadConvert();
+      const doc = m.fb2Document(data);
+      let text;
+      try {
+        text = new TextDecoder(m.fb2Encoding(doc) || "utf-8").decode(doc);
+      } catch {
+        text = new TextDecoder("utf-8").decode(doc);
+      }
+      book = Book.openEpub(m.fb2ToEpub(text));
+      return { id, ...metadata(book), format: "fb2" };
     } else if (kind === "text" || kind === "aozora") {
       book = Book.openAozora(decodeText(data), undefined);
     } else {

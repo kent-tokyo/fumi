@@ -526,6 +526,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fumi-convert-wasm"
+version = "0.0.1"
+dependencies = [
+ "fumi-core",
+ "fumi-fb2",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "fumi-core"
 version = "0.0.1"
 dependencies = [
@@ -539,6 +548,15 @@ version = "0.0.1"
 dependencies = [
  "criterion",
  "fumi-core",
+ "quick-xml",
+]
+
+[[package]]
+name = "fumi-fb2"
+version = "0.0.1"
+dependencies = [
+ "fumi-core",
+ "fumi-epub",
  "quick-xml",
 ]
 
@@ -566,6 +584,7 @@ dependencies = [
  "fumi-comic",
  "fumi-core",
  "fumi-epub",
+ "fumi-fb2",
  "wasm-bindgen",
 ]
 

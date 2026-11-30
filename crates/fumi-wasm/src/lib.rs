@@ -31,8 +31,9 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 }
 
 /// Guesses the format of a file from its first bytes and contents:
-/// `"epub"`, `"aozora-zip"` (a ZIP containing a `.txt`), `"comic"` (a ZIP of
-/// images), `"zip"` (any other ZIP), `"pdf"` or `"text"`.
+/// `"epub"`, `"fb2"`, `"fb2-zip"` (a ZIP containing a `.fb2`), `"aozora-zip"`
+/// (a ZIP containing a `.txt`), `"comic"` (a ZIP of images), `"zip"` (any
+/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"` or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -50,7 +51,12 @@ pub fn detect(bytes: &[u8]) -> String {
         return "cb7".into();
     }
     if !bytes.starts_with(b"PK\x03\x04") {
-        return "text".into();
+        return if fumi_fb2::is_fb2(bytes) {
+            "fb2"
+        } else {
+            "text"
+        }
+        .into();
     }
     let Ok(zip) = ZipArchive::new(bytes) else {
         return "zip".into();
@@ -62,6 +68,12 @@ pub fn detect(bytes: &[u8]) -> String {
 fn classify<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> &'static str {
     if zip.entry("META-INF/container.xml").is_some() {
         "epub"
+    } else if zip
+        .entries()
+        .iter()
+        .any(|e| e.name.to_ascii_lowercase().ends_with(".fb2"))
+    {
+        "fb2-zip"
     } else if zip
         .entries()
         .iter()
@@ -694,6 +706,14 @@ fn media_type_from_extension(path: &str) -> &'static str {
 mod tests {
     use super::*;
     use fumi_core::zip::testing::build;
+
+    #[test]
+    fn detects_fb2() {
+        let xml = b"<?xml version=\"1.0\"?>\n<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\"/>";
+        assert_eq!(detect(xml), "fb2");
+        assert_eq!(detect(&build(&[("a.fb2", xml)], true)), "fb2-zip");
+        assert_eq!(detect(b"plain text"), "text");
+    }
 
     #[test]
     fn aozora_book() {
