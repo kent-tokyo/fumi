@@ -66,6 +66,9 @@ const JA = {
   "Narrow": "狭い",
   "Wide": "広い",
   "Alignment": "文字揃え",
+  "Hyphenation": "ハイフネーション",
+  "On": "オン",
+  "Off": "オフ",
   "Justified": "両端揃え",
   "Ragged": "行頭揃え",
   "Writing": "組み方向",
@@ -276,6 +279,7 @@ export class Controls {
   <label class="reflow">${t("Line spacing")} <select data-attr="line-height"><option value="">${t("As the book")}</option><option value="1.4">${t("Tight")}</option><option value="1.7">${t("Normal")}</option><option value="2">${t("Loose")}</option><option value="2.4">${t("Very loose")}</option></select></label>
   <label class="reflow">${t("Margins")} <select data-attr="margin"><option value="">${t("Normal")}</option><option value="narrow">${t("Narrow")}</option><option value="wide">${t("Wide")}</option></select></label>
   <label class="reflow">${t("Alignment")} <select data-attr="text-align"><option value="">${t("As the book")}</option><option value="justify">${t("Justified")}</option><option value="start">${t("Ragged")}</option></select></label>
+  <label class="reflow">${t("Hyphenation")} <select data-attr="hyphens"><option value="">${t("As the book")}</option><option value="auto">${t("On")}</option><option value="none">${t("Off")}</option></select></label>
   <label>${t("Writing")} <select data-attr="writing-mode"><option value="">${t("As the book")}</option><option value="vertical">${t("Vertical")}</option><option value="horizontal">${t("Horizontal")}</option></select></label>
   <label>${t("Pages")} <select data-attr="spread"><option value="">${t("Auto")}</option><option value="single">${t("One page")}</option><option value="double">${t("Two pages")}</option></select></label>
   <label class="shift" hidden>${t("Page pairs")} <select data-shift><option value="">${t("As the book")}</option><option value="1">${t("Shifted by one")}</option></select></label>

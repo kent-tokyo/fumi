@@ -24,7 +24,7 @@
  * flow ("paginated" | "scrolled": scroll through each section instead of
  * turning pages; comics and PDF become one vertical strip of pages), font-family ("serif" | "sans-serif" | a CSS font list), line-height
  * (number), margin ("narrow" | "normal" | "wide" | CSS inset), text-align
- * ("justify" | "start"), dictionary-url (lookup URL for selected text, "{text}" is replaced),
+ * ("justify" | "start"), hyphens ("auto" | "none"), dictionary-url (lookup URL for selected text, "{text}" is replaced),
  * no-status, no-persist.
  * Events: fumi-load, fumi-relocate, fumi-bookmarks, fumi-highlights,
  * fumi-footnote (cancelable: the built-in note pop-up), fumi-selection, fumi-highlight-click, fumi-speech, fumi-missing-fonts,
@@ -39,6 +39,7 @@
 import { Controls } from "./ui.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
+const XML_NS = "http://www.w3.org/XML/1998/namespace";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const WORKER_URL = new URL("./worker.js", import.meta.url);
 
@@ -525,6 +526,10 @@ function typographyCss(host) {
   if (lh >= 1 && lh <= 4) css += `body, body :is(p, div, li, dd, dt, blockquote, td, th, span, a, em, strong) { line-height: ${lh} !important; }\n`;
   const align = host.getAttribute("text-align");
   if (align === "justify" || align === "start") css += `body :is(p, div, li, dd, blockquote) { text-align: ${align} !important; }\n`;
+  // Hyphenation follows the document's language (lang), which the reader
+  // fills in from the book's metadata when a document lacks it.
+  const hyphens = host.getAttribute("hyphens");
+  if (hyphens === "auto" || hyphens === "none") css += `body :is(p, div, li, dd, blockquote) { hyphens: ${hyphens} !important; -webkit-hyphens: ${hyphens} !important; }\n`;
   return css;
 }
 
@@ -689,7 +694,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font", "panel-view"];
+  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "hyphens", "direction", "spread", "theme", "controls", "pdf-font", "panel-view"];
 
   /** The theme in effect: `auto` resolved against the system setting. */
   get resolvedTheme() {
@@ -1432,7 +1437,8 @@ export class FumiReader extends HTMLElement {
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
    * @param {{ format?: string, position?: any, partial?: boolean | "auto" }} [options] format: "epub" |
-   *   "fb2" | "fb2-zip" | "mobi" | "aozora-zip" | "text" | "comic" | "cbr" | "cb7" | "pdf"; position: where to start (default: the
+   *   "fb2" | "fb2-zip" | "mobi" | "aozora" | "aozora-zip" | "text" | "markdown" | "html" | "html-zip" | "comic" |
+   *   "cbr" | "cb7" | "pdf" (default: detected from the contents and the file name); position: where to start (default: the
    *   saved position, else the beginning); partial: for a URL, read an EPUB or
    *   CBZ in parts with range requests ("auto": when it is 16 MiB or more)
    */
@@ -1471,7 +1477,8 @@ export class FumiReader extends HTMLElement {
       } else {
         bytes = source.slice(0);
       }
-      if (bytes) this.#book = await this.#rpc.call("open", { bytes, format: options.format }, [bytes]);
+      const name = typeof File !== "undefined" && source instanceof File ? source.name : "";
+      if (bytes) this.#book = await this.#rpc.call("open", { bytes, format: options.format, name }, [bytes]);
       this.dataset.format = this.#book.format;
       const saved = await this.#loadSaved();
       const start = this.#position(options.position) ?? saved?.position;
@@ -1729,6 +1736,15 @@ export class FumiReader extends HTMLElement {
     }
     await Promise.all(jobs);
 
+    // The book's language, where the document does not give its own: it
+    // picks CJK glyph variants (Chinese, Japanese, Korean), hyphenation
+    // dictionaries and quotation marks.
+    const root = doc.documentElement;
+    const lang = this.#book?.language;
+    if (lang && lang !== "und" && !root.getAttribute("lang") && !root.getAttributeNS(XML_NS, "lang")) {
+      root.setAttribute("lang", lang);
+      if (type !== "text/html") root.setAttributeNS(XML_NS, "xml:lang", lang);
+    }
     const head = doc.head || doc.documentElement.insertBefore(doc.createElementNS(XHTML_NS, "head"), doc.documentElement.firstChild);
     const csp = doc.createElementNS(XHTML_NS, "meta");
     csp.setAttribute("http-equiv", "Content-Security-Policy");

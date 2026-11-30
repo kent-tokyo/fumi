@@ -23,6 +23,7 @@ fumi-core.workspace = true
 fumi-epub.workspace = true
 fumi-comic.workspace = true
 fumi-fb2.workspace = true
+fumi-text.workspace = true
 # Shift_JIS is decoded by the browser's TextDecoder, not in WASM.
 fumi-aozora = { path = "../fumi-aozora", version = "0.0.1", default-features = false }
 wasm-bindgen = "0.2"
