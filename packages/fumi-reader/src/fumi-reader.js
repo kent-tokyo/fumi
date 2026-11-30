@@ -813,6 +813,8 @@ export class FumiReader extends HTMLElement {
   #touch = { x: 0, y: 0, t: 0, n: 0 };
   /** When a touch on a section was last handled as a tap, so that its click is ignored. */
   #tapped = -Infinity;
+  /** Where that tap was, in the frame's coordinates. */
+  #tapPoint = { x: 0, y: 0 };
   #animating = false;
   /** @type {{ stopped: boolean } | null} */
   #speech = null;
@@ -877,8 +879,9 @@ export class FumiReader extends HTMLElement {
       const t = e.composedPath()[0];
       if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip || !this.#book) return;
       // WebKit can send the click of a tap already handled in the book's
-      // frame to the element around it instead.
-      if (performance.now() - this.#tapped < 700) return;
+      // frame (late, and to the element around it) instead.
+      const f = this.iframe.getBoundingClientRect();
+      if (performance.now() - this.#tapped < 1000 && Math.hypot(e.clientX - f.left - this.#tapPoint.x, e.clientY - f.top - this.#tapPoint.y) < 24) return;
       if (!this.notePop.hidden) return this.hideFootnote();
       const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
@@ -2109,6 +2112,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         // Links keep their own click (iOS sends one for them).
         if (el?.closest?.("a[href]") || this.#zoom > 1) return;
         this.#tapped = performance.now();
+        this.#tapPoint = { x: t.clientX, y: t.clientY };
         this.#onDocTap(/** @type {Document} */ (target), { target: el, clientX: t.clientX, clientY: t.clientY, preventDefault() {} });
         return;
       }

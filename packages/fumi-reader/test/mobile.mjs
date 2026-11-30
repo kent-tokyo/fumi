@@ -69,6 +69,7 @@ const traceInput = () => reader(() => {
   const t0 = performance.now();
   const doc = r.shadowRoot.querySelector("iframe").contentDocument;
   for (const type of ["touchstart", "touchend", "click", "dblclick"]) doc.addEventListener(type, () => window.__input.push(`${type}@${Math.round(performance.now() - t0)}`), { capture: true });
+  r.addEventListener("click", (e) => window.__input.push(`host-click(${Math.round(e.clientX)},${Math.round(e.clientY)})@${Math.round(performance.now() - t0)}`), { capture: true });
   r.addEventListener("fumi-relocate", (e) => window.__input.push(`relocate:${e.detail.page}@${Math.round(performance.now() - t0)}`));
 });
 const input = () => reader(() => (window.__input || []).join(" "));
