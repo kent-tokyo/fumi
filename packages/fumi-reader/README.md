@@ -22,6 +22,9 @@ Supported now:
 
 - EPUB 2/3, reflowable (paginated along the book's writing mode) and fixed
   layout (pages scaled to fit, two-page spreads from `page-spread-*`)
+- FB2 (FictionBook), as `.fb2` or `.fb2.zip`, in UTF-8 or the encoding it
+  declares (such as windows-1251); converted to EPUB by a separate WASM
+  module fetched only when one is opened
 - Aozora Bunko text, as `.txt` (UTF-8 or Shift_JIS) or the distributed
   `.zip` with illustrations
 - Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
@@ -78,7 +81,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, ... }

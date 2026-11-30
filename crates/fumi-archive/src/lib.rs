@@ -158,48 +158,8 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
     Ok(files)
 }
 
-/// Writes an uncompressed ZIP (CRCs are left zero: the reader does not check them).
 fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Error> {
-    let total: usize = files.iter().map(|(n, d)| 2 * n.len() + d.len() + 76).sum();
-    if total > u32::MAX as usize || files.len() > u16::MAX as usize {
-        return Err(Error::TooLarge);
-    }
-    let mut out = Vec::with_capacity(total + 22);
-    let mut central = Vec::new();
-    for (name, data) in files {
-        let offset = out.len() as u32;
-        let size = (data.len() as u32).to_le_bytes();
-        let fields = |h: &mut Vec<u8>| {
-            h.extend_from_slice(&20u16.to_le_bytes()); // version needed
-            h.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
-            h.extend_from_slice(&[0; 2]); // stored
-            h.extend_from_slice(&[0; 8]); // time, date, crc
-            h.extend_from_slice(&size);
-            h.extend_from_slice(&size);
-            h.extend_from_slice(&(name.len() as u16).to_le_bytes());
-            h.extend_from_slice(&[0; 2]); // extra
-        };
-        out.extend_from_slice(b"PK\x03\x04");
-        fields(&mut out);
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(data);
-        central.extend_from_slice(b"PK\x01\x02");
-        central.extend_from_slice(&20u16.to_le_bytes()); // made by
-        fields(&mut central);
-        central.extend_from_slice(&[0; 10]); // comment, disk, attrs
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
-    }
-    let cd_offset = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(b"PK\x05\x06");
-    out.extend_from_slice(&[0; 4]);
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&cd_offset.to_le_bytes());
-    out.extend_from_slice(&[0; 2]);
-    Ok(out)
+    fumi_core::zip::write_stored(files).ok_or(Error::TooLarge)
 }
 
 #[cfg(test)]

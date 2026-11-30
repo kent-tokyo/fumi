@@ -46,6 +46,10 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - `fumi-archive`: RAR (`.cbr`, RAR 1.5 to 7) and 7z (`.cb7`) comics, with
   page images and `ComicInfo.xml` extracted in one pass (solid archives
   included) and repacked as a stored ZIP for `fumi-comic` ([#17]).
+- `fumi-fb2`: FictionBook 2 to EPUB 3: metadata and cover, one document per
+  top-level section, nested contents, poems, epigraphs, tables, note bodies
+  with working note links, and embedded images ([#20]).
+- `fumi-core`: `zip::write_stored` writes an uncompressed ZIP ([#20]).
 
 #### WebAssembly and `<fumi-reader>`
 
@@ -109,6 +113,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - CBR and CB7 comics open like CBZ, detected from their contents. Their
   decoders are a separate WASM module (`fumi-archive-wasm`), fetched only
   when such a comic is opened ([#17]).
+- FB2 books (`.fb2` and `.fb2.zip`, in UTF-8 or the encoding they declare,
+  such as windows-1251) open as EPUBs, converted by a separate WASM module
+  (`fumi-convert-wasm`) fetched only when one is opened ([#20]).
 - `spreadShift`: two-page spreads can pair one page later (the cover joins
   page 2), for scans whose spreads come out split; remembered per book, with
   a "Page pairs" row in the display settings ([#18]).
@@ -166,3 +173,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
+[#20]: https://github.com/kent-tokyo/fumi/pull/20

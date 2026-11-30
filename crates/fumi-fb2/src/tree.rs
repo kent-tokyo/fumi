@@ -1,0 +1,134 @@
+//! A small element tree read with quick-xml. Names are local (namespace
+//! prefixes such as `l:` in `l:href` dropped).
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+
+#[derive(Debug, Default)]
+pub(crate) struct Element {
+    pub name: String,
+    pub attrs: Vec<(String, String)>,
+    pub children: Vec<Node>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Node {
+    Element(Element),
+    Text(String),
+}
+
+impl Element {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
+        self.children.iter().filter_map(move |n| match n {
+            Node::Element(e) if e.name == name => Some(e),
+            _ => None,
+        })
+    }
+
+    pub fn child(&self, name: &str) -> Option<&Element> {
+        self.children.iter().find_map(|n| match n {
+            Node::Element(e) if e.name == name => Some(e),
+            _ => None,
+        })
+    }
+}
+
+fn local(name: &str) -> String {
+    name.rsplit(':').next().unwrap_or(name).to_owned()
+}
+
+fn element(e: &BytesStart<'_>) -> Element {
+    let attrs = e
+        .attributes()
+        .flatten()
+        .map(|a| {
+            let value = a
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                .map(|v| v.into_owned())
+                .unwrap_or_default();
+            (local(a.key.into_inner()), value)
+        })
+        .collect();
+    Element {
+        name: local(e.name().into_inner()),
+        attrs,
+        children: Vec::new(),
+    }
+}
+
+fn push_text(stack: &mut [Element], text: &str) {
+    let Some(top) = stack.last_mut() else { return };
+    if let Some(Node::Text(t)) = top.children.last_mut() {
+        t.push_str(text);
+    } else {
+        top.children.push(Node::Text(text.to_owned()));
+    }
+}
+
+/// Parses a document and returns its root element.
+pub(crate) fn parse(xml: &str) -> Result<Element, String> {
+    let mut r = Reader::from_str(xml);
+    r.config_mut().check_end_names = false;
+    let mut stack: Vec<Element> = Vec::new();
+    let mut root = None;
+    let close = |stack: &mut Vec<Element>, root: &mut Option<Element>| {
+        if let Some(done) = stack.pop() {
+            match stack.last_mut() {
+                Some(parent) => parent.children.push(Node::Element(done)),
+                None => *root = Some(done),
+            }
+        }
+    };
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => stack.push(element(&e)),
+            Ok(Event::Empty(e)) => {
+                stack.push(element(&e));
+                close(&mut stack, &mut root);
+            }
+            Ok(Event::End(_)) => close(&mut stack, &mut root),
+            Ok(Event::Text(t)) => push_text(&mut stack, &t.xml10_content()),
+            Ok(Event::CData(t)) => push_text(&mut stack, &t.xml10_content()),
+            Ok(Event::GeneralRef(g)) => {
+                let mut s = String::new();
+                if let Ok(Some(c)) = g.resolve_char_ref() {
+                    s.push(c);
+                } else {
+                    match g.xml10_content().as_ref() {
+                        "amp" => s.push('&'),
+                        "lt" => s.push('<'),
+                        "gt" => s.push('>'),
+                        "quot" => s.push('"'),
+                        "apos" => s.push('\''),
+                        "nbsp" => s.push('\u{a0}'),
+                        _ => {}
+                    }
+                }
+                push_text(&mut stack, &s);
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(e) => {
+                // Keep what was read from a truncated or slightly broken file.
+                if stack.is_empty() && root.is_none() {
+                    return Err(e.to_string());
+                }
+                break;
+            }
+        }
+        if root.is_some() {
+            break;
+        }
+    }
+    while !stack.is_empty() {
+        close(&mut stack, &mut root);
+    }
+    root.ok_or_else(|| "no root element".to_owned())
+}

@@ -167,3 +167,22 @@ with zipfile.ZipFile(out / "narrated.epub", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("OEBPS/c1.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c1</title></head><body><p><span id="s1">First sentence.</span> <span id="s2">Second sentence.</span></p><p id="s3">Third sentence.</p></body></html>')
     z.writestr("OEBPS/c1.smil", mo_smil)
     z.writestr("OEBPS/audio/c1.wav", buf.getvalue())
+
+# FictionBook 2 in windows-1251, with a cover, a note and nested sections;
+# the same book zipped as .fb2.zip.
+import base64
+fb2_para = "<p>Мой дядя самых честных правил, когда не в шутку занемог.</p>" * 30
+fb2 = f"""<?xml version="1.0" encoding="windows-1251"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+<description><title-info><author><first-name>Александр</first-name><last-name>Пушкин</last-name></author><book-title>Евгений Онегин</book-title><lang>ru</lang><coverpage><image l:href="#cover.png"/></coverpage></title-info></description>
+<body><title><p>Евгений Онегин</p></title>
+<section id="ch1"><title><p>Глава первая</p></title>{fb2_para}<p>Конец<a l:href="#n1" type="note">1</a>.</p>
+<section id="ch1a"><title><p>Строфа II</p></title>{fb2_para}</section></section>
+<section id="ch2"><title><p>Глава вторая</p></title>{fb2_para}</section>
+</body>
+<body name="notes"><title><p>Примечания</p></title><section id="n1"><title><p>1</p></title><p>Первое примечание к роману.</p></section></body>
+<binary id="cover.png" content-type="image/png">{base64.b64encode(png(60, 90, (40, 90, 160))).decode()}</binary>
+</FictionBook>"""
+(out / "onegin.fb2").write_bytes(fb2.encode("cp1251"))
+with zipfile.ZipFile(out / "onegin.fb2.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("onegin.fb2", fb2.encode("cp1251"))
