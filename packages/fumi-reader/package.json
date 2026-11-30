@@ -9,10 +9,10 @@
     "url": "git+https://github.com/kent-tokyo/fumi.git",
     "directory": "packages/fumi-reader"
   },
-  "keywords": ["epub", "aozora", "comic", "reader", "web-component", "vertical-text", "ruby"],
+  "keywords": ["epub", "aozora", "comic", "reader", "web-component", "vertical-text", "ruby", "opds"],
   "main": "./dist/fumi-reader.js",
   "module": "./dist/fumi-reader.js",
-  "exports": { ".": "./dist/fumi-reader.js" },
+  "exports": { ".": "./dist/fumi-reader.js", "./catalog": "./dist/fumi-catalog.js" },
   "files": ["dist"],
   "private": true
 }

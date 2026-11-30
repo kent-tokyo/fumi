@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fumi catalog demo</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  header input { flex: 1; max-width: 40em; }
+  main { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; min-height: 0; }
+  fumi-catalog { border-inline-end: 1px solid #ddd; min-height: 0; }
+  fumi-reader { height: 100%; }
+</style>
+<script type="module" src="../dist/fumi-reader.js"></script>
+<script type="module" src="../dist/fumi-catalog.js"></script>
+</head>
+<body>
+<header>
+  <h1>fumi</h1>
+  <form id="go"><label>OPDS catalog <input id="url" type="url" placeholder="https://…/opds" size="40"></label> <button>Open</button></form>
+</header>
+<main>
+  <fumi-catalog id="catalog" reader="reader"></fumi-catalog>
+  <div><fumi-reader id="reader" controls></fumi-reader></div>
+</main>
+<script type="module">
+  const catalog = document.getElementById("catalog");
+  const url = document.getElementById("url");
+  const start = new URLSearchParams(location.search).get("src");
+  if (start) {
+    url.value = start;
+    catalog.setAttribute("src", start);
+  }
+  document.getElementById("go").onsubmit = (e) => {
+    e.preventDefault();
+    if (url.value) catalog.setAttribute("src", url.value);
+  };
+</script>
+</body>
+</html>
