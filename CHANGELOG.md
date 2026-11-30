@@ -48,7 +48,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
   `links` (web addresses and pages of the document), `needed_fonts` (found
   without rendering), the outline from harumi's own reader (named
   destinations, GoTo actions), and exact search match boxes. Pages are drawn
-  with their annotations (stamps, ink, filled-in forms) ([#PR]).
+  with their annotations (stamps, ink, filled-in forms) ([#21]).
 - `fumi-archive`: RAR (`.cbr`, RAR 1.5 to 7) and 7z (`.cb7`) comics, with
   page images and `ComicInfo.xml` extracted in one pass (solid archives
   included) and repacked as a stored ZIP for `fumi-comic` ([#17]).
@@ -143,7 +143,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
   shown in the menu and the Highlights tab), and follow links (web addresses
   in a new tab, only `http(s):` and `mailto:`; in-document links go to their
   page). Each page's text and links are exposed to screen readers. Stand-in
-  fonts a page needs are fetched before it is drawn ([#PR]).
+  fonts a page needs are fetched before it is drawn ([#21]).
 
 ### Changed
 
@@ -178,4 +178,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
-[#PR]: https://github.com/kent-tokyo/fumi/pull/PR
+[#21]: https://github.com/kent-tokyo/fumi/pull/21
