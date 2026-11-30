@@ -83,6 +83,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Unit tests (JavaScript)
+        working-directory: packages/fumi-reader
+        run: node --test test/speech.test.mjs
       - name: Build the web component
         run: packages/fumi-reader/scripts/build.sh
       - name: Browser tests (Chromium)

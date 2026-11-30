@@ -244,7 +244,14 @@ Read-aloud speaks one sentence at a time and highlights it, turning pages
 and moving into the next section as it goes. Words with ruby are spoken by
 their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
 names and rare kanji are pronounced as the book intends. The voice follows
-the book's language. Turning a page by hand or jumping stops it.
+the language of each passage: its `lang` / `xml:lang`, else the book's
+language (`dc:language`, or the language guessed for plain text). The voice
+is the best match among the platform's voices: same language, then the same
+region and script. Chinese is read by a Mandarin voice for its script
+(`zh-Hant` / `zh-TW` by a Taiwan voice, `zh` / `zh-Hans` by a Mainland one),
+and by a Cantonese voice only for `yue` or Hong Kong text. Without a matching
+voice the browser chooses one from the language. Turning a page by hand or
+jumping stops it.
 
 EPUB 3 books with Media Overlays are read in their own recorded narration
 instead: each narrated fragment is highlighted while its audio clip plays,

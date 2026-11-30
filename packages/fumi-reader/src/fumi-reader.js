@@ -38,6 +38,7 @@
 
 import { Controls } from "./ui.js";
 import { stringsOf, translator } from "./i18n.js";
+import { langAt, voiceFor } from "./speech.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -3568,6 +3569,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
             continue book;
           }
         } else if (typeof speechSynthesis !== "undefined") {
+          // Chrome loads its voice list on first request.
+          speechSynthesis.getVoices();
           for (const sentence of speechSentences(doc, anchor)) {
             if (speech.stopped) return;
             // Re-laid out (settings changed, or a new section): pick up from here.
@@ -3581,7 +3584,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
               const page = this.#pageOfRect(r);
               if (page !== this.#page) this.#show(page);
             }
-            await this.#say(sentence.text);
+            const book = this.#book?.language && this.#book.language !== "und" ? this.#book.language : "";
+            await this.#say(sentence.text, langAt(sentence.range.startContainer, book));
           }
         }
         if (speech.stopped) return;
@@ -3700,15 +3704,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set("fumi-speech", new win.Highlight(range));
   }
 
-  /** Speaks one sentence; resolves when it ends or is cancelled. @param {string} text */
-  #say(text) {
+  /**
+   * Speaks one sentence in `lang` (BCP 47), with the voice that best fits
+   * it; resolves when it ends or is cancelled.
+   * @param {string} text @param {string} lang
+   */
+  #say(text, lang) {
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
-      const lang = this.#book?.language || "";
       if (lang) {
         u.lang = lang;
-        const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
-        if (voice) u.voice = voice;
+        const voice = voiceFor(speechSynthesis.getVoices(), lang);
+        if (voice) u.voice = /** @type {SpeechSynthesisVoice} */ (voice);
       }
       const rate = parseFloat(this.getAttribute("speech-rate") || "1");
       u.rate = Number.isFinite(rate) ? Math.min(4, Math.max(0.3, rate)) : 1;

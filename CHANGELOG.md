@@ -10,6 +10,13 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- Read-aloud picks its voice per passage: a `lang` / `xml:lang` on the text
+  wins over the book's language, and the voice matches region and script
+  (Chinese books in Traditional characters get a Taiwan Mandarin voice rather
+  than the first Chinese voice, which could be Cantonese).
+
 ## [fumi-reader 0.1.4] - 2026-12-01
 
 ### Added
