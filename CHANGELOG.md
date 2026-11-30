@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.1] - 2026-11-30
+
 ### Added
 
 - Aozora Bunko: the colophon (底本, input and proofreading credits, dates and
@@ -204,6 +206,7 @@ First release of `fumi-reader` on npm, with everything below.
   now go to the target ([#16]).
 
 [Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...HEAD
+[fumi-reader 0.1.1]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...fumi-reader-v0.1.1
 [fumi-reader 0.1.0]: https://github.com/kent-tokyo/fumi/commits/fumi-reader-v0.1.0
 [#2]: https://github.com/kent-tokyo/fumi/pull/2
 [#3]: https://github.com/kent-tokyo/fumi/pull/3
