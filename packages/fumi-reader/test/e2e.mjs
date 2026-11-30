@@ -12,11 +12,23 @@ const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
 const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf" };
+// Range requests, logged per file, for books read in parts.
+const ranges = [];
 const server = http.createServer(async (req, res) => {
   const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
   try {
     const body = await fs.readFile(file);
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+    const type = TYPES[path.extname(file)] || "application/octet-stream";
+    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    if (m && !req.url.includes("norange")) {
+      const a = Number(m[1]);
+      const b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+      ranges.push({ file: path.basename(file), a, b });
+      res.writeHead(206, { "content-type": type, "content-range": `bytes ${a}-${b}/${body.length}` });
+      res.end(body.subarray(a, b + 1));
+      return;
+    }
+    res.writeHead(200, { "content-type": type });
     res.end(body);
   } catch {
     res.writeHead(404).end();
@@ -25,7 +37,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport: { width: 900, height: 640 } });
 const errors = [];
 // A stand-in for speech synthesis: records what is spoken and "speaks" each
@@ -61,10 +73,12 @@ let pdfModuleRequests = 0;
 let archiveModuleRequests = 0;
 page.on("request", (r) => r.url().endsWith("fumi_archive_wasm_bg.wasm") && archiveModuleRequests++);
 page.on("request", (r) => r.url().includes("fumi_pdf_wasm") && pdfModuleRequests++);
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text() + (process.env.DEBUG ? ` @${m.location().url} [after: ${lastCheck}]` : "")));
 
 let failed = 0;
+let lastCheck = "";
 function check(name, cond, info = "") {
+  lastCheck = name;
   console.log(`${cond ? "ok  " : "FAIL"} ${name}${info ? ` (${info})` : ""}`);
   if (!cond) failed++;
 }
@@ -1083,6 +1097,164 @@ const settle = () => page.waitForTimeout(600);
   const seen = await reader(() => window.__notes);
   check("fumi-footnote can replace the pop-up", !note.shown && seen.length === 1 && seen[0].startsWith("The first note") && note.loc.section === 0, JSON.stringify({ note, seen }));
   check("note content never runs handlers", await reader(() => window.__pwned === undefined));
+}
+
+// 19. Shifting two-page spreads by one page, remembered per book.
+{
+  await open("manga.cbz");
+  const state = () => page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    return { shift: r.spreadShift, can: r.canShiftSpreads, loc: r.location, row: !r.shadowRoot.querySelector(".settings .shift").hidden };
+  });
+  let s = await state();
+  check("spreads can be shifted in two-page view", s.can && s.row && !s.shift, JSON.stringify(s));
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 2 }));
+  s = await state();
+  check("normal pairs: 2-3", JSON.stringify(s.loc.shown) === "[1,2]", JSON.stringify(s.loc));
+  const moved = relocated();
+  await page.evaluate(() => { const r = document.querySelector("fumi-reader"); r.shadowRoot.querySelector("select[data-shift]").value = "1"; r.shadowRoot.querySelector("select[data-shift]").dispatchEvent(new Event("change")); });
+  await moved;
+  s = await state();
+  check("shifted: the cover joins page 2, keeping the page", s.shift && JSON.stringify(s.loc.shown) === "[0,1]" && s.loc.spreads === 6, JSON.stringify(s.loc));
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 3 }));
+  s = await state();
+  check("shifted pairs: 3-4", JSON.stringify(s.loc.shown) === "[2,3]", JSON.stringify(s.loc));
+  await page.waitForTimeout(600);
+  await open("manga.cbz", { keepStorage: true });
+  s = await state();
+  check("shift is remembered for the book", s.shift && JSON.stringify(s.loc.shown) === "[2,3]", JSON.stringify(s));
+  await open("manga.cb7", { keepStorage: true });
+  s = await state();
+  check("other books are not shifted", !s.shift, JSON.stringify(s));
+  await setAttr("spread", "single");
+  s = await state();
+  check("no shift row in one-page view", !s.can && !s.row, JSON.stringify(s));
+}
+
+// 20. EPUB CFI: read, followed, and accepted by open().
+{
+  const { meta } = await open("horizontal.epub");
+  check("sections carry their spine CFI", meta.sections[0].cfi === "/6/2[c1]" && meta.sections[1].cfi === "/6/4[c2]", JSON.stringify(meta.sections));
+  const at = (cfi) => page.evaluate(async (c) => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(c);
+    return r.location;
+  }, cfi);
+  let loc = await at("epubcfi(/6/4[c2]!/4/2[s2])");
+  check("goTo an element CFI", loc.section === 1 && loc.page === 0, JSON.stringify(loc));
+  loc = await at("epubcfi(/6/2[c2]!/4/2)");
+  check("the id assertion wins over a stale step", loc.section === 1, JSON.stringify(loc));
+  const here = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo({ section: 1, page: 3 });
+    return { cfi: r.cfi, pos: r.position, loc: r.location };
+  });
+  check("cfi of the current page", /^epubcfi\(\/6\/4\[c2\]!\/4\/\d+\/1:\d+\)$/.test(here.cfi) && here.pos.cfi === here.cfi, JSON.stringify(here));
+  await at({ section: 0 });
+  loc = await at({ cfi: here.cfi });
+  check("goTo({ cfi }) returns to the page", loc.section === 1 && loc.page === here.loc.page, JSON.stringify(loc));
+  const reopened = await page.evaluate(async ([src, cfi]) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    await r.open(src, { position: cfi });
+    return r.location;
+  }, [`${base}/test/fixtures/horizontal.epub`, here.cfi]);
+  check("open() starts at a CFI", reopened.section === 1 && reopened.page === here.loc.page, JSON.stringify(reopened));
+  const hl = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo({ section: 0 });
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const text = doc.querySelector("p").firstChild;
+    const range = doc.createRange();
+    range.setStart(text, 4);
+    range.setEnd(text, 9);
+    doc.getSelection().removeAllRanges();
+    doc.getSelection().addRange(range);
+    const h = await r.addHighlight();
+    await r.goTo({ section: 1 });
+    await r.goTo(h.cfi);
+    return { cfi: h.cfi, text: h.text, loc: r.location };
+  });
+  check("highlights carry a range CFI", hl.cfi === "epubcfi(/6/2[c1]!/4/4,/1:4,/1:9)" && hl.text === "quick", JSON.stringify(hl));
+  check("a range CFI goes to its start", hl.loc.section === 0, JSON.stringify(hl.loc));
+  await open("manga.cbz");
+  check("no CFI for comics", await page.evaluate(() => document.querySelector("fumi-reader").cfi) === null);
+}
+
+// 21. Large EPUB and CBZ from a URL, read in parts with range requests.
+{
+  const openUrl = (file, options) => page.evaluate(async ([src, options]) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    await r.open(src, options);
+    return r.book;
+  }, [`${base}/test/fixtures/${file}`, options]);
+  const fetched = (file) => ranges.filter((r) => r.file === file).reduce((n, r) => n + r.b - r.a + 1, 0);
+  const size = async (file) => (await fs.stat(path.join(pkg, "test/fixtures", file))).size;
+  await page.goto(`${base}/demo/index.html`);
+  ranges.length = 0;
+  const epub = await openUrl("big.epub", { partial: true });
+  const shown = await page.evaluate(() => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { h1: doc.querySelector("h1")?.textContent, img: [...doc.images].every((i) => i.complete && i.naturalWidth > 0) };
+  });
+  const epubSize = await size("big.epub");
+  check("large EPUB opens in parts", epub.partial && epub.sections.length === 10 && shown.h1 === "Chapter 1" && shown.img, JSON.stringify(shown));
+  check("only the parts needed are fetched", fetched("big.epub") < epubSize * 0.4, `${fetched("big.epub")} of ${epubSize}`);
+  const later = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(r.book.toc[0].href);
+    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const hits = await r.search("chapter 9.");
+    return { h1: doc.querySelector("h1")?.textContent, hits: hits.length };
+  });
+  check("other sections load when shown or searched", later.h1 === "Chapter 5" && later.hits > 0, JSON.stringify(later));
+  const whole = await openUrl("big.epub", { partial: false });
+  check("same id whether read in parts or whole", whole.id === epub.id && !whole.partial, `${whole.id} ${epub.id}`);
+  ranges.length = 0;
+  const cbz = await openUrl("big.cbz", { partial: true });
+  const f = await paged();
+  const cbzSize = await size("big.cbz");
+  check("large CBZ opens in parts", cbz.partial && cbz.sections.length === 20 && f.loaded && JSON.stringify(f.loc.shown) === "[0]", JSON.stringify(f));
+  check("CBZ pages are fetched as shown", fetched("big.cbz") < cbzSize * 0.6, `${fetched("big.cbz")} of ${cbzSize}`);
+  const plain = await openUrl("big.epub?norange", { partial: true });
+  check("servers without ranges send it whole", !plain.partial && plain.sections.length === 10);
+}
+
+// 22. Media Overlays: the book's own narration, fragment by fragment.
+{
+  const { meta } = await open("narrated.epub");
+  check("narrated sections are marked", meta.sections[0].narrated === true);
+  const heard = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const seen = [];
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const h = win.CSS.highlights.get("fumi-speech");
+      const text = h ? [...h][0]?.toString() : null;
+      if (text && seen[seen.length - 1]?.text !== text) seen.push({ text, at: Math.round(performance.now() - t0) });
+    }, 20);
+    const canSpeak = r.canSpeak && r.narrated;
+    await r.speak();
+    clearInterval(timer);
+    return { canSpeak, seen, total: Math.round(performance.now() - t0), speaking: r.speaking, left: win.CSS.highlights.has("fumi-speech") };
+  });
+  const texts = heard.seen.map((s) => s.text).join(" | ");
+  check("narration highlights each fragment in turn", heard.canSpeak && texts === "First sentence. | Second sentence. | Third sentence.", JSON.stringify(heard));
+  check("clips follow their timing", heard.seen[1]?.at >= 350 && heard.seen[2]?.at >= 850 && heard.total >= 1300 && heard.total < 4000, JSON.stringify(heard.seen) + ` ${heard.total}`);
+  check("narration ends cleanly", !heard.speaking && !heard.left);
+  const stopped = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    const t0 = performance.now();
+    const done = r.speak();
+    await new Promise((res) => setTimeout(res, 300));
+    r.stopSpeaking();
+    await done;
+    return Math.round(performance.now() - t0);
+  });
+  check("stopSpeaking stops the narration", stopped < 800, `${stopped} ms`);
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));

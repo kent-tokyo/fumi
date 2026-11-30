@@ -6,8 +6,14 @@
 //! without copying, which is the common case for images in comic archives.
 //! Deflated entries are inflated straight into a buffer of the exact final
 //! size. ZIP64 is supported; encrypted entries are rejected.
+//!
+//! An archive can also be *sparse* ([`ZipArchive::sparse`]): only some byte
+//! ranges are loaded (say, fetched with HTTP range requests). Reading an
+//! entry whose bytes are absent fails with [`ZipError::Missing`], naming the
+//! ranges to load with [`ZipArchive::fill`] before trying again.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -30,6 +36,8 @@ pub enum ZipError {
     NotFound,
     /// The deflate stream is corrupt.
     Inflate,
+    /// A sparse archive lacks these byte ranges (`start..end`).
+    Missing(Vec<(u64, u64)>),
 }
 
 impl fmt::Display for ZipError {
@@ -40,6 +48,13 @@ impl fmt::Display for ZipError {
             Self::Encrypted => f.write_str("encrypted zip entries are not supported"),
             Self::NotFound => f.write_str("zip entry not found"),
             Self::Inflate => f.write_str("corrupt deflate stream"),
+            Self::Missing(ranges) => {
+                f.write_str("missing bytes: ")?;
+                for (i, (a, b)) in ranges.iter().enumerate() {
+                    write!(f, "{}{a}-{b}", if i > 0 { "," } else { "" })?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -63,6 +78,9 @@ pub struct ZipEntry {
     pub uncompressed_size: u64,
     flags: u16,
     local_header_offset: u64,
+    /// Where the next entry (or the central directory) starts: the end of
+    /// this entry's bytes.
+    span_end: u64,
 }
 
 impl ZipEntry {
@@ -81,6 +99,12 @@ pub struct ZipArchive<D> {
     data: D,
     entries: Vec<ZipEntry>,
     by_name: HashMap<String, usize>,
+    /// The central directory and end records.
+    directory: (usize, usize),
+    /// Loaded byte ranges of a sparse archive, sorted and disjoint.
+    present: Option<Vec<(u64, u64)>>,
+    /// Ranges reads have asked for and not found.
+    missing: RefCell<Vec<(u64, u64)>>,
 }
 
 impl<D> fmt::Debug for ZipArchive<D> {
@@ -94,12 +118,65 @@ impl<D> fmt::Debug for ZipArchive<D> {
 impl<D: AsRef<[u8]>> ZipArchive<D> {
     /// Parses the central directory of `data`.
     pub fn new(data: D) -> Result<Self, ZipError> {
-        let (entries, by_name) = parse_central_directory(data.as_ref())?;
+        let (entries, by_name, directory) = parse_central_directory(data.as_ref())?;
         Ok(Self {
             data,
             entries,
             by_name,
+            directory,
+            present: None,
+            missing: RefCell::default(),
         })
+    }
+
+    /// Parses a sparse archive: `data` has the archive's full length, but
+    /// only the `present` ranges hold its bytes. The end of the archive must
+    /// be among them; when the central directory is not, the error names it.
+    pub fn sparse(data: D, present: &[(u64, u64)]) -> Result<Self, ZipError> {
+        let present = merge(present.to_vec());
+        let bytes = data.as_ref();
+        let len = bytes.len() as u64;
+        let tail = (len.saturating_sub(22 + 65_535), len);
+        let covers = |a: u64, b: u64| present.iter().any(|&(s, e)| s <= a && b <= e);
+        if !covers(len.saturating_sub(22), len) {
+            return Err(ZipError::Missing(vec![tail]));
+        }
+        let (cd_start, _) = locate_central_directory(bytes)?;
+        if !covers(cd_start as u64, len) {
+            return Err(ZipError::Missing(vec![(cd_start as u64, len)]));
+        }
+        let mut zip = Self::new(data)?;
+        zip.present = Some(present);
+        Ok(zip)
+    }
+
+    /// Whether this archive was opened with [`ZipArchive::sparse`].
+    pub fn is_sparse(&self) -> bool {
+        self.present.is_some()
+    }
+
+    /// The ranges that reads have found missing since the last call.
+    pub fn take_missing(&self) -> Vec<(u64, u64)> {
+        merge(std::mem::take(&mut *self.missing.borrow_mut()))
+    }
+
+    /// The central directory and end records, which identify the archive's
+    /// contents (names, sizes and CRCs) without reading the entries.
+    pub fn central_directory(&self) -> &[u8] {
+        &self.data.as_ref()[self.directory.0..self.directory.1]
+    }
+
+    /// Checks that `a..b` is loaded; otherwise records `want` as missing.
+    fn need(&self, a: usize, b: usize, want: (u64, u64)) -> Result<(), ZipError> {
+        let Some(present) = &self.present else {
+            return Ok(());
+        };
+        let (a, b) = (a as u64, b as u64);
+        if present.iter().any(|&(s, e)| s <= a && b <= e) {
+            return Ok(());
+        }
+        self.missing.borrow_mut().push(want);
+        Err(ZipError::Missing(vec![want]))
     }
 
     /// The underlying bytes.
@@ -125,7 +202,7 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
 
     /// Reads an entry's data. Stored entries are borrowed without copying.
     pub fn read_entry(&self, entry: &ZipEntry) -> Result<Cow<'_, [u8]>, ZipError> {
-        let raw = self.raw(entry)?;
+        let raw = self.raw(entry, None)?;
         match entry.method {
             0 => Ok(Cow::Borrowed(raw)),
             8 => inflate(raw, to_usize(entry.uncompressed_size)?).map(Cow::Owned),
@@ -137,7 +214,8 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
     /// than needed. Useful to sniff image headers without decompressing
     /// whole files.
     pub fn read_prefix(&self, entry: &ZipEntry, limit: usize) -> Result<Cow<'_, [u8]>, ZipError> {
-        let raw = self.raw(entry)?;
+        // Stored data needs only its first `limit` bytes.
+        let raw = self.raw(entry, (entry.method == 0).then_some(limit))?;
         let size = to_usize(entry.uncompressed_size)?;
         match entry.method {
             0 => Ok(Cow::Borrowed(&raw[..raw.len().min(limit)])),
@@ -147,13 +225,27 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
         }
     }
 
-    /// The stored (possibly compressed) bytes of an entry.
-    fn raw(&self, entry: &ZipEntry) -> Result<&[u8], ZipError> {
+    /// The stored (possibly compressed) bytes of an entry, or of its first
+    /// `limit` bytes when that is all the caller needs.
+    fn raw(&self, entry: &ZipEntry, limit: Option<usize>) -> Result<&[u8], ZipError> {
         let data = self.data.as_ref();
         if entry.flags & 1 != 0 {
             return Err(ZipError::Encrypted);
         }
         let off = to_usize(entry.local_header_offset)?;
+        // What to load when bytes are missing: the whole entry, or its header
+        // (with room for a typical extra field) and the wanted prefix.
+        let want = |from: u64| {
+            let end = match limit {
+                Some(n) => {
+                    (entry.local_header_offset + 30 + entry.raw_name.len() as u64 + 256 + n as u64)
+                        .min(entry.span_end)
+                }
+                None => entry.span_end,
+            };
+            (from, end.max(from + 30))
+        };
+        self.need(off, off + 30, want(entry.local_header_offset))?;
         if le32(data, off)? != SIG_LOCAL {
             return Err(ZipError::Malformed("local header signature"));
         }
@@ -164,6 +256,9 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
             .checked_add(to_usize(entry.compressed_size)?)
             .filter(|&e| e <= data.len())
             .ok_or(ZipError::Malformed("entry data out of bounds"))?;
+        let end = limit.map_or(end, |n| end.min(start + n));
+        let (_, want_end) = want(entry.local_header_offset);
+        self.need(start, end, (start as u64, (end as u64).max(want_end)))?;
         Ok(&data[start..end])
     }
 
@@ -175,9 +270,43 @@ impl<D: AsRef<[u8]>> ZipArchive<D> {
     }
 }
 
-type Directory = (Vec<ZipEntry>, HashMap<String, usize>);
+impl<D: AsRef<[u8]> + AsMut<[u8]>> ZipArchive<D> {
+    /// Loads bytes at `offset` into a sparse archive.
+    pub fn fill(&mut self, offset: u64, bytes: &[u8]) {
+        let data = self.data.as_mut();
+        let Ok(start) = usize::try_from(offset) else {
+            return;
+        };
+        let Some(dst) = data.get_mut(start..start.saturating_add(bytes.len())) else {
+            return;
+        };
+        dst.copy_from_slice(bytes);
+        if let Some(present) = self.present.take() {
+            let mut v = present;
+            v.push((offset, offset + bytes.len() as u64));
+            self.present = Some(merge(v));
+        }
+    }
+}
 
-fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
+/// Sorts ranges and joins overlapping or touching ones.
+fn merge(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    v.retain(|r| r.0 < r.1);
+    v.sort_unstable();
+    let mut out: Vec<(u64, u64)> = Vec::with_capacity(v.len());
+    for (a, b) in v {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+type Directory = (Vec<ZipEntry>, HashMap<String, usize>, (usize, usize));
+
+/// Finds the central directory: its start and end, and the entry count.
+fn locate_central_directory(data: &[u8]) -> Result<(usize, (usize, u64)), ZipError> {
     let eocd = find_eocd(data).ok_or(ZipError::Malformed("end of central directory not found"))?;
     let mut count = u64::from(le16(data, eocd + 10)?);
     let mut cd_size = u64::from(le32(data, eocd + 12)?);
@@ -202,6 +331,11 @@ fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
         .checked_add(to_usize(cd_size)?)
         .filter(|&e| e <= data.len())
         .ok_or(ZipError::Malformed("central directory out of bounds"))?;
+    Ok((start, (end, count)))
+}
+
+fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
+    let (start, (end, count)) = locate_central_directory(data)?;
 
     // Cap the pre-allocation so a hostile count cannot exhaust memory.
     let mut entries = Vec::with_capacity(count.min(65_536) as usize);
@@ -244,11 +378,25 @@ fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
             uncompressed_size,
             flags,
             local_header_offset,
+            span_end: start as u64,
         });
         p = next;
     }
 
-    Ok((entries, by_name))
+    // Entries are contiguous: each ends where the next one (in file order)
+    // starts.
+    // (offset, index) pairs: the same sort as `merge`, to keep the code small.
+    let mut order: Vec<(u64, u64)> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.local_header_offset, i as u64))
+        .collect();
+    order.sort_unstable();
+    for w in order.windows(2) {
+        entries[w[0].1 as usize].span_end = w[1].0;
+    }
+
+    Ok((entries, by_name, (start, data.len())))
 }
 
 fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>, ZipError> {
@@ -444,5 +592,50 @@ mod tests {
         let ar = ZipArchive::new(&zip).unwrap();
         assert_eq!(ar.read("missing").unwrap_err(), ZipError::NotFound);
         assert!(ZipArchive::new(&zip[..zip.len() - 30]).is_err());
+    }
+
+    #[test]
+    fn sparse_archives_name_what_to_load() {
+        let big = vec![7u8; 5000];
+        let zip = testing::build(
+            &[("a.txt", b"hello"), ("b.bin", &big), ("c.txt", b"bye")],
+            true,
+        );
+        let len = zip.len() as u64;
+        let copy = |ranges: &[(u64, u64)]| {
+            let mut v = vec![0u8; zip.len()];
+            for &(a, b) in ranges {
+                v[a as usize..b as usize].copy_from_slice(&zip[a as usize..b as usize]);
+            }
+            v
+        };
+        // Nothing loaded: the tail is needed first.
+        let err = ZipArchive::sparse(copy(&[]), &[]).unwrap_err();
+        assert_eq!(
+            err,
+            ZipError::Missing(vec![(0, len)]),
+            "small files: all of it"
+        );
+        let full = ZipArchive::new(&zip).unwrap();
+        let cd = full.central_directory().len() as u64;
+        let tail = (len - cd, len);
+        let mut ar = ZipArchive::sparse(copy(&[tail]), &[tail]).unwrap();
+        assert!(ar.is_sparse());
+        assert_eq!(ar.central_directory(), full.central_directory());
+        // Each entry asks for exactly its own bytes.
+        let b = ar.entry("b.bin").unwrap().clone();
+        let ZipError::Missing(want) = ar.read_entry(&b).unwrap_err() else {
+            panic!("expected missing bytes");
+        };
+        let c = ar.entry("c.txt").unwrap().local_header_offset;
+        assert_eq!(want, [(b.local_header_offset, c)]);
+        assert_eq!(ar.take_missing(), want);
+        assert!(ar.take_missing().is_empty());
+        let (s, e) = want[0];
+        ar.fill(s, &zip[s as usize..e as usize]);
+        assert_eq!(&*ar.read("b.bin").unwrap(), big.as_slice());
+        assert!(matches!(ar.read("a.txt"), Err(ZipError::Missing(_))));
+        assert!(ar.take_missing()[0].0 == 0);
+        assert_eq!(err.to_string(), format!("missing bytes: 0-{len}"));
     }
 }

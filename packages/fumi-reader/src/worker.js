@@ -79,7 +79,8 @@ function decodeText(bytes) {
 function metadata(b) {
   const sections = [];
   for (let i = 0; i < b.sectionCount; i++) {
-    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i) });
+    const cfi = b.sectionCfi(i);
+    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(cfi && { cfi }), ...(b.sectionNarrated(i) && { narrated: true }) });
   }
   return {
     format: b.format,
@@ -97,6 +98,78 @@ function metadata(b) {
     // Relative section lengths, for whole-book progress.
     weights: [...b.sectionWeights()],
   };
+}
+
+// ---- Loading EPUB and CBZ in parts, with HTTP range requests ----
+
+/** Files at least this large are read in parts when the server allows it. */
+const PARTIAL_MIN = 16 << 20;
+/** The first request: the start of the file, and whether ranges work. */
+const PROBE = 64 << 10;
+
+/** The URL of the book being read in parts, if any. @type {string | null} */
+let remote = null;
+
+/** @param {string} url @param {number} a @param {number} b end, exclusive */
+async function fetchRange(url, a, b) {
+  const res = await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` } });
+  if (res.status !== 206) throw new Error(`range request for ${url}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * Fetches ranges, six at a time, joining ones less than 16 KiB apart.
+ * @param {string} url @param {number[]} flat [start, end, …]
+ * @param {(offset: number, bytes: Uint8Array) => void} put
+ */
+async function fetchRanges(url, flat, put) {
+  /** @type {[number, number][]} */
+  const ranges = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    const last = ranges[ranges.length - 1];
+    if (last && flat[i] - last[1] < 16 << 10) last[1] = Math.max(last[1], flat[i + 1]);
+    else ranges.push([flat[i], flat[i + 1]]);
+  }
+  let next = 0;
+  const run = async () => {
+    while (next < ranges.length) {
+      const [a, b] = ranges[next++];
+      put(a, await fetchRange(url, a, b));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, ranges.length) }, run));
+}
+
+/** `missing bytes: a-b,c-d` from an error, as [a, b, c, d]. @param {unknown} err */
+function missingIn(err) {
+  const m = /missing bytes: ([\d,-]+)/.exec(String(err instanceof Error ? err.message : err));
+  return m ? m[1].split(",").flatMap((r) => r.split("-").map(Number)) : [];
+}
+
+/**
+ * Runs a read of the open book, loading what it found missing and running
+ * it again, until it has everything (books read in parts).
+ * @template T @param {() => T} read @returns {Promise<T>}
+ */
+async function complete(read) {
+  for (let round = 0; ; round++) {
+    let value;
+    let error = null;
+    try {
+      value = read();
+    } catch (err) {
+      error = err;
+    }
+    const missing = remote && book ? [...book.takeMissing()] : [];
+    if (!missing.length || round >= 8) {
+      if (error) throw error;
+      return /** @type {T} */ (value);
+    }
+    const b = /** @type {Book} */ (book);
+    await fetchRanges(/** @type {string} */ (remote), missing, (at, bytes) => book === b && b.fill(at, bytes));
+    // Another book was opened meanwhile.
+    if (book !== b) throw new Error("the book was closed");
+  }
 }
 
 const FORMATS = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"];
@@ -123,12 +196,78 @@ const handlers = {
     });
   },
 
+  /**
+   * Opens a book from a URL. A large EPUB or CBZ, from a server that answers
+   * range requests, is read in parts: the directory and package first, then
+   * each section and image as it is shown. Anything else is downloaded.
+   * @param {{ url: string, format?: string, partial?: boolean | "auto" }} msg
+   */
+  async openUrl({ url, format, partial = "auto" }) {
+    const whole = async () => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      return handlers.open({ bytes: await res.arrayBuffer(), format });
+    };
+    const zipKind = !format || format === "epub" || format === "comic" || format === "cbz";
+    if (partial === false || !zipKind) return whole();
+    const head = await fetch(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
+    if (!head.ok) throw new Error(`${head.status} ${head.statusText}`);
+    if (head.status !== 206) return handlers.open({ bytes: await head.arrayBuffer(), format });
+    const size = Number(/\/(\d+)\s*$/.exec(head.headers.get("Content-Range") ?? "")?.[1]);
+    const first = new Uint8Array(await head.arrayBuffer());
+    const isZip = first[0] === 0x50 && first[1] === 0x4b && first[2] === 3 && first[3] === 4;
+    if (!(size > 0)) return whole();
+    if (first.length >= size) return handlers.open({ bytes: first.buffer, format });
+    if (!isZip || (partial === "auto" && size < PARTIAL_MIN)) {
+      // Not worth reading in parts: fetch the rest.
+      const all = new Uint8Array(size);
+      all.set(first);
+      all.set(await fetchRange(url, first.length, size), first.length);
+      return handlers.open({ bytes: all.buffer, format });
+    }
+    // The start, the end (the central directory), then whatever opening asks for.
+    /** @type {Map<number, Uint8Array>} */
+    const chunks = new Map([[0, first]]);
+    const tail = Math.max(first.length, size - PROBE);
+    chunks.set(tail, await fetchRange(url, tail, size));
+    book?.free();
+    book = null;
+    pdf?.free();
+    pdf = null;
+    remote = null;
+    for (let round = 0; ; round++) {
+      const sorted = [...chunks].sort((a, b) => a[0] - b[0]);
+      const ranges = sorted.flatMap(([at, c]) => [at, at + c.length]);
+      const joined = new Uint8Array(sorted.reduce((n, [, c]) => n + c.length, 0));
+      let at = 0;
+      for (const [, c] of sorted) {
+        joined.set(c, at);
+        at += c.length;
+      }
+      try {
+        book = Book.openSparse(size, new Float64Array(ranges), joined);
+        break;
+      } catch (err) {
+        const missing = missingIn(err);
+        if (!missing.length || round >= 8) {
+          // Not an EPUB or a comic, or not readable in parts.
+          if (!missing.length && /cannot load/.test(String(err))) return whole();
+          throw err;
+        }
+        await fetchRanges(url, missing, (a, bytes) => chunks.set(a, bytes));
+      }
+    }
+    remote = url;
+    return { id: book.id, ...metadata(book), partial: true };
+  },
+
   /** @param {{ bytes: ArrayBuffer, format?: string }} msg */
   async open({ bytes, format }) {
     const data = new Uint8Array(bytes);
     const kind = format || detect(data);
     book?.free();
     book = null;
+    remote = null;
     pdf?.free();
     pdf = null;
     if (kind === "pdf") {
@@ -160,7 +299,9 @@ const handlers = {
 
   /** @param {{ query: string, limit?: number }} msg */
   search({ query, limit = 200 }) {
-    return JSON.parse((pdf ?? need()).search(query, limit));
+    if (pdf) return JSON.parse(pdf.search(query, limit));
+    const b = need();
+    return complete(() => JSON.parse(b.search(query, limit)));
   },
 
   /**
@@ -225,14 +366,20 @@ const handlers = {
   /** @param {{ index: number }} msg */
   section({ index }) {
     const b = need();
-    return { html: b.section(index), path: b.sectionPath(index) };
+    return complete(() => ({ html: b.section(index), path: b.sectionPath(index) }));
+  },
+
+  /** Media Overlay clips of a section. @param {{ index: number }} msg */
+  overlay({ index }) {
+    const b = need();
+    return complete(() => JSON.parse(b.overlay(index)));
   },
 
   /** @param {{ base: string, href: string }} msg */
-  resource({ base, href }) {
+  async resource({ base, href }) {
     const b = need();
     const path = b.resolve(base, href);
-    const bytes = b.resource(path);
+    const bytes = await complete(() => b.resource(path));
     if (!bytes) return null;
     return { path, type: b.mediaType(path), bytes: bytes.buffer };
   },

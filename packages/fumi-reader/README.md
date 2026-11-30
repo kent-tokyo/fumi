@@ -62,20 +62,37 @@ Supported now:
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
 | `dictionary-url` | Look-up URL for selected text in the built-in menu; `{text}` is replaced by the selection, e.g. `https://jisho.org/search/{text}` |
 
+## Large books from a URL
+
+An EPUB or CBZ opened from a URL of 16 MiB or more is read in parts when the
+server answers range requests: the start and end of the file (with the ZIP
+directory) first, then the package documents, then each section, image and
+comic page as it is shown, searched or prefetched. Comics also fetch the
+first 64 KiB of every page when they open, for the page sizes that decide
+spreads. Servers without range support simply send the whole file.
+Cross-origin servers must allow the `Range` request header and expose
+`Content-Range`. `partial: true` reads in parts whatever the size,
+`partial: false` never.
+
 ## API
 
 ```js
 const reader = document.querySelector("fumi-reader");
 await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
+await reader.open(url, { partial: true });   // EPUB / CBZ in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
 reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
 reader.location;    // { section, page, pages }; fixed layout adds { spread, spreads, shown }
 reader.position;    // JSON-serializable position, for goTo() or open(src, { position })
+reader.cfi;         // EPUB: the position as an EPUB CFI, e.g. "epubcfi(/6/4[ch1]!/4/2/1:10)"
+reader.goTo("epubcfi(/6/4[ch1]!/4/2/1:10)"); // or { cfi }, or open(src, { position: cfi })
 reader.progress;    // 0–1 through the whole book (sections weighted by length)
 await reader.goToProgress(0.5);
 reader.zoom = 2;    // comics, PDF and fixed layout: 1 fits the page, up to 5
+reader.spreadShift = true; // two-page view: pair pages one later (cover + page 2, …); saved per book
+reader.canShiftSpreads;    // true while two pages are shown side by side
 await reader.thumbnail(3);                   // object URL of a small page image (comics, PDF), or null
 
 // Full-text search (ruby readings excluded; case and full-/half-width ignored)
@@ -94,14 +111,15 @@ reader.goTo(bookmark.position);
 // Highlights and notes (reflowable books: EPUB and Aozora Bunko)
 reader.selection;                            // { text, rect } of the selected text, or null
 await reader.addHighlight({ color: "green", note: "" }); // from the selection; yellow, green, blue or pink
-reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position }]
+reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position, cfi }]
 await reader.updateHighlight(id, { color, note });
 await reader.removeHighlight(id);
 reader.goTo(highlight.position);
 reader.clearSelection();
 
 // Read aloud (Web Speech API), from the top of the shown page
-reader.canSpeak;    // false for comics / fixed layout or without speech synthesis
+reader.canSpeak;    // false for comics / fixed layout, or without narration and speech synthesis
+reader.narrated;    // the book has its own narration (EPUB Media Overlays)
 reader.speak();     // reads on, turning pages and sections; resolves when it stops
 reader.speaking;
 reader.stopSpeaking();
@@ -173,6 +191,12 @@ and moving into the next section as it goes. Words with ruby are spoken by
 their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
 names and rare kanji are pronounced as the book intends. The voice follows
 the book's language. Turning a page by hand or jumping stops it.
+
+EPUB 3 books with Media Overlays are read in their own recorded narration
+instead: each narrated fragment is highlighted while its audio clip plays,
+pages turn to follow it, and `speech-rate` sets the playback speed. Sections
+without an overlay fall back to speech synthesis. (Fixed-layout books are not
+narrated yet.)
 
 ## Footnotes
 

@@ -55,7 +55,12 @@ pub fn detect(bytes: &[u8]) -> String {
     let Ok(zip) = ZipArchive::new(bytes) else {
         return "zip".into();
     };
-    let kind = if zip.entry("META-INF/container.xml").is_some() {
+    classify(&zip).into()
+}
+
+/// What a ZIP holds, from its entry names.
+fn classify<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> &'static str {
+    if zip.entry("META-INF/container.xml").is_some() {
         "epub"
     } else if zip
         .entries()
@@ -71,8 +76,7 @@ pub fn detect(bytes: &[u8]) -> String {
         "comic"
     } else {
         "zip"
-    };
-    kind.into()
+    }
 }
 
 /// Returns the raw bytes of the first `.txt` entry of an Aozora Bunko ZIP,
@@ -94,7 +98,30 @@ fn text_entry<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> Option<&fumi_core::zip::Zi
 /// positions and bookmarks.
 #[wasm_bindgen]
 pub fn fingerprint(bytes: &[u8]) -> String {
+    // A ZIP is identified by its central directory (names, sizes and CRCs of
+    // every entry), so that a book loaded in parts gets the same id.
+    if bytes.starts_with(b"PK\x03\x04")
+        && let Ok(zip) = ZipArchive::new(bytes)
+    {
+        return fumi_core::fingerprint_hex(zip.central_directory());
+    }
     fumi_core::fingerprint_hex(bytes)
+}
+
+/// Ranges flattened as `[start0, end0, start1, end1, …]`.
+fn ranges_from(flat: &[f64]) -> Vec<(u64, u64)> {
+    flat.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|r| (r[0] as u64, r[1] as u64))
+        .collect()
+}
+
+fn ranges_to(ranges: &[(u64, u64)]) -> Vec<f64> {
+    ranges
+        .iter()
+        .flat_map(|&(a, b)| [a as f64, b as f64])
+        .collect()
 }
 
 /// Reads `[format, width, height]` from an image's leading bytes (64 KB is
@@ -196,6 +223,69 @@ impl Book {
             inner: Inner::Comic(Box::new(comic)),
             texts: Vec::new(),
         })
+    }
+
+    /// Opens an EPUB or comic ZIP of `size` bytes of which only some ranges
+    /// are loaded (fetched with HTTP range requests, say): `ranges` is
+    /// `[start, end, …]` and `bytes` their contents, concatenated. Throws
+    /// `missing bytes: a-b,…` until what opening needs is loaded; `fill()`
+    /// and `takeMissing()` then load the rest as it is read.
+    #[wasm_bindgen(js_name = openSparse)]
+    pub fn open_sparse(size: f64, ranges: &[f64], bytes: &[u8]) -> Result<Book, JsError> {
+        let present = ranges_from(ranges);
+        let mut data = vec![0u8; size as usize].into_boxed_slice();
+        let mut at = 0usize;
+        for &(a, b) in &present {
+            let n = (b - a) as usize;
+            let (Some(dst), Some(src)) = (
+                data.get_mut(a as usize..a as usize + n),
+                bytes.get(at..at + n),
+            ) else {
+                return Err(JsError::new("range outside the file"));
+            };
+            dst.copy_from_slice(src);
+            at += n;
+        }
+        let kind = classify(&ZipArchive::sparse(&*data, &present).map_err(js)?);
+        let inner = match kind {
+            "epub" => Inner::Epub(Box::new(Epub::open_sparse(data, &present).map_err(js)?)),
+            "comic" => Inner::Comic(Box::new(Comic::open_sparse(data, &present).map_err(js)?)),
+            other => return Err(JsError::new(&format!("cannot load {other} in parts"))),
+        };
+        Ok(Book {
+            inner,
+            texts: Vec::new(),
+        })
+    }
+
+    /// Loads `bytes` at `offset` into a book opened with `openSparse`.
+    pub fn fill(&mut self, offset: f64, bytes: &[u8]) {
+        match &mut self.inner {
+            Inner::Epub(e) => e.archive_mut().fill(offset as u64, bytes),
+            Inner::Comic(c) => c.archive_mut().fill(offset as u64, bytes),
+            Inner::Aozora { .. } => {}
+        }
+    }
+
+    /// Byte ranges that reads since the last call needed and did not find,
+    /// as `[start, end, …]`: load them with `fill()` and read again.
+    #[wasm_bindgen(js_name = takeMissing)]
+    pub fn take_missing(&self) -> Vec<f64> {
+        match &self.inner {
+            Inner::Epub(e) => ranges_to(&e.archive().take_missing()),
+            Inner::Comic(c) => ranges_to(&c.archive().take_missing()),
+            Inner::Aozora { .. } => Vec::new(),
+        }
+    }
+
+    /// The book's fingerprint, as `fingerprint()` gives for the whole file.
+    #[wasm_bindgen(getter)]
+    pub fn id(&self) -> String {
+        match &self.inner {
+            Inner::Epub(e) => fumi_core::fingerprint_hex(e.archive().central_directory()),
+            Inner::Comic(c) => fumi_core::fingerprint_hex(c.archive().central_directory()),
+            Inner::Aozora { .. } => String::new(),
+        }
     }
 
     /// Opens Aozora Bunko text. `zip` is the distribution archive when the
@@ -347,6 +437,70 @@ impl Book {
         }
     }
 
+    /// Whether spine item `index` is narrated by a Media Overlay.
+    #[wasm_bindgen(js_name = sectionNarrated)]
+    pub fn section_narrated(&self, index: usize) -> bool {
+        match &self.inner {
+            Inner::Epub(e) => e
+                .spine_item(index)
+                .is_some_and(|m| m.media_overlay.is_some()),
+            _ => false,
+        }
+    }
+
+    /// The Media Overlay of section `index` as JSON:
+    /// `[{"text": "path#id", "audio": "path", "begin": ms, "end": ms | null}]`.
+    pub fn overlay(&self, index: usize) -> Result<String, JsError> {
+        let Inner::Epub(e) = &self.inner else {
+            return Ok("[]".into());
+        };
+        let mut out = String::from("[");
+        for (i, c) in e.overlay(index).map_err(js)?.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"text\":");
+            json::string(&mut out, &c.text);
+            out.push_str(",\"audio\":");
+            json::string(&mut out, &c.audio);
+            out.push_str(",\"begin\":");
+            out.push_str(&c.begin.to_string());
+            out.push_str(",\"end\":");
+            match c.end {
+                Some(end) => out.push_str(&end.to_string()),
+                None => out.push_str("null"),
+            }
+            out.push('}');
+        }
+        out.push(']');
+        Ok(out)
+    }
+
+    /// The EPUB CFI path to spine item `index` in the package document, such
+    /// as `/6/4[chap01]`; empty for other formats.
+    #[wasm_bindgen(js_name = sectionCfi)]
+    pub fn section_cfi(&self, index: usize) -> String {
+        let Inner::Epub(e) = &self.inner else {
+            return String::new();
+        };
+        let Some(item) = e.package.spine.get(index) else {
+            return String::new();
+        };
+        let id = &e.package.manifest[item.manifest].id;
+        let mut out = format!("/{}/{}", e.package.spine_cfi_step, item.cfi_step);
+        if !id.is_empty() {
+            out.push('[');
+            for c in id.chars() {
+                if matches!(c, '^' | '[' | ']' | '(' | ')' | ',' | ';' | '=') {
+                    out.push('^');
+                }
+                out.push(c);
+            }
+            out.push(']');
+        }
+        out
+    }
+
     /// Resolves `href` against `base` (both paths inside the book).
     pub fn resolve(&self, base: &str, href: &str) -> String {
         fumi_epub::resolve(base, href)
@@ -449,12 +603,12 @@ impl Book {
             if found >= limit || matches!(self.inner, Inner::Comic(_)) {
                 break;
             }
-            if self.texts[i].is_none() {
-                let text = self
-                    .section(i)
-                    .map(|x| fumi_epub::text::plain_text(&x))
-                    .unwrap_or_default();
-                self.texts[i] = Some(text);
+            // A section not yet loaded (a book read in parts) is not cached,
+            // so the search finds it once it is.
+            if self.texts[i].is_none()
+                && let Ok(x) = self.section(i)
+            {
+                self.texts[i] = Some(fumi_epub::text::plain_text(&x));
             }
             let text = self.texts[i].as_deref().unwrap_or("");
             for hit in fumi_core::search::find(text, query, 24, limit - found) {

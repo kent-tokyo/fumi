@@ -86,7 +86,17 @@ pub fn is_page_image(path: &str) -> bool {
 impl<D: AsRef<[u8]>> Comic<D> {
     /// Opens a CBZ / ZIP archive of images.
     pub fn open(data: D) -> Result<Self, Error> {
-        let archive = ZipArchive::new(data)?;
+        Self::from_archive(ZipArchive::new(data)?)
+    }
+
+    /// Opens a sparse archive (see [`ZipArchive::sparse`]). Fails with
+    /// [`ZipError::Missing`] naming the start of every page (for its size)
+    /// and `ComicInfo.xml` until they are loaded.
+    pub fn open_sparse(data: D, present: &[(u64, u64)]) -> Result<Self, Error> {
+        Self::from_archive(ZipArchive::sparse(data, present)?)
+    }
+
+    fn from_archive(archive: ZipArchive<D>) -> Result<Self, Error> {
         let info = archive
             .entries()
             .iter()
@@ -111,17 +121,15 @@ impl<D: AsRef<[u8]>> Comic<D> {
             .enumerate()
             .map(|(i, &name)| {
                 let entry = archive.entry(name).expect("listed entry");
-                let size = archive
-                    .read_prefix(entry, HEADER_BYTES)
-                    .ok()
-                    .and_then(|b| image_size(&b))
-                    .or_else(|| {
-                        // Large metadata before the frame header: read it all.
-                        (entry.uncompressed_size > HEADER_BYTES as u64)
-                            .then(|| archive.read_entry(entry).ok())
-                            .flatten()
-                            .and_then(|b| image_size(&b))
-                    });
+                let prefix = archive.read_prefix(entry, HEADER_BYTES);
+                let absent = matches!(prefix, Err(ZipError::Missing(_)));
+                let size = prefix.ok().and_then(|b| image_size(&b)).or_else(|| {
+                    // Large metadata before the frame header: read it all.
+                    (!absent && entry.uncompressed_size > HEADER_BYTES as u64)
+                        .then(|| archive.read_entry(entry).ok())
+                        .flatten()
+                        .and_then(|b| image_size(&b))
+                });
                 let (width, height) = size.map_or((0, 0), |s| (s.width, s.height));
                 let format = size
                     .map(|s| s.format)
@@ -142,11 +150,25 @@ impl<D: AsRef<[u8]>> Comic<D> {
                 }
             })
             .collect();
+        let missing = archive.take_missing();
+        if !missing.is_empty() {
+            return Err(Error::Zip(ZipError::Missing(missing)));
+        }
         Ok(Self {
             archive,
             pages,
             info,
         })
+    }
+
+    /// The underlying archive, to load more of a sparse one.
+    pub fn archive_mut(&mut self) -> &mut ZipArchive<D> {
+        &mut self.archive
+    }
+
+    /// The underlying archive.
+    pub fn archive(&self) -> &ZipArchive<D> {
+        &self.archive
     }
 
     /// The image bytes of page `index` (borrowed when stored uncompressed).

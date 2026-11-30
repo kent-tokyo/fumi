@@ -109,6 +109,24 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - CBR and CB7 comics open like CBZ, detected from their contents. Their
   decoders are a separate WASM module (`fumi-archive-wasm`), fetched only
   when such a comic is opened ([#17]).
+- `spreadShift`: two-page spreads can pair one page later (the cover joins
+  page 2), for scans whose spreads come out split; remembered per book, with
+  a "Page pairs" row in the display settings ([#18]).
+- EPUB CFI for exchanging positions with other EPUB readers: `cfi` (and
+  `position.cfi`) for the current place, a range CFI on each new highlight,
+  and `goTo()` / `open(src, { position })` accepting one, with id
+  assertions preferred over stale steps; `fumi-epub` records the CFI steps
+  of `<spine>` and each `<itemref>` ([#18]).
+- Large EPUB and CBZ files opened from a URL are read in parts with HTTP
+  range requests (`open(url, { partial })`, automatic from 16 MiB): the
+  directory and package first, then sections and pages as they are needed.
+  `fumi-core`: sparse ZIP archives (`ZipArchive::sparse`, `fill`,
+  `ZipError::Missing` naming the bytes to load), and `Epub::open_sparse` /
+  `Comic::open_sparse` ([#18]).
+- EPUB Media Overlays: read-aloud plays the book's recorded narration,
+  highlighting each fragment and turning pages with it (`narrated`).
+  `fumi-epub`: `media-overlay` on manifest items, SMIL parsing with clock
+  values, and `Epub::overlay()` ([#18]).
 
 ### Changed
 
@@ -117,6 +135,9 @@ Nothing has been published to crates.io or npm yet; every crate and the
   writing mode ([#2]).
 - CI runs every check in a single job, so it waits for a runner once;
   documentation-only changes skip CI ([#11]).
+- ZIP-based books (EPUB, CBZ, Aozora ZIP) are fingerprinted from their
+  central directory, so a book read in parts keeps the same saved position
+  as when downloaded whole ([#18]).
 
 ### Fixed
 
@@ -138,3 +159,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#15]: https://github.com/kent-tokyo/fumi/pull/15
 [#16]: https://github.com/kent-tokyo/fumi/pull/16
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
+[#18]: https://github.com/kent-tokyo/fumi/pull/18
