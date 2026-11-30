@@ -281,6 +281,10 @@ const FORMATS = /** @type {Record<string, string>} */ ({
   "application/vnd.amazon.ebook": "mobi",
   "application/x-mobi8-ebook": "mobi",
   "text/plain": "text",
+  "text/html": "html",
+  "application/xhtml+xml": "html",
+  "text/markdown": "markdown",
+  "text/x-markdown": "markdown",
 });
 
 /**
@@ -298,7 +302,7 @@ export function formatOf(type) {
  * @param {Publication} pub
  */
 export function bestAcquisition(pub) {
-  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "text"];
+  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "text", "markdown"];
   const rank = (/** @type {Link} */ l) => {
     const f = formatOf(l.type);
     const i = f ? order.indexOf(f) : -1;

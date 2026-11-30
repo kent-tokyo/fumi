@@ -37,6 +37,24 @@ Supported now:
   the same module
 - Aozora Bunko text, as `.txt` (UTF-8 or Shift_JIS) or the distributed
   `.zip` with illustrations
+- Plain text in any language, as `.txt` or a `.zip` holding one: the
+  encoding is detected (UTF-8, UTF-16, GB18030/GBK, Big5, Shift_JIS, EUC-KR
+  or windows-1252) and so is the language (Simplified or Traditional
+  Chinese, Japanese, Korean, English and other European languages), which
+  sets the typesetting. Project Gutenberg texts lose their licence header and
+  footer and keep their title, author and language; hard-wrapped lines become
+  paragraphs, verse keeps its lines, and chapter headings (`CHAPTER IV`,
+  `第十二回`, `第三章`, `卷一`…) split the book and fill the contents. Japanese
+  text is read as Aozora Bunko text (vertical, with ruby).
+- HTML, as a single `.html` file or a ZIP of one with its images and styles
+  (Project Gutenberg `-h.zip`, calibre HTMLZ): split into chapters at its
+  headings, with in-book links kept working and Project Gutenberg's licence
+  boilerplate removed
+- Markdown (`.md`, or `format: "markdown"`): CommonMark with tables,
+  footnotes and strikethrough; YAML front matter `title`, `author` and `lang`
+  become the metadata
+- Plain text, HTML and Markdown are converted to EPUB by the module that
+  converts FB2 and MOBI, fetched only when one is opened
 - Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
   and CB7 (7z, decoded by a separate WASM module fetched only when one is
   opened), or a folder of image files. Pages are in natural order (`p2` before `p10`); the
@@ -65,6 +83,7 @@ Supported now:
 | `line-height` | Line spacing, e.g. `1.8` (1–4); omit to follow the book |
 | `margin` | Page margins of reflowable books: `narrow`, `normal` (default), `wide`, or a CSS inset such as `24px 48px` |
 | `text-align` | `justify` or `start` (ragged) for paragraphs; omit to follow the book |
+| `hyphens` | `auto` to hyphenate words at line ends (in the book's language), `none` to never; omit to follow the book |
 | `font-size` | CSS size applied to the book's root, e.g. `120%` |
 | `direction` | `rtl` or `ltr` to override the book's page progression (e.g. for manga without metadata) |
 | `spread` | `auto` (two pages when the reader is wider than tall), `single` or `double`; fixed-layout books only |
@@ -98,7 +117,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }
@@ -312,6 +331,12 @@ previous feed.
 
 The page must be able to fetch the catalog and its books: a catalog on
 another origin has to allow CORS. Buy and subscribe links are not offered.
+Large public-domain catalogs such as Project Gutenberg
+(`https://www.gutenberg.org/ebooks.opds/`) and Wikisource
+(`https://ws-export.wmcloud.org/opds/en/Ready_for_export.xml`, other
+languages likewise) send no CORS headers, so a page can browse them only
+through a proxy on its own origin; Standard Ebooks' feeds ask for a Patrons
+Circle login.
 `demo/catalog.html?src=…` shows a catalog next to a reader.
 
 ## Saving the reading position

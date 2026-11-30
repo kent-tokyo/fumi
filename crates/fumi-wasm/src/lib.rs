@@ -32,9 +32,10 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 
 /// Guesses the format of a file from its first bytes and contents:
 /// `"epub"`, `"fb2"`, `"fb2-zip"` (a ZIP containing a `.fb2`), `"aozora-zip"`
-/// (a ZIP containing a `.txt`), `"comic"` (a ZIP of images), `"zip"` (any
-/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"`, `"mobi"` (MOBI, AZW, AZW3) or
-/// `"text"`.
+/// (a ZIP containing a `.txt`), `"html-zip"` (a ZIP containing an HTML
+/// book: Project Gutenberg `-h.zip`, calibre HTMLZ), `"comic"` (a ZIP of
+/// images), `"zip"` (any other ZIP), `"pdf"`, `"cbr"`, `"cb7"`, `"mobi"`
+/// (MOBI, AZW, AZW3), `"html"` or `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -58,6 +59,8 @@ pub fn detect(bytes: &[u8]) -> String {
     if !bytes.starts_with(b"PK\x03\x04") {
         return if fumi_fb2::is_fb2(bytes) {
             "fb2"
+        } else if is_html(bytes) {
+            "html"
         } else {
             "text"
         }
@@ -85,6 +88,11 @@ fn classify<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> &'static str {
         .any(|e| e.name.to_ascii_lowercase().ends_with(".txt"))
     {
         "aozora-zip"
+    } else if zip.entries().iter().any(|e| {
+        let n = e.name.to_ascii_lowercase();
+        n.ends_with(".html") || n.ends_with(".htm") || n.ends_with(".xhtml")
+    }) {
+        "html-zip"
     } else if zip
         .entries()
         .iter()
@@ -94,6 +102,28 @@ fn classify<D: AsRef<[u8]>>(zip: &ZipArchive<D>) -> &'static str {
     } else {
         "zip"
     }
+}
+
+/// Whether a file starts like an HTML document.
+fn is_html(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(1024)];
+    let head = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    let start = head
+        .iter()
+        .position(|c| !c.is_ascii_whitespace())
+        .unwrap_or(head.len());
+    let lower = head[start..].to_ascii_lowercase();
+    lower.starts_with(b"<!doctype html")
+        || lower.starts_with(b"<html")
+        || (lower.starts_with(b"<?xml") && lower.windows(5).any(|w| w == b"<html"))
+}
+
+/// Guesses the language of a text (`"ja"`, `"zh-Hans"`, `"zh-Hant"`,
+/// `"ko"`, `"en"`…, or `""`), to tell Japanese text (opened as Aozora Bunko
+/// text) from other plain text.
+#[wasm_bindgen(js_name = textLanguage)]
+pub fn text_language(text: &str) -> String {
+    fumi_text::guess_language(text).into()
 }
 
 /// Returns the raw bytes of the first `.txt` entry of an Aozora Bunko ZIP,
@@ -773,6 +803,20 @@ mod tests {
         assert_eq!(detect(&aozora), "aozora-zip");
         assert_eq!(aozora_text_entry(&aozora).unwrap(), "題".as_bytes());
         assert_eq!(detect(b"plain"), "text");
+        assert_eq!(detect(b"\n<!DOCTYPE html><html>"), "html");
+        assert_eq!(
+            detect(b"<?xml version=\"1.0\"?>\n<html xmlns=\"\">"),
+            "html"
+        );
+        let html = build(
+            &[
+                ("1-h/1-h.htm", b"<html>".as_slice()),
+                ("1-h/images/a.jpg", b"JPEG"),
+            ],
+            true,
+        );
+        assert_eq!(detect(&html), "html-zip");
+        assert_eq!(text_language("這個們說"), "");
         assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
         assert_eq!(detect(b"Rar!\x1a\x07\x01\x00"), "cbr");
         assert_eq!(detect(b"7z\xbc\xaf\x27\x1c\x00\x04"), "cb7");

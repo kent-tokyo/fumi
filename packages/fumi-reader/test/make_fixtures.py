@@ -403,3 +403,56 @@ with zipfile.ZipFile(out / "panels.cbz", "w") as z:
     z.writestr("p1.png", paneled(300, 450, [(15, 15, 270, 180, (200, 80, 80)), (15, 210, 130, 225, (80, 200, 80)), (155, 210, 130, 225, (80, 80, 200))]))
     z.writestr("p2.png", paneled(300, 450, [(15, 15, 270, 205, (220, 200, 60)), (15, 235, 270, 200, (60, 200, 220))]))
     z.writestr("ComicInfo.xml", "<ComicInfo><Title>Panels</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>")
+
+# Free e-books as their sources distribute them: a Project Gutenberg plain
+# text (ISO-8859-1, hard-wrapped, with the licence header and footer), the
+# same zipped, a Chinese novel in GBK and one in Big5 (one paragraph per line),
+# a Project Gutenberg HTML book zipped with its image, and Markdown.
+para = ("It was a bright cold day in April, and the clocks were striking thirteen. "
+        "Winston Smith, his chin nuzzled into his breast in an effort to escape the vile "
+        "wind, slipped quickly through the glass doors of Victory Mansions, though not "
+        "quickly enough to prevent a swirl of gritty dust from entering along with him. ")
+def wrap(text, width=70):
+    lines, line = [], ""
+    for w in text.split():
+        if line and len(line) + 1 + len(w) > width:
+            lines.append(line)
+            line = w
+        else:
+            line = f"{line} {w}" if line else w
+    lines.append(line)
+    return "\n".join(lines)
+chapters = "".join(
+    f"\n\n\n\nCHAPTER {n}.\n\n\n" + "\n\n".join(wrap(para * 3) for _ in range(4)) + "\n"
+    for n in ("I", "II", "III"))
+gutenberg = ("The Project Gutenberg eBook of Café Stories\n\nTitle: Café Stories\n\nAuthor: Émile Durand\n\n"
+             "Language: English\n\n*** START OF THE PROJECT GUTENBERG EBOOK CAFÉ STORIES ***\n\n\n"
+             "CAFÉ STORIES\n\nby Émile Durand\n" + chapters +
+             "\n*** END OF THE PROJECT GUTENBERG EBOOK CAFÉ STORIES ***\n\nSection 1. General Terms of Use\n")
+(out / "gutenberg.txt").write_bytes(gutenberg.replace("\n", "\r\n").encode("latin-1"))
+with zipfile.ZipFile(out / "gutenberg-0.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("gutenberg-0.txt", gutenberg.encode("utf-8"))
+hans = "　　话说天下大势，分久必合，合久必分。周末七国分争，并入于秦。及秦灭之后，楚、汉分争，又并入于汉。这个时候，他们说了很多话。\n"
+hant = "　　話說天下大勢，分久必合，合久必分。周末七國分爭，並入於秦。及秦滅之後，楚、漢分爭，又並入於漢。這個時候，他們說了很多話。\n"
+def novel(title, body, heads):
+    return f"{title}\n作者：羅貫中\n\n" + "".join(f"{h}\n" + body * 20 for h in heads)
+(out / "sanguo-gbk.txt").write_bytes(novel("三国演义", hans, ["第一回　宴桃园豪杰三结义", "第二回　张翼德怒鞭督邮"]).encode("gbk"))
+(out / "sanguo-big5.txt").write_bytes(novel("三國演義", hant, ["第一回　宴桃園豪傑三結義", "第二回　張翼德怒鞭督郵"]).encode("big5"))
+pg_html = """<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head><meta charset="utf-8"/><title>The Project Gutenberg eBook of A Christmas Carol, by Charles Dickens</title>
+<style>h2 { color: rgb(120, 20, 20); }</style></head>
+<body>
+<section class="pg-boilerplate pgheader" id="pg-header"><h2>The Project Gutenberg eBook of A Christmas Carol</h2><p>Licence header.</p></section>
+<h1>A CHRISTMAS CAROL</h1>
+<p class="toc"><a href="#stave2">Stave II</a></p>
+<div class="chapter"><h2 id="stave1">STAVE I.</h2>""" + "<p>Marley was dead: to begin with. There is no doubt whatever about that.</p>" * 30 + """
+<p><img src="images/ill.png" alt="Marley"/></p></div>
+<div class="chapter"><h2 id="stave2">STAVE II.</h2>""" + "<p>When Scrooge awoke, it was so dark.</p>" * 30 + """</div>
+<section class="pg-boilerplate" id="pg-footer"><p>Licence footer.</p></section>
+</body></html>"""
+with zipfile.ZipFile(out / "carol-h.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("46-h/46-h.htm", pg_html)
+    z.writestr("46-h/images/ill.png", png(60, 40, (40, 120, 40)))
+(out / "notes.md").write_text("---\ntitle: Field Notes\nauthor: A. Writer\nlang: en\n---\n\n# Spring\n\nThe *first* entry.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n# Summer\n\nThe second entry.\n", encoding="utf-8")

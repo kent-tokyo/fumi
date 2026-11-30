@@ -1064,7 +1064,7 @@ const settle = () => page.waitForTimeout(600);
     await r.open(src);
     return { epub, comic: shownFor() };
   }, `${base}/test/fixtures/manga.cbz`);
-  check("typography settings only for reflowable books", ui.epub === 4 && ui.comic === 0, JSON.stringify(ui));
+  check("typography settings only for reflowable books", ui.epub === 5 && ui.comic === 0, JSON.stringify(ui));
 }
 
 // 16. Scrolled flow: one long strip per section instead of pages.
@@ -1418,6 +1418,55 @@ const settle = () => page.waitForTimeout(600);
   check("fb2 is searchable", hits.length > 0 && hits[0].section === 1, `${hits.length}`);
   const zipped = await open("onegin.fb2.zip");
   check("fb2.zip opens the same book", zipped.meta.format === "fb2" && zipped.meta.title === "Евгений Онегин" && zipped.meta.sections.length === 4);
+}
+
+// 22b2. Free e-books in plain text, HTML and Markdown, converted to EPUB.
+{
+  const doc = () => reader(() => {
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { lang: d.documentElement.lang, h: d.querySelector("h1, h2")?.textContent, p: d.querySelector("p")?.textContent, text: d.body.textContent };
+  });
+  const pg = await open("gutenberg.txt");
+  check("gutenberg text metadata (ISO-8859-1 decoded)", pg.meta.format === "text" && pg.meta.title === "Café Stories" && pg.meta.author === "Émile Durand" && pg.meta.language === "en", JSON.stringify({ format: pg.meta.format, title: pg.meta.title, author: pg.meta.author, language: pg.meta.language }));
+  check("gutenberg chapters", pg.meta.sections.length === 4 && pg.meta.toc.map((t) => t.label).join("|") === "CHAPTER I.|CHAPTER II.|CHAPTER III.", JSON.stringify(pg.meta.toc));
+  let d = await doc();
+  check("gutenberg licence removed", !/START OF|General Terms/.test(d.text) && d.lang === "en", JSON.stringify(d));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  d = await doc();
+  check("gutenberg wrapped lines joined", d.h === "CHAPTER I." && d.p?.startsWith("It was a bright cold day in April, and the clocks were striking thirteen. Winston"), JSON.stringify(d));
+  const hy = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")).hyphens);
+  check("english text hyphenates", hy === "auto", hy);
+  const pgz = await open("gutenberg-0.zip");
+  check("zipped gutenberg text", pgz.meta.format === "text" && pgz.meta.title === "Café Stories" && pgz.meta.sections.length === 4, JSON.stringify({ format: pgz.meta.format, title: pgz.meta.title }));
+
+  const gbk = await open("sanguo-gbk.txt");
+  check("GBK novel decoded", gbk.meta.format === "text" && gbk.meta.language === "zh-Hans" && gbk.meta.author === "羅貫中" && gbk.meta.toc.map((t) => t.label.replace(/\s/g, "")).join("|") === "第一回宴桃园豪杰三结义|第二回张翼德怒鞭督邮", JSON.stringify({ language: gbk.meta.language, toc: gbk.meta.toc }));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  d = await doc();
+  check("GBK paragraphs, zh-Hans", d.lang === "zh-Hans" && d.p?.startsWith("话说天下大势"), JSON.stringify({ lang: d.lang, p: d.p?.slice(0, 10) }));
+  const big5 = await open("sanguo-big5.txt");
+  check("Big5 novel decoded", big5.meta.language === "zh-Hant" && big5.meta.toc[0]?.label.replace(/\s/g, "") === "第一回宴桃園豪傑三結義", JSON.stringify({ language: big5.meta.language, toc: big5.meta.toc }));
+  const hits = await reader(() => document.querySelector("fumi-reader").search("張翼德"));
+  check("Big5 novel is searchable", hits.length > 0 && hits[0].section === 2, `${hits.length}`);
+
+  const carol = await open("carol-h.zip");
+  check("gutenberg html zip metadata", carol.meta.format === "html" && carol.meta.title === "A Christmas Carol" && carol.meta.author === "Charles Dickens" && carol.meta.sections.length === 3, JSON.stringify({ format: carol.meta.format, title: carol.meta.title, author: carol.meta.author, n: carol.meta.sections.length }));
+  d = await doc();
+  check("html boilerplate removed", !/Licence/.test(d.text) && d.h === "A CHRISTMAS CAROL", JSON.stringify(d.h));
+  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p.toc a")?.getAttribute("href"));
+  check("html in-book link points at its chapter", link === "fumi-section-2.xhtml#stave2", link);
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  const f = await frame();
+  const color = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("h2")).color);
+  check("html image and style load", f.imgs.length === 1 && f.imgs[0].ok && color === "rgb(120, 20, 20)", JSON.stringify({ imgs: f.imgs, color }));
+
+  const md = await open("notes.md");
+  check("markdown", md.meta.format === "markdown" && md.meta.title === "Field Notes" && md.meta.author === "A. Writer" && md.meta.sections.length === 2 && md.meta.toc.map((t) => t.label).join("|") === "Spring|Summer", JSON.stringify({ format: md.meta.format, title: md.meta.title, toc: md.meta.toc }));
+  const table = await reader(() => Boolean(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("table td")));
+  check("markdown table", table);
 }
 
 // 22c. MOBI 6 and KF8 (AZW3), converted to EPUB by the converter module.

@@ -10,6 +10,27 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- Plain text in any language: the encoding is detected (UTF-8, UTF-16,
+  GB18030/GBK, Big5, Shift_JIS, EUC-KR, windows-1252) and so is the language
+  (Simplified/Traditional Chinese, Japanese, Korean, English and other
+  European languages). Project Gutenberg texts lose their licence header and
+  footer and keep their title, author and language; hard-wrapped lines become
+  paragraphs, verse keeps its lines, `_italics_` and scene breaks are kept, and
+  chapter headings (`CHAPTER IV`, `第十二回`, `第三章`, `卷一`…) split the book
+  and fill the contents. Japanese text is still read as Aozora Bunko text.
+- HTML books, single files or zipped with their images (Project Gutenberg
+  `-h.zip`, calibre HTMLZ), split into chapters with in-book links kept, and
+  Markdown (CommonMark with tables and footnotes, front matter metadata).
+- New crates `fumi-text` (the converters) and `fumi-text-wasm` (a WebAssembly
+  module fetched only when such a book is opened).
+- The book's language is set on documents that do not declare one, so that
+  Chinese, Japanese and Korean text gets the right glyphs and Western text the
+  right hyphenation; a `hyphens` attribute (`auto` / `none`) and a
+  Hyphenation display setting.
+- OPDS: HTML and Markdown acquisition links.
+
 ## [fumi-reader 0.1.2] - 2026-11-30
 
 ### Fixed

@@ -1,0 +1,24 @@
+[package]
+name = "fumi-text-wasm"
+description = "WebAssembly converters from plain text, Markdown and HTML to EPUB for the fumi reader, loaded only when such a book is opened."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["gutenberg", "markdown", "html", "epub", "wasm"]
+categories = ["text-processing", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+fumi-text = { workspace = true, features = ["markdown"] }
+wasm-bindgen = "0.2"

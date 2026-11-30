@@ -1,0 +1,28 @@
+[package]
+name = "fumi-text"
+description = "Plain text, Markdown and HTML to EPUB 3 converters for the fumi reader, with language guessing for Chinese, Japanese, Korean and European texts."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["ebook", "gutenberg", "markdown", "cjk", "reader"]
+categories.workspace = true
+
+[features]
+default = ["markdown"]
+# Markdown with pulldown-cmark.
+markdown = ["dep:pulldown-cmark"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"], optional = true }
+
+[dev-dependencies]
+fumi-epub.workspace = true
