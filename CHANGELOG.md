@@ -126,7 +126,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - EPUB Media Overlays: read-aloud plays the book's recorded narration,
   highlighting each fragment and turning pages with it (`narrated`).
   `fumi-epub`: `media-overlay` on manifest items, SMIL parsing with clock
-  values, and `Epub::overlay()` ([#19]).
+  values, and `Epub::overlay()` ([#18]).
 
 ### Changed
 
@@ -160,4 +160,3 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#16]: https://github.com/kent-tokyo/fumi/pull/16
 [#17]: https://github.com/kent-tokyo/fumi/pull/17
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
-[#19]: https://github.com/kent-tokyo/fumi/pull/19

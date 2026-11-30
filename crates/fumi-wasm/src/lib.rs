@@ -110,7 +110,9 @@ pub fn fingerprint(bytes: &[u8]) -> String {
 
 /// Ranges flattened as `[start0, end0, start1, end1, …]`.
 fn ranges_from(flat: &[f64]) -> Vec<(u64, u64)> {
-    flat.chunks_exact(2)
+    flat.as_chunks::<2>()
+        .0
+        .iter()
         .map(|r| (r[0] as u64, r[1] as u64))
         .collect()
 }
