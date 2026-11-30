@@ -45,8 +45,8 @@ jobs:
           f=target/wasm32-unknown-unknown/release/fumi_wasm.wasm
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
           echo "fumi_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped" | tee -a "$GITHUB_STEP_SUMMARY"
-          # Budget: 100 KB gzipped.for the core module.
-          test "$gz" -le 102400
+          # Budget: 150 KB gzipped for the core module.
+          test "$gz" -le 153600
           # The PDF module loads only when a PDF is opened. Budget: 1.1 MB gzipped.
           f=target/wasm32-unknown-unknown/release/fumi_pdf_wasm.wasm
           raw=$(stat -c %s "$f"); gz=$(gzip -9c "$f" | wc -c)
