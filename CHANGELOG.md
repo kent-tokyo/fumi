@@ -205,7 +205,7 @@ First release of `fumi-reader` on npm, with everything below.
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...HEAD
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.1...HEAD
 [fumi-reader 0.1.1]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...fumi-reader-v0.1.1
 [fumi-reader 0.1.0]: https://github.com/kent-tokyo/fumi/commits/fumi-reader-v0.1.0
 [#2]: https://github.com/kent-tokyo/fumi/pull/2
