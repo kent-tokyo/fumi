@@ -120,6 +120,33 @@ with zipfile.ZipFile(out / "notes.epub", "w", zipfile.ZIP_DEFLATED) as z:
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf", out / "box.ttf")
 
+def pdf(objects):
+    """A PDF from its objects (bodies, numbered from 1; 1 is the catalog)."""
+    body = b"%PDF-1.7\n"
+    offsets = []
+    for i, o in enumerate(objects, 1):
+        offsets.append(len(body))
+        body += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    xref = len(body)
+    body += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    body += b"".join(f"{o:010} 00000 n \n".encode() for o in offsets)
+    body += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return body
+
+# Two 400 x 600 pt pages: text with a web link and a link to page 2.
+content = b"BT /F1 20 Tf 50 500 Td (Read the cat book) Tj ET BT /F1 20 Tf 50 400 Td (Next page) Tj ET"
+(out / "links.pdf").write_bytes(pdf([
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R /Annots [7 0 R 8 0 R 9 0 R] >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 6 0 R >> >> /Contents 5 0 R >>",
+    b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [230 495 290 520] /Border [0 0 0] /A << /S /URI /URI (https://example.com/cats) >> >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [50 395 160 420] /Border [0 0 0] /Dest [4 0 R /Fit] >>",
+    b"<< /Type /Annot /Subtype /Link /Rect [200 100 300 120] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert(1)) >> >>",
+]))
+
 # Larger books for reading in parts (range requests): pages padded after IEND.
 with zipfile.ZipFile(out / "big.cbz", "w", zipfile.ZIP_STORED) as z:
     for i in range(1, 21):

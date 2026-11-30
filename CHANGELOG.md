@@ -43,6 +43,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - `fumi-pdf`: `Pdf::set_font` for stand-in fonts, and the font families a
   page is missing reported from `render()` (CJK names, including
   Shift_JIS-encoded ones, map to Gothic or Mincho) ([#9]).
+- `fumi-pdf` on harumi 1.27: `Pdf::glyphs` (one box per glyph, with the
+  word spaces and line breaks between them), `span_text` / `span_rects`,
+  `links` (web addresses and pages of the document), `needed_fonts` (found
+  without rendering), the outline from harumi's own reader (named
+  destinations, GoTo actions), and exact search match boxes. Pages are drawn
+  with their annotations (stamps, ink, filled-in forms) ([#21]).
 - `fumi-archive`: RAR (`.cbr`, RAR 1.5 to 7) and 7z (`.cb7`) comics, with
   page images and `ComicInfo.xml` extracted in one pass (solid archives
   included) and repacked as a stored ZIP for `fumi-comic` ([#17]).
@@ -139,6 +145,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   live region; panel tabs follow the ARIA tab pattern with arrow keys;
   muted text meets WCAG AA contrast in every theme. The browser tests run
   axe-core over the reader and its panels ([#19]).
+- PDF text: select with a mouse drag, a double-click or a long press, copy,
+  highlight and add notes (saved with the book like other highlights, and
+  shown in the menu and the Highlights tab), and follow links (web addresses
+  in a new tab, only `http(s):` and `mailto:`; in-document links go to their
+  page). Each page's text and links are exposed to screen readers. Stand-in
+  fonts a page needs are fetched before it is drawn ([#21]).
 
 ### Changed
 
@@ -174,3 +186,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#18]: https://github.com/kent-tokyo/fumi/pull/18
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
+[#21]: https://github.com/kent-tokyo/fumi/pull/21

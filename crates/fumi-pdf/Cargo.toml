@@ -1,6 +1,6 @@
 [package]
 name = "fumi-pdf"
-description = "PDF support for the fumi reader: page sizes, outline, text search and rendering, built on harumi."
+description = "PDF support for the fumi reader: page sizes, outline, text with glyph boxes, links and rendering, built on harumi."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -17,4 +17,4 @@ workspace = true
 
 [dependencies]
 fumi-core.workspace = true
-harumi = { version = "1.25.0", default-features = false, features = ["render"] }
+harumi = { version = "1.27.0", default-features = false, features = ["render"] }

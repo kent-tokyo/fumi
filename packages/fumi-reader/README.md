@@ -35,9 +35,12 @@ Supported now:
   `direction` attribute.
 - PDF, rendered in pure Rust by [harumi](https://github.com/kent-tokyo/harumi):
   pages scaled to fit and re-rendered sharp at the screen's resolution,
-  two-page spreads (landscape pages alone), the outline as the contents, and
-  full-text search with the matches marked on the page. The PDF engine is a
-  separate WASM module (about 0.9 MB gzipped), downloaded only when a PDF is
+  two-page spreads (landscape pages alone), the outline as the contents,
+  full-text search with the matches marked on the page, text selection,
+  copy, highlights and notes, links (web addresses open in a new tab, links
+  inside the document go to their page), and annotations such as stamps and
+  filled-in forms drawn on the page. The PDF engine is a
+  separate WASM module (about 1 MB gzipped), downloaded only when a PDF is
   opened. For text in fonts the PDF does not embed, see
   [PDF fonts](#pdf-fonts).
 
@@ -111,7 +114,7 @@ reader.bookmarkHere();                       // the bookmark on the shown page, 
 await reader.removeBookmark(id);
 reader.goTo(bookmark.position);
 
-// Highlights and notes (reflowable books: EPUB and Aozora Bunko)
+// Highlights and notes (EPUB, Aozora Bunko and PDF)
 reader.selection;                            // { text, rect } of the selected text, or null
 await reader.addHighlight({ color: "green", note: "" }); // from the selection; yellow, green, blue or pink
 reader.highlights;                           // [{ id, section, start, end, text, color, note, created, position, cfi }]
@@ -158,8 +161,8 @@ reader.pdfFonts = {
 ```
 
 or one font for everything with `<fumi-reader pdf-font="/fonts/ipaexg.ttf">`.
-A font is downloaded only when a page needs it, and the page is redrawn when
-it arrives. A font of any family stands in for families that have none, so a
+A font is downloaded only when a page needs it, before the page is drawn
+(the page's fonts are found without rendering it). A font of any family stands in for families that have none, so a
 single CJK font (which also covers Latin) is usually enough. Without fonts,
 the reader fires `fumi-missing-fonts` with `{ families }` (`"gothic"`,
 `"mincho"`, `"sans"`, `"serif"`, `"mono"`) so you can offer them.
@@ -213,13 +216,18 @@ formatting is copied from the note (no attributes, images or scripts).
 
 ## Highlights and notes
 
-Select text in an EPUB or Aozora Bunko book to highlight it. With
+Select text in an EPUB, Aozora Bunko or PDF book to highlight it. With
 `controls`, a menu appears over the selection: four highlight colours, a
 note, copy, search the book for the selection, look it up (when
 `dictionary-url` is set) and share (where the browser can). Tapping a
 highlight opens the same menu to change its colour, edit its note or remove
 it, and the Highlights tab of the panel lists them all with their notes.
 `h` highlights the selection in yellow.
+
+On PDF pages, drag over text with a mouse, double-click a word, or hold a
+finger on a word (then drag to extend). Ctrl+C / ⌘C copies the selection.
+A PDF highlight's `start.offset` and `end.offset` count glyphs on its page
+(`section`), the end exclusive.
 
 Selected text, copied text and highlight text leave out ruby readings, so
 copying 「吾輩（わがはい）は」 gives 「吾輩は」. Without `controls`, build your own
@@ -231,7 +239,8 @@ window changes.
 
 The reader is a region named after the open book, and the book's pages are
 real HTML in a titled frame, so screen readers read the text as it is laid
-out. Comic and PDF pages are named "Page N". Page turns are announced through
+out. Comic and PDF pages are named "Page N", and a PDF page's text and links
+are there for screen readers too. Page turns are announced through
 the status line (a polite live region; hidden with `no-status`). The built-in
 controls are buttons and form fields with names, the panel tabs follow the
 ARIA tab pattern (arrow keys, Home, End), dialogs close with Escape, and muted

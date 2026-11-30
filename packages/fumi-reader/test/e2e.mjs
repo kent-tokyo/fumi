@@ -676,6 +676,127 @@ const settle = () => page.waitForTimeout(600);
   await pdfTheme({ theme: null, "pdf-colors": null });
 }
 
+// 10b. PDF text: selection, copy, highlights, notes and links.
+{
+  await open("links.pdf");
+  // Page-fraction point to page coordinates.
+  const at = (fx, fy) => reader(([fx, fy]) => {
+    const wrap = document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending)");
+    const b = wrap.getBoundingClientRect();
+    return { x: b.left + fx * b.width, y: b.top + fy * b.height };
+  }, [fx, fy]);
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".pdf-page .sr"), null, { timeout: 5000 }).catch(() => {});
+  const layer = await reader(() => {
+    const wrap = document.querySelector("fumi-reader").shadowRoot.querySelector(".spread > .pdf-page:not(.pending)");
+    return {
+      text: wrap.querySelector(".sr")?.textContent,
+      role: wrap.getAttribute("role"),
+      links: [...wrap.querySelectorAll("a.link")].map((a) => ({ href: a.getAttribute("href"), target: a.target, rel: a.rel })),
+    };
+  });
+  check("pdf page text for screen readers", layer.text === "Read the cat book\nNext page" && layer.role === "group", JSON.stringify(layer));
+  check(
+    "pdf links: web and in-document, no scripts",
+    layer.links.length === 2 && layer.links[0].href === "https://example.com/cats" && layer.links[0].rel.includes("noopener") && layer.links[1].href === "#page-2",
+    JSON.stringify(layer.links),
+  );
+  // Drag across the first line (glyphs are 20 pt boxes from x = 50 pt).
+  const sel = page.evaluate(() => new Promise((res) => {
+    document.querySelector("fumi-reader").addEventListener("fumi-selection", (e) => res(e.detail), { once: true });
+    setTimeout(() => res(null), 3000);
+  }));
+  let a = await at(0.13, 0.155);
+  let b = await at(0.52, 0.155);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+  const detail = await sel;
+  let state = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return { sel: r.selection, boxes: r.shadowRoot.querySelectorAll(".pdf-page .sel").length, shown: r.location.shown, menu: !r.shadowRoot.querySelector(".selmenu")?.hidden };
+  });
+  check("pdf drag selects text", detail?.text === "Read the" && state.sel?.text === "Read the" && state.boxes === 1 && detail.rect.width > 50, JSON.stringify({ detail, state }));
+  check("pdf selection does not turn the page", JSON.stringify(state.shown) === "[0]" && state.menu, JSON.stringify(state));
+  const copied = await reader(() => {
+    const data = new DataTransfer();
+    const e = new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true });
+    document.querySelector("fumi-reader").dispatchEvent(e);
+    return { text: data.getData("text/plain"), prevented: e.defaultPrevented };
+  });
+  check("pdf copy", copied.text === "Read the" && copied.prevented, JSON.stringify(copied));
+  const h = await reader(() => document.querySelector("fumi-reader").addHighlight({ color: "green" }));
+  state = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const marks = [...r.shadowRoot.querySelectorAll(".pdf-page .mark")];
+    return { sel: r.selection, marks: marks.length, bg: marks[0] && getComputedStyle(marks[0]).backgroundColor, saved: r.highlights.length };
+  });
+  check("pdf highlight", h?.text === "Read the" && h.section === 0 && h.start.offset === 0 && h.end.offset === 8 && state.marks === 1 && /98, 214, 120/.test(state.bg) && !state.sel, JSON.stringify({ h, state }));
+  const clicked = page.evaluate(() => new Promise((res) => {
+    document.querySelector("fumi-reader").addEventListener("fumi-highlight-click", (e) => res(e.detail.highlight.id), { once: true });
+    setTimeout(() => res(null), 3000);
+  }));
+  a = await at(0.2, 0.155);
+  await page.mouse.click(a.x, a.y);
+  check("click on a pdf highlight opens it", (await clicked) === h.id);
+  await reader((id) => document.querySelector("fumi-reader").updateHighlight(id, { note: "a note" }), h.id);
+  check("pdf highlight with a note is marked", await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pdf-page .mark.noted").length === 1));
+  // Highlights are saved with the book and painted again when it is reopened.
+  await open("links.pdf", { keepStorage: true });
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pdf-page .mark").length === 1, null, { timeout: 5000 }).catch(() => {});
+  state = await reader(() => ({ n: document.querySelector("fumi-reader").highlights.length, marks: document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pdf-page .mark").length }));
+  check("pdf highlights are restored", state.n === 1 && state.marks === 1, JSON.stringify(state));
+  // Double-click selects a word (and does not zoom).
+  a = await at(0.6, 0.155);
+  await page.mouse.dblclick(a.x, a.y);
+  await page.waitForTimeout(100);
+  state = await reader(() => ({ sel: document.querySelector("fumi-reader").selection?.text, zoom: document.querySelector("fumi-reader").zoom }));
+  check("pdf double-click selects a word", state.sel === "cat" && state.zoom === 1, JSON.stringify(state));
+  // Holding a finger on a word selects it.
+  state = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.clearSelection();
+    const wrap = r.shadowRoot.querySelector(".spread > .pdf-page:not(.pending)");
+    const box = wrap.getBoundingClientRect();
+    const opts = { pointerId: 7, pointerType: "touch", isPrimary: true, bubbles: true, composed: true, clientX: box.left + 0.4 * box.width, clientY: box.top + 0.155 * box.height };
+    wrap.querySelector("canvas").dispatchEvent(new PointerEvent("pointerdown", opts));
+    await new Promise((res) => setTimeout(res, 600));
+    wrap.dispatchEvent(new PointerEvent("pointerup", opts));
+    return { sel: r.selection?.text, shown: r.location.shown };
+  });
+  check("pdf long press selects a word", state.sel === "the" && JSON.stringify(state.shown) === "[0]", JSON.stringify(state));
+  // A click elsewhere clears the selection without turning the page.
+  a = await at(0.5, 0.8);
+  await page.mouse.click(a.x, a.y);
+  await page.waitForTimeout(100);
+  state = await reader(() => ({ sel: document.querySelector("fumi-reader").selection, shown: document.querySelector("fumi-reader").location.shown }));
+  check("pdf click clears the selection", state.sel === null && JSON.stringify(state.shown) === "[0]", JSON.stringify(state));
+  // An in-document link goes to its page.
+  await page.locator('fumi-reader a.link[href="#page-2"]').click();
+  await page.waitForFunction(() => document.querySelector("fumi-reader").location.shown?.[0] === 1, null, { timeout: 5000 }).catch(() => {});
+  check("pdf link to a page", JSON.stringify(await reader(() => document.querySelector("fumi-reader").location.shown)) === "[1]");
+  if (shots) await page.screenshot({ path: `${shots}/pdf-text.png` });
+}
+
+// 10c. Fonts a PDF needs are fetched before its pages are drawn.
+{
+  await page.goto(`${base}/demo/index.html`);
+  const r = await reader(async ([src, font]) => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    let missing = 0;
+    r.addEventListener("fumi-missing-fonts", () => missing++);
+    r.pdfFonts = { sans: font };
+    await r.open(src);
+    const c = r.shadowRoot.querySelector(".spread > .pdf-page:not(.pending) canvas");
+    const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
+    return { missing, dark };
+  }, [`${base}/test/fixtures/sample.pdf`, `${base}/test/fixtures/box.ttf`]);
+  check("pdf fonts fetched before the first draw", r.missing === 0 && r.dark > 9000, JSON.stringify(r));
+}
+
 // 11. PDF text in fonts the file does not embed: reported, then drawn with a
 // font fetched on demand.
 {
@@ -1292,7 +1413,7 @@ const settle = () => page.waitForTimeout(600);
       await page.addScriptTag({ content: axeSource });
       return page.evaluate(async () => (await axe.run(document, { resultTypes: ["violations"] })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" >> ")).join(", ")}`));
     };
-    for (const [file, theme] of [["horizontal.epub", ""], ["manga.cbz", "dark"], ["notes.epub", "sepia"]]) {
+    for (const [file, theme] of [["horizontal.epub", ""], ["manga.cbz", "dark"], ["notes.epub", "sepia"], ["links.pdf", ""]]) {
       await open(file);
       if (theme) await page.evaluate((t) => document.querySelector("fumi-reader").setAttribute("theme", t), theme);
       const found = [...(await audit())];
