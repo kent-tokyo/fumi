@@ -28,3 +28,5 @@ em.underline_double { text-decoration-style: double; }
 em.underline_dotted { text-decoration-style: dotted; }
 em.underline_dashed { text-decoration-style: dashed; }
 em.underline_wave { text-decoration-style: wavy; }
+.colophon { margin-block-start: 3em; font-size: 0.85em; }
+.colophon p { margin: 0; }

@@ -10,6 +10,14 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- Aozora Bunko: the colophon (底本, input and proofreading credits, dates and
+  the production note) is shown at the end of the last section, where it is
+  also searched, and is available as plain text in `reader.book.colophon`
+  (`AozoraBook::colophon_text()` in Rust), whether the book was opened from a
+  ZIP or a text file (#27).
+
 ## [fumi-reader 0.1.0] - 2026-11-30
 
 First release of `fumi-reader` on npm, with everything below.

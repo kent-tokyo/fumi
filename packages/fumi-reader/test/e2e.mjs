@@ -146,6 +146,9 @@ const relocated = () => page.evaluate(() => new Promise((r) => {
 {
   const { meta } = await open("neko_ruby.zip");
   check("aozora zip opens", meta.format === "aozora" && meta.sections.length === 2);
+  check("aozora colophon metadata", meta.colophon === "底本：テスト", JSON.stringify(meta.colophon));
+  const hits = await page.evaluate(() => document.querySelector("fumi-reader").search("底本"));
+  check("aozora colophon searchable", hits.length === 1 && hits[0].section === 1, JSON.stringify(hits));
   await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
   const f = await frame();
   check("zip image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));

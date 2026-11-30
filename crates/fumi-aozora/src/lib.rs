@@ -54,6 +54,83 @@ pub struct AozoraBook {
     pub warnings: Vec<String>,
 }
 
+impl AozoraBook {
+    /// The colophon as plain text, one line per paragraph (or line break),
+    /// without markup.
+    #[must_use]
+    pub fn colophon_text(&self) -> String {
+        let mut out = String::with_capacity(self.colophon.len());
+        let mut rest = self.colophon.as_str();
+        while let Some(lt) = rest.find('<') {
+            unescape_into(&mut out, &rest[..lt]);
+            let Some(gt) = rest[lt..].find('>') else {
+                rest = "";
+                break;
+            };
+            let tag = &rest[lt + 1..lt + gt];
+            let name = tag
+                .trim_start_matches('/')
+                .split(|c: char| c.is_ascii_whitespace() || c == '/')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let breaks =
+                (tag.starts_with('/') && matches!(name.as_str(), "p" | "div")) || name == "br";
+            if breaks && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            rest = &rest[lt + gt + 1..];
+        }
+        unescape_into(&mut out, rest);
+        let lines: Vec<&str> = out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        lines.join("\n")
+    }
+}
+
+/// Decodes the XML character references and the common named entities.
+fn unescape_into(out: &mut String, s: &str) {
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp + 1..];
+        let Some(semi) = after.find(';').filter(|&n| n <= 10) else {
+            out.push('&');
+            rest = after;
+            continue;
+        };
+        let name = &after[..semi];
+        let c = match name {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            _ => name
+                .strip_prefix("#x")
+                .or_else(|| name.strip_prefix("#X"))
+                .and_then(|h| u32::from_str_radix(h, 16).ok())
+                .or_else(|| name.strip_prefix('#').and_then(|d| d.parse().ok()))
+                .and_then(char::from_u32),
+        };
+        match c {
+            Some(c) => {
+                out.push(c);
+                rest = &after[semi + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+}
+
 /// One page-break-delimited part of the body.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Section {
@@ -224,6 +301,13 @@ pub fn section_document(book: &AozoraBook, index: usize, stylesheet_href: Option
     out.push_str("</head>\n<body>\n");
     if let Some(section) = book.sections.get(index) {
         out.push_str(&section.xhtml);
+    }
+    // The colophon (底本 and credits) closes the last section, so that it is
+    // read and searched with the book.
+    if index + 1 == book.sections.len().max(1) && !book.colophon.trim().is_empty() {
+        out.push_str("<div class=\"colophon\" role=\"doc-colophon\">\n");
+        out.push_str(&book.colophon);
+        out.push_str("</div>\n");
     }
     out.push_str("</body>\n</html>\n");
     out

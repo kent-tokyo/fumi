@@ -114,6 +114,7 @@ function pdfMetadata(p) {
     format: "pdf",
     title: p.title,
     author: p.author,
+    colophon: "",
     language: "",
     direction: "ltr",
     fixedLayout: true,
@@ -147,6 +148,8 @@ function metadata(b) {
     format: b.format,
     title: b.title,
     author: b.author,
+    // Aozora Bunko: 底本 and credits, as plain text lines ("" otherwise).
+    colophon: b.colophon,
     language: b.language,
     direction: b.direction,
     fixedLayout: b.fixedLayout,

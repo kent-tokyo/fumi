@@ -96,7 +96,8 @@ const reader = document.querySelector("fumi-reader");
 await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
-reader.book;        // { title, author, language, direction, sections, toc, ... }
+reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }
+reader.book.colophon; // Aozora Bunko: 底本 and credits as plain text lines ("" for other formats)
 reader.next(); reader.prev();
 reader.goTo(reader.book.toc[0].href);        // or { section, page }
 reader.location;    // { section, page, pages }; fixed layout adds { spread, spreads, shown }

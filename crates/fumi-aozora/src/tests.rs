@@ -228,3 +228,35 @@ fn numbers() {
     assert_eq!(super::inline_number_for_tests("二十"), Some(20));
     assert_eq!(super::inline_number_for_tests("x"), None);
 }
+
+#[test]
+fn colophon_closes_the_last_section() {
+    let book = parse_text(SAMPLE);
+    let last = section_document(&book, book.sections.len() - 1, None);
+    assert!(last.contains("<div class=\"colophon\" role=\"doc-colophon\">"));
+    assert!(last.contains("底本：「夏目漱石全集1」ちくま文庫、筑摩書房"));
+    assert!(!section_document(&book, 0, None).contains("class=\"colophon\""));
+
+    // A book without page breaks still shows it.
+    let one = parse_text("題\n著者\n\n本文\n\n底本：「本」\n入力：誰か\n");
+    assert_eq!(one.sections.len(), 1);
+    assert!(section_document(&one, 0, None).contains("<p>入力：誰か</p>"));
+
+    // No colophon, no element.
+    let none = parse_text("題\n著者\n\n本文\n");
+    assert!(!section_document(&none, 0, None).contains("colophon\""));
+}
+
+#[test]
+fn colophon_text() {
+    let book = parse_text("題\n著者\n\n本文\n\n底本：「A&B」\n\n入力：誰か\n");
+    assert_eq!(book.colophon_text(), "底本：「A&B」\n入力：誰か");
+
+    let html = "<html><body><div class=\"main_text\">x</div>\
+        <div class=\"bibliographical_information\"><hr />\n<br />\n底本：「羅生門」&amp;<br />\n入力：&#x91CE;口<br /></div></body></html>";
+    assert_eq!(
+        parse_xhtml(html).colophon_text(),
+        "底本：「羅生門」&\n入力：野口"
+    );
+    assert_eq!(AozoraBook::default().colophon_text(), "");
+}
