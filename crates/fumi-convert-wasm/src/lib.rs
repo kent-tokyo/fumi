@@ -40,3 +40,10 @@ pub fn fb2_to_epub(text: &str) -> Result<Vec<u8>, JsError> {
     let book = fumi_fb2::parse(text).map_err(js)?;
     Ok(fumi_fb2::to_epub(&book))
 }
+
+/// Converts a DRM-free MOBI, AZW or AZW3 (KF8) book to an EPUB 3. Throws
+/// for an encrypted book.
+#[wasm_bindgen(js_name = mobiToEpub)]
+pub fn mobi_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_mobi::to_epub(bytes).map_err(js)
+}

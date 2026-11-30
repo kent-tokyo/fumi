@@ -1,6 +1,6 @@
 [package]
 name = "fumi-convert-wasm"
-description = "WebAssembly converters from FB2 (and other e-book formats) to EPUB for the fumi reader, loaded only when such a book is opened."
+description = "WebAssembly converters from FB2, MOBI and AZW3 to EPUB for the fumi reader, loaded only when such a book is opened."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-keywords = ["fb2", "ebook", "epub", "reader", "wasm"]
+keywords = ["fb2", "mobi", "azw3", "epub", "wasm"]
 categories = ["parser-implementations", "wasm"]
 
 [lib]
@@ -21,4 +21,5 @@ workspace = true
 [dependencies]
 fumi-core.workspace = true
 fumi-fb2.workspace = true
+fumi-mobi.workspace = true
 wasm-bindgen = "0.2"

@@ -1,0 +1,23 @@
+[package]
+name = "fumi-mobi"
+description = "MOBI, AZW and AZW3 (KF8) to EPUB converter for the fumi reader (DRM-free books)."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["mobi", "azw3", "kindle", "ebook", "epub"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+
+[dev-dependencies]
+fumi-epub.workspace = true
