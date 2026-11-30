@@ -44,6 +44,7 @@ const errors = [];
 // utterance in a few milliseconds.
 await page.addInitScript(() => {
   window.__spoken = [];
+  window.__spokenLang = [];
   let current = null;
   window.SpeechSynthesisUtterance = class {
     constructor(text) {
@@ -59,12 +60,17 @@ await page.addInitScript(() => {
       speak(u) {
         current = u;
         window.__spoken.push(u.text);
+        window.__spokenLang.push(`${u.lang ?? ""}|${u.voice?.lang ?? ""}`);
         setTimeout(() => done(u), 3);
       },
       cancel() {
         if (current) done(current);
       },
-      getVoices: () => [],
+      getVoices: () => [
+        { name: "en", lang: "en-US", default: true },
+        { name: "ja", lang: "ja-JP" },
+        { name: "zh", lang: "zh-CN" },
+      ],
     },
   });
 });
@@ -595,6 +601,8 @@ const settle = () => page.waitForTimeout(600);
   check("read aloud starts", events && sp.speaking && sp.hl, JSON.stringify(sp));
   check("ruby read by its reading", sp.spoken.some((t) => t === "わがはいは猫である。") && !sp.spoken.some((t) => t.includes("吾輩")), JSON.stringify(sp.spoken));
   check("sentences split", sp.spoken.includes("名前はまだ無い。"), JSON.stringify(sp.spoken));
+  const langs = await page.evaluate(() => window.__spokenLang.slice(0, 3));
+  check("read aloud in the book's language and voice", langs.length > 0 && langs.every((l) => l === "ja|ja-JP"), JSON.stringify(langs));
   await page.waitForFunction(() => document.querySelector("fumi-reader").location.page > 0, null, { timeout: 5000 }).catch(() => {});
   check("reading turns pages", (await reader(() => document.querySelector("fumi-reader").location.page)) > 0);
   await page.waitForFunction(() => document.querySelector("fumi-reader").location.section === 1, null, { timeout: 15000 }).catch(() => {});
@@ -1482,6 +1490,15 @@ const settle = () => page.waitForTimeout(600);
   check("odt metadata, vertical and right-to-left", odt.meta.format === "odt" && odt.meta.title === "道德經" && odt.meta.author === "老子" && odt.meta.language === "zh-Hant" && odt.meta.direction === "rtl" && odt.meta.sections.length === 2, JSON.stringify({ format: odt.meta.format, title: odt.meta.title, language: odt.meta.language, direction: odt.meta.direction }));
   const wm = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body).writingMode);
   check("odt tb-rl page is vertical", wm === "vertical-rl", wm);
+  const zh = await reader(async () => {
+    window.__spokenLang = [];
+    const r = document.querySelector("fumi-reader");
+    r.speak();
+    await new Promise((res) => setTimeout(res, 60));
+    r.stopSpeaking();
+    return window.__spokenLang.slice(0, 3);
+  });
+  check("Chinese book read aloud in Chinese", zh.length > 0 && zh.every((l) => l === "zh-Hant|zh-CN"), JSON.stringify(zh));
 
   const rtf = await open("sanguo.rtf");
   check("rtf metadata and GBK text", rtf.meta.format === "rtf" && rtf.meta.title === "Sanguo" && rtf.meta.language === "zh-Hans" && rtf.meta.toc[0]?.label === "第一回", JSON.stringify({ format: rtf.meta.format, title: rtf.meta.title, language: rtf.meta.language, toc: rtf.meta.toc }));
