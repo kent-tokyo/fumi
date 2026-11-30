@@ -1277,6 +1277,35 @@ const settle = () => page.waitForTimeout(600);
   check("fb2.zip opens the same book", zipped.meta.format === "fb2" && zipped.meta.title === "Евгений Онегин" && zipped.meta.sections.length === 4);
 }
 
+// 22c. MOBI 6 and KF8 (AZW3), converted to EPUB by the converter module.
+{
+  const mobi = await open("tale.mobi");
+  check("mobi metadata", mobi.meta.format === "mobi" && mobi.meta.title === "A Tale of Two Cities" && mobi.meta.author === "Charles Dickens" && mobi.meta.sections.length === 2, JSON.stringify({ format: mobi.meta.format, title: mobi.meta.title, n: mobi.meta.sections.length }));
+  check("mobi contents from the NCX", mobi.meta.toc.map((t) => t.label).join("|") === "Book the First|Book the Second", JSON.stringify(mobi.meta.toc));
+  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("a[href]")?.getAttribute("href"));
+  check("mobi filepos link points at the next part", /part0001\.html#filepos\d+$/.test(link || ""), link);
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  let f = await frame();
+  check("mobi recindex image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+
+  const azw = await open("moby.azw3");
+  check("azw3 metadata", azw.meta.format === "mobi" && azw.meta.title === "Moby-Dick" && azw.meta.author === "Herman Melville" && azw.meta.sections.length === 2, JSON.stringify({ format: azw.meta.format, title: azw.meta.title, n: azw.meta.sections.length }));
+  check("azw3 contents", azw.meta.toc.map((t) => t.label).join("|") === "Chapter One|Chapter Two", JSON.stringify(azw.meta.toc));
+  const styled = await reader(() => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { color: getComputedStyle(doc.querySelector("h1")).color, href: doc.querySelector("a[href]")?.getAttribute("href") };
+  });
+  check("azw3 stylesheet flow applies", styled.color === "rgb(30, 60, 120)", JSON.stringify(styled));
+  check("azw3 kindle:pos link resolved", styled.href === "part0001.xhtml#aid-11", JSON.stringify(styled));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  f = await frame();
+  check("azw3 kindle:embed image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+  const hits = await reader(() => document.querySelector("fumi-reader").search("Manhattoes"));
+  check("azw3 is searchable", hits.length > 0 && hits[0].section === 1, `${hits.length}`);
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {

@@ -50,6 +50,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   top-level section, nested contents, poems, epigraphs, tables, note bodies
   with working note links, and embedded images ([#20]).
 - `fumi-core`: `zip::write_stored` writes an uncompressed ZIP ([#20]).
+- `fumi-mobi`: DRM-free MOBI, AZW and AZW3 (KF8) to EPUB 3: PalmDOC and
+  HUFF/CDIC text, EXTH metadata and cover, images and embedded fonts; KF8
+  files rebuilt from their skeleton and fragment tables with `kindle:pos`,
+  `kindle:embed` and `kindle:flow` resolved; MOBI 6 split at page breaks
+  with `filepos` links and `recindex` images; contents from the NCX index;
+  encrypted books rejected ([#MOBI]).
 
 #### WebAssembly and `<fumi-reader>`
 
@@ -116,6 +122,8 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - FB2 books (`.fb2` and `.fb2.zip`, in UTF-8 or the encoding they declare,
   such as windows-1251) open as EPUBs, converted by a separate WASM module
   (`fumi-convert-wasm`) fetched only when one is opened ([#20]).
+- MOBI, AZW and AZW3 books open as EPUBs, converted by the same module
+  ([#MOBI]).
 - `spreadShift`: two-page spreads can pair one page later (the cover joins
   page 2), for scans whose spreads come out split; remembered per book, with
   a "Page pairs" row in the display settings ([#18]).

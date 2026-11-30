@@ -44,7 +44,7 @@ function loadArchive() {
 }
 
 /**
- * Converters from other e-book formats (FB2) to EPUB, in their own WASM
+ * Converters from other e-book formats (FB2, MOBI, AZW3) to EPUB, in their own WASM
  * module as well.
  * @type {Promise<typeof import("./wasm/fumi_convert_wasm.js")> | null}
  */
@@ -316,6 +316,11 @@ const handlers = {
       }
       book = Book.openEpub(m.fb2ToEpub(text));
       return { id, ...metadata(book), format: "fb2" };
+    } else if (kind === "mobi" || kind === "azw3" || kind === "azw") {
+      const id = fingerprint(data);
+      const m = await loadConvert();
+      book = Book.openEpub(m.mobiToEpub(data));
+      return { id, ...metadata(book), format: "mobi" };
     } else if (kind === "text" || kind === "aozora") {
       book = Book.openAozora(decodeText(data), undefined);
     } else {

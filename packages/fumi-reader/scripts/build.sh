@@ -8,7 +8,7 @@ root="$(cd "$pkg/../.." && pwd)"
 
 # fumi_wasm: the core. fumi_pdf_wasm: PDF, loaded only when a PDF is opened.
 # fumi_archive_wasm: CBR / CB7, loaded only when one is opened.
-# fumi_convert_wasm: FB2 to EPUB, loaded only when one is opened.
+# fumi_convert_wasm: FB2 / MOBI / AZW3 to EPUB, loaded only when one is opened.
 cargo build --manifest-path "$root/Cargo.toml" -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm -p fumi-convert-wasm --target wasm32-unknown-unknown --release
 rm -rf "$pkg/dist"
 mkdir -p "$pkg/dist/wasm"

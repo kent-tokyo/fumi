@@ -531,6 +531,7 @@ version = "0.0.1"
 dependencies = [
  "fumi-core",
  "fumi-fb2",
+ "fumi-mobi",
  "wasm-bindgen",
 ]
 
@@ -558,6 +559,15 @@ dependencies = [
  "fumi-core",
  "fumi-epub",
  "quick-xml",
+]
+
+[[package]]
+name = "fumi-mobi"
+version = "0.0.1"
+dependencies = [
+ "fumi-core",
+ "fumi-epub",
+ "miniz_oxide",
 ]
 
 [[package]]

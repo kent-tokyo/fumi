@@ -33,7 +33,8 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 /// Guesses the format of a file from its first bytes and contents:
 /// `"epub"`, `"fb2"`, `"fb2-zip"` (a ZIP containing a `.fb2`), `"aozora-zip"`
 /// (a ZIP containing a `.txt`), `"comic"` (a ZIP of images), `"zip"` (any
-/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"` or `"text"`.
+/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"`, `"mobi"` (MOBI, AZW, AZW3) or
+/// `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -49,6 +50,10 @@ pub fn detect(bytes: &[u8]) -> String {
     }
     if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
         return "cb7".into();
+    }
+    // PalmDB type of Mobipocket and Kindle books.
+    if matches!(bytes.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd")) {
+        return "mobi".into();
     }
     if !bytes.starts_with(b"PK\x03\x04") {
         return if fumi_fb2::is_fb2(bytes) {
@@ -713,6 +718,9 @@ mod tests {
         assert_eq!(detect(xml), "fb2");
         assert_eq!(detect(&build(&[("a.fb2", xml)], true)), "fb2-zip");
         assert_eq!(detect(b"plain text"), "text");
+        let mut mobi = vec![0u8; 78];
+        mobi[60..68].copy_from_slice(b"BOOKMOBI");
+        assert_eq!(detect(&mobi), "mobi");
     }
 
     #[test]
