@@ -110,6 +110,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                             path: resolve(opf_path, &href),
                             media_type: attr(e, "media-type").unwrap_or_default(),
                             properties: split(attr(e, "properties")),
+                            media_overlay: attr(e, "media-overlay").filter(|v| !v.is_empty()),
                         });
                     }
                     b"spine" => {

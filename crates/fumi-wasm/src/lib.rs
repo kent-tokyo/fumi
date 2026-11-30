@@ -435,6 +435,45 @@ impl Book {
         }
     }
 
+    /// Whether spine item `index` is narrated by a Media Overlay.
+    #[wasm_bindgen(js_name = sectionNarrated)]
+    pub fn section_narrated(&self, index: usize) -> bool {
+        match &self.inner {
+            Inner::Epub(e) => e
+                .spine_item(index)
+                .is_some_and(|m| m.media_overlay.is_some()),
+            _ => false,
+        }
+    }
+
+    /// The Media Overlay of section `index` as JSON:
+    /// `[{"text": "path#id", "audio": "path", "begin": ms, "end": ms | null}]`.
+    pub fn overlay(&self, index: usize) -> Result<String, JsError> {
+        let Inner::Epub(e) = &self.inner else {
+            return Ok("[]".into());
+        };
+        let mut out = String::from("[");
+        for (i, c) in e.overlay(index).map_err(js)?.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"text\":");
+            json::string(&mut out, &c.text);
+            out.push_str(",\"audio\":");
+            json::string(&mut out, &c.audio);
+            out.push_str(",\"begin\":");
+            out.push_str(&c.begin.to_string());
+            out.push_str(",\"end\":");
+            match c.end {
+                Some(end) => out.push_str(&end.to_string()),
+                None => out.push_str("null"),
+            }
+            out.push('}');
+        }
+        out.push(']');
+        Ok(out)
+    }
+
     /// The EPUB CFI path to spine item `index` in the package document, such
     /// as `/6/4[chap01]`; empty for other formats.
     #[wasm_bindgen(js_name = sectionCfi)]

@@ -2778,9 +2778,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   // ---- Read aloud ----
 
-  /** Whether read-aloud is available for the open book (text, and a browser with speech synthesis). */
+  /**
+   * Whether read-aloud is available for the open book: reflowable text, with
+   * the book's own narration (EPUB Media Overlays) or speech synthesis.
+   */
   get canSpeak() {
-    return Boolean(this.#book) && !this.#paged && typeof speechSynthesis !== "undefined";
+    if (!this.#book || this.#paged) return false;
+    return typeof speechSynthesis !== "undefined" || this.#book.sections.some((/** @type {any} */ s) => s.narrated);
+  }
+
+  /** Whether the book has its own narration (EPUB Media Overlays). */
+  get narrated() {
+    return Boolean(this.#book?.sections.some((/** @type {any} */ s) => s.narrated));
   }
 
   /** Whether the book is being read aloud. */
@@ -2791,9 +2800,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /**
    * Reads the book aloud from the top of the current page, sentence by
    * sentence, highlighting each sentence and turning pages (and sections)
-   * as it goes. Words with ruby are spoken by their reading, so names and
-   * rare kanji are pronounced as the book intends. Stops at the end of the
-   * book, on stopSpeaking(), or when the reader turns pages by hand.
+   * as it goes. Sections with a Media Overlay play the book's own recorded
+   * narration, highlighting each narrated fragment; others use speech
+   * synthesis, where words with ruby are spoken by their reading, so names
+   * and rare kanji are pronounced as the book intends. Stops at the end of
+   * the book, on stopSpeaking(), or when the reader turns pages by hand.
    */
   async speak() {
     if (!this.canSpeak || this.speaking) return;
@@ -2806,20 +2817,27 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         const doc = this.iframe.contentDocument;
         if (!doc) break;
         const section = this.#section;
-        for (const sentence of speechSentences(doc, anchor)) {
-          if (speech.stopped) return;
-          // Re-laid out (settings changed, or a new section): pick up from here.
-          if (this.iframe.contentDocument !== doc || this.#section !== section) {
+        if (this.#book.sections[section]?.narrated) {
+          if ((await this.#narrate(doc, section, anchor, speech)) === "moved") {
             anchor = this.#captureAnchor();
             continue book;
           }
-          this.#speechHighlight(doc, sentence.range);
-          const r = sentence.range.getClientRects()[0];
-          if (r) {
-            const page = this.#pageOfRect(r);
-            if (page !== this.#page) this.#show(page);
+        } else if (typeof speechSynthesis !== "undefined") {
+          for (const sentence of speechSentences(doc, anchor)) {
+            if (speech.stopped) return;
+            // Re-laid out (settings changed, or a new section): pick up from here.
+            if (this.iframe.contentDocument !== doc || this.#section !== section) {
+              anchor = this.#captureAnchor();
+              continue book;
+            }
+            this.#speechHighlight(doc, sentence.range);
+            const r = sentence.range.getClientRects()[0];
+            if (r) {
+              const page = this.#pageOfRect(r);
+              if (page !== this.#page) this.#show(page);
+            }
+            await this.#say(sentence.text);
           }
-          await this.#say(sentence.text);
         }
         if (speech.stopped) return;
         const s = this.#step(this.#section, 1);
@@ -2841,7 +2859,90 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   stopSpeaking() {
     if (!this.#speech) return;
     this.#speech.stopped = true;
-    speechSynthesis.cancel();
+    this.#audio?.pause();
+    if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+  }
+
+  /** Plays narration. @type {HTMLAudioElement | null} */
+  #audio = null;
+
+  /**
+   * Plays the Media Overlay of the shown section from `anchor`, highlighting
+   * each narrated element and turning pages to it. Returns "moved" when the
+   * section was re-laid out or changed meanwhile.
+   * @param {Document} doc @param {number} section
+   * @param {{ node: Node } | null} anchor @param {{ stopped: boolean }} speech
+   */
+  async #narrate(doc, section, anchor, speech) {
+    /** Times in milliseconds. @type {{ text: string, audio: string, begin: number, end: number | null }[]} */
+    const clips = await this.#call("overlay", { index: section });
+    const path = this.#book.sections[section].path;
+    const items = clips
+      .map((c) => {
+        const hash = c.text.indexOf("#");
+        const id = hash >= 0 ? decodeURIComponent(c.text.slice(hash + 1)) : "";
+        const el = hash >= 0 && c.text.slice(0, hash) === path && id ? doc.getElementById(id) : null;
+        return { ...c, el };
+      })
+      .filter((c) => c.el);
+    let i = 0;
+    if (anchor) {
+      // The first fragment at or after the top of the page.
+      i = items.findIndex((c) => {
+        const el = /** @type {Element} */ (c.el);
+        return el.contains(anchor.node) || Boolean(anchor.node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+      if (i < 0) i = items.length;
+    }
+    const audio = (this.#audio ??= new Audio());
+    try {
+      for (; i < items.length; i++) {
+        if (speech.stopped) return "stopped";
+        if (this.iframe.contentDocument !== doc || this.#section !== section) return "moved";
+        const c = items[i];
+        const el = /** @type {Element} */ (c.el);
+        const range = doc.createRange();
+        range.selectNodeContents(el);
+        this.#speechHighlight(doc, range);
+        const r = el.getClientRects()[0];
+        if (r) {
+          const page = this.#pageOfRect(r);
+          if (page !== this.#page) this.#show(page);
+        }
+        await this.#playClip(audio, c, speech);
+      }
+    } finally {
+      audio.pause();
+    }
+    return "done";
+  }
+
+  /**
+   * Plays one clip; resolves at its end, or when stopped. Clips that follow
+   * on in the same file play on without a seek.
+   * @param {HTMLAudioElement} audio
+   * @param {{ audio: string, begin: number, end: number | null }} clip
+   * @param {{ stopped: boolean }} speech
+   */
+  async #playClip(audio, clip, speech) {
+    const url = await this.#resourceUrl("", clip.audio);
+    if (!url || speech.stopped) return;
+    if (audio.src !== url) audio.src = url;
+    const rate = parseFloat(this.getAttribute("speech-rate") || "1");
+    audio.playbackRate = Number.isFinite(rate) ? Math.min(4, Math.max(0.3, rate)) : 1;
+    const begin = clip.begin / 1000;
+    const end = clip.end === null ? null : clip.end / 1000;
+    if (audio.paused || Math.abs(audio.currentTime - begin) > 0.3) audio.currentTime = begin;
+    // Playback refused (no user gesture, say): stop rather than race on.
+    if (audio.paused && !(await audio.play().then(() => true, () => false))) speech.stopped = true;
+    await new Promise((resolve) => {
+      const done = () => speech.stopped || audio.ended || audio.error || audio.paused || (end !== null && audio.currentTime >= end - 0.02);
+      const timer = setInterval(() => {
+        if (!done()) return;
+        clearInterval(timer);
+        resolve(undefined);
+      }, 25);
+    });
   }
 
   #speechEvent() {

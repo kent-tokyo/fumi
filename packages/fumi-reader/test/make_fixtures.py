@@ -140,3 +140,30 @@ with zipfile.ZipFile(out / "big.epub", "w", zipfile.ZIP_STORED) as z:
         if i == 1:
             body += '<p><img src="pic.png" alt="pic"/></p>'
         z.writestr(f"OEBPS/c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c{i}</title></head><body>{body}</body></html>')
+
+# Narrated EPUB (Media Overlays): three sentences, each half a second of a
+# 2-second WAV of silence.
+import io, wave
+buf = io.BytesIO()
+with wave.open(buf, "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(8000)
+    w.writeframes(b"\0\0" * 16000)
+mo_opf = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">mo</dc:identifier><dc:title>Narrated</dc:title><dc:language>en</dc:language><meta property="media:duration">0:00:01.500</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml" media-overlay="m1"/><item id="m1" href="c1.smil" media-type="application/smil+xml"/><item id="a1" href="audio/c1.wav" media-type="audio/wav"/></manifest>
+<spine><itemref idref="c1"/></spine></package>"""
+mo_smil = """<smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="3.0"><body><seq epub:textref="c1.xhtml">
+<par id="q1"><text src="c1.xhtml#s1"/><audio src="audio/c1.wav" clipBegin="0s" clipEnd="0.5s"/></par>
+<par id="q2"><text src="c1.xhtml#s2"/><audio src="audio/c1.wav" clipBegin="0.5s" clipEnd="1s"/></par>
+<par id="q3"><text src="c1.xhtml#s3"/><audio src="audio/c1.wav" clipBegin="0:00:01" clipEnd="0:00:01.500"/></par>
+</seq></body></smil>"""
+with zipfile.ZipFile(out / "narrated.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>')
+    z.writestr("OEBPS/book.opf", mo_opf)
+    z.writestr("OEBPS/nav.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li></ol></nav></body></html>')
+    z.writestr("OEBPS/c1.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c1</title></head><body><p><span id="s1">First sentence.</span> <span id="s2">Second sentence.</span></p><p id="s3">Third sentence.</p></body></html>')
+    z.writestr("OEBPS/c1.smil", mo_smil)
+    z.writestr("OEBPS/audio/c1.wav", buf.getvalue())

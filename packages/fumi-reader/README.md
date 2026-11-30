@@ -118,7 +118,8 @@ reader.goTo(highlight.position);
 reader.clearSelection();
 
 // Read aloud (Web Speech API), from the top of the shown page
-reader.canSpeak;    // false for comics / fixed layout or without speech synthesis
+reader.canSpeak;    // false for comics / fixed layout, or without narration and speech synthesis
+reader.narrated;    // the book has its own narration (EPUB Media Overlays)
 reader.speak();     // reads on, turning pages and sections; resolves when it stops
 reader.speaking;
 reader.stopSpeaking();
@@ -190,6 +191,12 @@ and moving into the next section as it goes. Words with ruby are spoken by
 their reading (`<ruby>吾輩<rt>わがはい</rt></ruby>` is read as わがはい), so
 names and rare kanji are pronounced as the book intends. The voice follows
 the book's language. Turning a page by hand or jumping stops it.
+
+EPUB 3 books with Media Overlays are read in their own recorded narration
+instead: each narrated fragment is highlighted while its audio clip plays,
+pages turn to follow it, and `speech-rate` sets the playback speed. Sections
+without an overlay fall back to speech synthesis. (Fixed-layout books are not
+narrated yet.)
 
 ## Footnotes
 

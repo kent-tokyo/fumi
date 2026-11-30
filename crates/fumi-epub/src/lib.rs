@@ -15,6 +15,7 @@
 mod nav;
 mod opf;
 mod path;
+pub mod smil;
 pub mod text;
 mod xml;
 
@@ -81,6 +82,8 @@ pub struct ManifestItem {
     pub media_type: String,
     /// `properties` attribute, split on whitespace (`nav`, `cover-image`…).
     pub properties: Vec<String>,
+    /// `media-overlay` attribute: the id of the SMIL item that narrates it.
+    pub media_overlay: Option<String>,
 }
 
 /// Which side of a spread a page belongs on.
@@ -237,6 +240,22 @@ impl<D: AsRef<[u8]>> Epub<D> {
             .get(index)
             .ok_or(Error::Missing("spine item"))?;
         self.read(&self.package.manifest[item.manifest].path)
+    }
+
+    /// The Media Overlay clips that narrate spine item `index`, in reading
+    /// order; empty when it has none.
+    pub fn overlay(&self, index: usize) -> Result<Vec<smil::Clip>, Error> {
+        let Some(id) = self
+            .spine_item(index)
+            .and_then(|m| m.media_overlay.as_deref())
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(item) = self.package.manifest.iter().find(|m| m.id == id) else {
+            return Ok(Vec::new());
+        };
+        let text = self.archive.read_to_string(&item.path)?;
+        Ok(smil::parse(&text, &item.path))
     }
 
     /// The manifest item of spine entry `index`.

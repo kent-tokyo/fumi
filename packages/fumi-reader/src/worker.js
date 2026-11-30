@@ -80,7 +80,7 @@ function metadata(b) {
   const sections = [];
   for (let i = 0; i < b.sectionCount; i++) {
     const cfi = b.sectionCfi(i);
-    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(cfi && { cfi }) });
+    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(cfi && { cfi }), ...(b.sectionNarrated(i) && { narrated: true }) });
   }
   return {
     format: b.format,
@@ -367,6 +367,12 @@ const handlers = {
   section({ index }) {
     const b = need();
     return complete(() => ({ html: b.section(index), path: b.sectionPath(index) }));
+  },
+
+  /** Media Overlay clips of a section. @param {{ index: number }} msg */
+  overlay({ index }) {
+    const b = need();
+    return complete(() => JSON.parse(b.overlay(index)));
   },
 
   /** @param {{ base: string, href: string }} msg */

@@ -37,7 +37,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport: { width: 900, height: 640 } });
 const errors = [];
 // A stand-in for speech synthesis: records what is spoken and "speaks" each
@@ -1220,6 +1220,41 @@ const settle = () => page.waitForTimeout(600);
   check("CBZ pages are fetched as shown", fetched("big.cbz") < cbzSize * 0.6, `${fetched("big.cbz")} of ${cbzSize}`);
   const plain = await openUrl("big.epub?norange", { partial: true });
   check("servers without ranges send it whole", !plain.partial && plain.sections.length === 10);
+}
+
+// 22. Media Overlays: the book's own narration, fragment by fragment.
+{
+  const { meta } = await open("narrated.epub");
+  check("narrated sections are marked", meta.sections[0].narrated === true);
+  const heard = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const seen = [];
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const h = win.CSS.highlights.get("fumi-speech");
+      const text = h ? [...h][0]?.toString() : null;
+      if (text && seen[seen.length - 1]?.text !== text) seen.push({ text, at: Math.round(performance.now() - t0) });
+    }, 20);
+    const canSpeak = r.canSpeak && r.narrated;
+    await r.speak();
+    clearInterval(timer);
+    return { canSpeak, seen, total: Math.round(performance.now() - t0), speaking: r.speaking, left: win.CSS.highlights.has("fumi-speech") };
+  });
+  const texts = heard.seen.map((s) => s.text).join(" | ");
+  check("narration highlights each fragment in turn", heard.canSpeak && texts === "First sentence. | Second sentence. | Third sentence.", JSON.stringify(heard));
+  check("clips follow their timing", heard.seen[1]?.at >= 350 && heard.seen[2]?.at >= 850 && heard.total >= 1300 && heard.total < 4000, JSON.stringify(heard.seen) + ` ${heard.total}`);
+  check("narration ends cleanly", !heard.speaking && !heard.left);
+  const stopped = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    const t0 = performance.now();
+    const done = r.speak();
+    await new Promise((res) => setTimeout(res, 300));
+    r.stopSpeaking();
+    await done;
+    return Math.round(performance.now() - t0);
+  });
+  check("stopSpeaking stops the narration", stopped < 800, `${stopped} ms`);
 }
 
 check("no page errors", errors.length === 0, errors.join(" | "));
