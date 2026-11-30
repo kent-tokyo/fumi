@@ -147,6 +147,17 @@ content = b"BT /F1 20 Tf 50 500 Td (Read the cat book) Tj ET BT /F1 20 Tf 50 400
     b"<< /Type /Annot /Subtype /Link /Rect [200 100 300 120] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert(1)) >> >>",
 ]))
 
+# A larger PDF for reading in parts: 20 pages, each with 150 KB of content.
+n = 20
+font = 3 + 2 * n
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % (3 + 2 * i) for i in range(n)), n)]
+for i in range(n):
+    objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>" % (font, 4 + 2 * i))
+    body = b"BT /F1 20 Tf 50 500 Td (Big page %d cat) Tj ET\n" % (i + 1) + b"%" + b"x" * 150000
+    objs.append(b"<< /Length %d >>\nstream\n" % len(body) + body + b"\nendstream")
+objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+(out / "big.pdf").write_bytes(pdf(objs))
+
 # Larger books for reading in parts (range requests): pages padded after IEND.
 with zipfile.ZipFile(out / "big.cbz", "w", zipfile.ZIP_STORED) as z:
     for i in range(1, 21):

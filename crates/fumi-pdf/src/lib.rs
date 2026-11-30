@@ -5,20 +5,53 @@
 //!
 //! Pages are numbered from 0 here, like sections in the rest of fumi.
 
-use std::sync::{Arc, OnceLock};
+use std::ops::{Deref, Range};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use fumi_core::search::{self, Hit};
-use harumi::{Document, FallbackFamily, FontFallbacks, RenderCache, RenderOptions, TextChar};
+use harumi::{
+    ChunkedSource, Document, FallbackFamily, FontFallbacks, LazyDocument, RangeSource, RenderCache,
+    RenderOptions, TextChar,
+};
 
 pub use harumi;
 
 /// An error opening or reading a PDF.
 #[derive(Debug)]
-pub struct Error(String);
+pub struct Error {
+    message: String,
+    missing: Vec<Range<u64>>,
+}
+
+impl Error {
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            missing: Vec::new(),
+        }
+    }
+
+    fn missing(ranges: Vec<Range<u64>>) -> Self {
+        let list: Vec<String> = ranges
+            .iter()
+            .map(|r| format!("{}-{}", r.start, r.end))
+            .collect();
+        Self {
+            message: format!("missing bytes: {}", list.join(",")),
+            missing: ranges,
+        }
+    }
+
+    /// For a PDF read in parts: the byte ranges (end exclusive) to load
+    /// before trying again. Empty for other errors.
+    pub fn missing_ranges(&self) -> &[Range<u64>] {
+        &self.missing
+    }
+}
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -26,9 +59,56 @@ impl std::error::Error for Error {}
 
 impl From<harumi::Error> for Error {
     fn from(e: harumi::Error) -> Self {
-        Self(e.to_string())
+        match e {
+            harumi::Error::RangeNotLoaded(r) => Self::missing(r),
+            e => Self::new(e.to_string()),
+        }
     }
 }
+
+/// Bytes of a PDF read in parts, shared between the reader and whoever
+/// fetches them.
+#[derive(Debug, Clone)]
+struct Shared(Arc<ChunkedSource>);
+
+impl RangeSource for Shared {
+    fn byte_len(&self) -> u64 {
+        self.0.byte_len()
+    }
+    fn read_range(&self, offset: u64, len: usize) -> harumi::Result<Vec<u8>> {
+        self.0.read_range(offset, len)
+    }
+}
+
+/// The document: all of it in memory, or read in parts.
+enum Engine {
+    Full(Box<Document>),
+    Lazy {
+        doc: Box<Mutex<LazyDocument<Shared>>>,
+        src: Arc<ChunkedSource>,
+        /// Ranges found missing since the last `take_missing`.
+        missing: Mutex<Vec<Range<u64>>>,
+    },
+}
+
+/// The document as loaded so far.
+enum DocRef<'a> {
+    Full(&'a Document),
+    Lazy(MutexGuard<'a, LazyDocument<Shared>>),
+}
+
+impl Deref for DocRef<'_> {
+    type Target = Document;
+    fn deref(&self) -> &Document {
+        match self {
+            DocRef::Full(d) => d,
+            DocRef::Lazy(g) => g.document(),
+        }
+    }
+}
+
+/// Granularity of the byte ranges a PDF read in parts asks for.
+const CHUNK: usize = 8 << 10;
 
 /// One entry of the document outline.
 #[derive(Debug, Clone, PartialEq)]
@@ -192,7 +272,7 @@ fn decode_name(name: &str) -> String {
 
 /// An opened PDF.
 pub struct Pdf {
-    doc: Document,
+    engine: Engine,
     /// Displayed size of each page in points (after /Rotate).
     sizes: Vec<(f32, f32)>,
     title: String,
@@ -242,22 +322,136 @@ impl Pdf {
     /// Opens a PDF from its bytes.
     pub fn open(bytes: Box<[u8]>) -> Result<Self, Error> {
         let doc = Document::from_bytes(&bytes)?;
-        let n = doc.page_count();
-        let measure = RenderOptions::new().with_scale(MEASURE);
-        let sizes = (1..=n)
-            .map(|p| {
-                doc.render_size(p, &measure)
-                    .map(|(w, h)| (w as f32 / MEASURE, h as f32 / MEASURE))
-                    .unwrap_or((612.0, 792.0))
-            })
-            .collect();
-        let meta = doc.metadata().unwrap_or_default();
+        Ok(Self::with_engine(Engine::Full(Box::new(doc))))
+    }
+
+    /// Opens a PDF of `len` bytes of which only `chunks` (offset, bytes)
+    /// are at hand, reading the rest as it is needed. Fails with
+    /// [`Error::missing_ranges`] naming what to load first: add those and
+    /// call again. Afterwards, reads that need more bytes return nothing
+    /// (or an error) and note the ranges for [`take_missing`](Self::take_missing).
+    pub fn open_sparse(
+        len: u64,
+        chunks: impl IntoIterator<Item = (u64, Vec<u8>)>,
+    ) -> Result<Self, Error> {
+        Self::open_chunked(len, chunks, CHUNK)
+    }
+
+    fn open_chunked(
+        len: u64,
+        chunks: impl IntoIterator<Item = (u64, Vec<u8>)>,
+        chunk: usize,
+    ) -> Result<Self, Error> {
+        let src = Arc::new(ChunkedSource::new(len, chunk));
+        for (at, bytes) in chunks {
+            src.add_range(at, bytes);
+        }
+        let mut lazy = LazyDocument::open(Shared(src.clone()))?;
+        // Page sizes lay out the book: read every page's boxes now,
+        // asking for everything missing at once.
+        let mut missing = Vec::new();
+        for p in 1..=lazy.page_count() {
+            match lazy.page_size(p) {
+                Err(harumi::Error::RangeNotLoaded(r)) => missing.extend(r),
+                Err(e) => return Err(e.into()),
+                Ok(_) => {}
+            }
+        }
+        if !missing.is_empty() {
+            return Err(Error::missing(merge(missing)));
+        }
+        Ok(Self::with_engine(Engine::Lazy {
+            doc: Box::new(Mutex::new(lazy)),
+            src,
+            missing: Mutex::new(Vec::new()),
+        }))
+    }
+
+    /// Whether the PDF is read in parts.
+    pub fn is_sparse(&self) -> bool {
+        matches!(self.engine, Engine::Lazy { .. })
+    }
+
+    /// Adds bytes of a PDF read in parts.
+    pub fn fill(&self, offset: u64, bytes: Vec<u8>) {
+        if let Engine::Lazy { src, .. } = &self.engine {
+            src.add_range(offset, bytes);
+        }
+    }
+
+    /// Byte ranges reads found missing since the last call (merged, end
+    /// exclusive). Load them with [`fill`](Self::fill) and read again.
+    pub fn take_missing(&self) -> Vec<Range<u64>> {
+        match &self.engine {
+            Engine::Lazy { missing, .. } => merge(std::mem::take(
+                &mut *missing.lock().unwrap_or_else(|e| e.into_inner()),
+            )),
+            Engine::Full(_) => Vec::new(),
+        }
+    }
+
+    fn doc(&self) -> DocRef<'_> {
+        match &self.engine {
+            Engine::Full(d) => DocRef::Full(d),
+            Engine::Lazy { doc, .. } => DocRef::Lazy(doc.lock().unwrap_or_else(|e| e.into_inner())),
+        }
+    }
+
+    /// Loads what reading `page` needs (or the outline, for `None`);
+    /// false when bytes are missing (noted for `take_missing`).
+    fn prepare(&self, page: Option<usize>) -> bool {
+        let Engine::Lazy { doc, missing, .. } = &self.engine else {
+            return true;
+        };
+        let mut lazy = doc.lock().unwrap_or_else(|e| e.into_inner());
+        let r = match page {
+            Some(p) => match page_number(p) {
+                Ok(p) if (p as usize) <= self.sizes.len() => lazy.load_page(p),
+                _ => return true,
+            },
+            None => lazy.load_outline(),
+        };
+        match r {
+            Err(harumi::Error::RangeNotLoaded(r)) => {
+                missing.lock().unwrap_or_else(|e| e.into_inner()).extend(r);
+                false
+            }
+            // Other errors surface from the read itself.
+            _ => true,
+        }
+    }
+
+    fn with_engine(engine: Engine) -> Self {
+        let (n, sizes, meta) = {
+            let mut sizes = Vec::new();
+            let measure = RenderOptions::new().with_scale(MEASURE);
+            let meta = match &engine {
+                Engine::Full(doc) => {
+                    for p in 1..=doc.page_count() {
+                        sizes.push(
+                            doc.render_size(p, &measure)
+                                .map(|(w, h)| (w as f32 / MEASURE, h as f32 / MEASURE))
+                                .unwrap_or((612.0, 792.0)),
+                        );
+                    }
+                    doc.metadata().unwrap_or_default()
+                }
+                Engine::Lazy { doc, .. } => {
+                    let mut lazy = doc.lock().unwrap_or_else(|e| e.into_inner());
+                    for p in 1..=lazy.page_count() {
+                        sizes.push(lazy.page_size(p).unwrap_or((612.0, 792.0)));
+                    }
+                    lazy.document().metadata().unwrap_or_default()
+                }
+            };
+            (sizes.len(), sizes, meta)
+        };
         let clean = |s: Option<String>| {
             s.map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty() && s != "untitled")
                 .unwrap_or_default()
         };
-        Ok(Self {
+        Self {
             title: clean(meta.title),
             author: clean(meta.author),
             sizes,
@@ -265,8 +459,8 @@ impl Pdf {
             fonts: FontFallbacks::new(),
             outline: OnceLock::new(),
             glyphs: (0..n).map(|_| OnceLock::new()).collect(),
-            doc,
-        })
+            engine,
+        }
     }
 
     pub fn title(&self) -> &str {
@@ -286,10 +480,17 @@ impl Pdf {
         self.sizes.get(page).copied()
     }
 
-    /// The document outline (bookmarks), read on first use.
+    /// The document outline (bookmarks), read on first use. Empty while
+    /// a PDF read in parts lacks its bytes (see [`take_missing`](Self::take_missing)).
     pub fn outline(&self) -> &[OutlineItem] {
+        if let Some(o) = self.outline.get() {
+            return o;
+        }
+        if !self.prepare(None) {
+            return &[];
+        }
         self.outline.get_or_init(|| {
-            self.doc
+            self.doc()
                 .outline()
                 .map(|items| convert_outline(&items))
                 .unwrap_or_default()
@@ -313,9 +514,12 @@ impl Pdf {
     /// Families of stand-in font a page needs (for fonts it names but does
     /// not embed), found without rendering it, so they can be fetched first.
     pub fn needed_fonts(&self, page: usize) -> Vec<Family> {
+        if !self.prepare(Some(page)) {
+            return Vec::new();
+        }
         page_number(page)
             .ok()
-            .and_then(|p| self.doc.fallback_families(p).ok())
+            .and_then(|p| self.doc().fallback_families(p).ok())
             .unwrap_or_default()
             .into_iter()
             .filter_map(Family::from_harumi)
@@ -329,7 +533,11 @@ impl Pdf {
             .with_fit(width.max(1), height.max(1))
             .with_cache(self.cache.clone())
             .with_fallback_fonts(self.fonts.clone());
-        let r = self.doc.render_page(page_number(page)?, &opts)?;
+        if !self.prepare(Some(page)) {
+            // The ranges stay noted for `take_missing`.
+            return Err(Error::new("missing bytes of the page"));
+        }
+        let r = self.doc().render_page(page_number(page)?, &opts)?;
         let mut missing = Vec::new();
         for w in &r.warnings {
             // "font NAME is not embedded and no fallback font is configured; …"
@@ -351,18 +559,28 @@ impl Pdf {
     }
 
     /// The glyphs of a page, in content order, read on first use.
+    /// Empty while a PDF read in parts lacks the page's bytes.
     pub fn glyphs(&self, page: usize) -> &[Glyph] {
         match self.glyphs.get(page) {
-            Some(cell) => cell.get_or_init(|| {
-                let Ok(p) = page_number(page) else {
-                    return Vec::new();
-                };
-                let size = self.doc.page_size(p).ok().or(self.page_size(page));
-                match (self.doc.extract_text_chars(p), size) {
-                    (Ok(chars), Some(size)) => to_glyphs(&chars, size),
-                    _ => Vec::new(),
+            Some(cell) => {
+                if let Some(g) = cell.get() {
+                    return g;
                 }
-            }),
+                if !self.prepare(Some(page)) {
+                    return &[];
+                }
+                cell.get_or_init(|| {
+                    let Ok(p) = page_number(page) else {
+                        return Vec::new();
+                    };
+                    let doc = self.doc();
+                    let size = doc.page_size(p).ok().or(self.page_size(page));
+                    match (doc.extract_text_chars(p), size) {
+                        (Ok(chars), Some(size)) => to_glyphs(&chars, size),
+                        _ => Vec::new(),
+                    }
+                })
+            }
             None => &[],
         }
     }
@@ -462,12 +680,16 @@ impl Pdf {
         let Ok(p) = page_number(page) else {
             return Vec::new();
         };
-        let Some((pw, ph)) = self.doc.page_size(p).ok().or(self.page_size(page)) else {
+        if !self.prepare(Some(page)) {
+            return Vec::new();
+        }
+        let doc = self.doc();
+        let Some((pw, ph)) = doc.page_size(p).ok().or(self.page_size(page)) else {
             return Vec::new();
         };
         let n = self.page_count();
         let mut out = Vec::new();
-        for link in self.doc.links(p).unwrap_or_default() {
+        for link in doc.links(p).unwrap_or_default() {
             let target = match &link.target {
                 harumi::LinkTarget::Uri(uri) if !uri.trim().is_empty() => {
                     LinkTarget::Uri(uri.trim().to_owned())
@@ -502,8 +724,39 @@ impl Pdf {
     }
 }
 
+/// Bytes of a PDF's start and end that [`fingerprint`] reads.
+pub const ID_HEAD: usize = 1024;
+/// See [`ID_HEAD`].
+pub const ID_TAIL: usize = 2048;
+
+/// A stable id for a PDF of `len` bytes from its first [`ID_HEAD`] and
+/// last [`ID_TAIL`] bytes (the header, and the trailer with its `/ID`), so
+/// a PDF read in parts gets the same id as when it is downloaded whole.
+pub fn fingerprint(len: u64, head: &[u8], tail: &[u8]) -> String {
+    let head = &head[..head.len().min(ID_HEAD)];
+    let tail = &tail[tail.len().saturating_sub(ID_TAIL)..];
+    let mut data = Vec::with_capacity(8 + head.len() + tail.len());
+    data.extend_from_slice(&len.to_le_bytes());
+    data.extend_from_slice(head);
+    data.extend_from_slice(tail);
+    fumi_core::fingerprint_hex(&data)
+}
+
 fn page_number(page: usize) -> Result<u32, Error> {
-    u32::try_from(page + 1).map_err(|_| Error("page out of range".into()))
+    u32::try_from(page + 1).map_err(|_| Error::new("page out of range"))
+}
+
+/// Sorted, merged ranges.
+fn merge(mut ranges: Vec<Range<u64>>) -> Vec<Range<u64>> {
+    ranges.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<u64>> = Vec::new();
+    for r in ranges {
+        match out.last_mut() {
+            Some(last) if last.end >= r.start => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
 }
 
 /// Glyphs with their boxes as page fractions and the separators between

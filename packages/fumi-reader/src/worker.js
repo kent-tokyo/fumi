@@ -58,6 +58,52 @@ function loadConvert() {
   return convertModule;
 }
 
+/**
+ * Opens a PDF from a URL in parts: the start and the end (the trailer and
+ * cross-references), then what opening asks for (the page tree and each
+ * page's boxes). Pages are fetched as they are shown.
+ * @param {string} url @param {number} size @param {Uint8Array} first
+ */
+async function openPdfInParts(url, size, first) {
+  const m = await loadPdf();
+  /** @type {Map<number, Uint8Array>} */
+  const chunks = new Map([[0, first]]);
+  const tailAt = Math.max(first.length, size - PROBE);
+  const tail = await fetchRange(url, tailAt, size);
+  chunks.set(tailAt, tail);
+  book?.free();
+  book = null;
+  pdf?.free();
+  pdf = null;
+  remote = null;
+  for (let round = 0; ; round++) {
+    const sorted = [...chunks].sort((a, b) => a[0] - b[0]);
+    const ranges = sorted.flatMap(([at, c]) => [at, at + c.length]);
+    const joined = new Uint8Array(sorted.reduce((n, [, c]) => n + c.length, 0));
+    let at = 0;
+    for (const [, c] of sorted) {
+      joined.set(c, at);
+      at += c.length;
+    }
+    try {
+      pdf = m.PdfBook.openSparse(size, new Float64Array(ranges), joined);
+      break;
+    } catch (err) {
+      const missing = missingIn(err);
+      if (!missing.length || round >= 16) throw err;
+      await fetchRanges(url, missing, (a, bytes) => chunks.set(a, bytes));
+    }
+  }
+  remote = url;
+  for (const [family, bytes] of pdfFonts) pdf.setFont(family, bytes);
+  const p = pdf;
+  // The outline is read now, for the contents.
+  await complete(() => p.outlineJson());
+  const end = new Uint8Array(size - Math.max(0, size - 2048));
+  end.set(tail.subarray(tail.length - end.length));
+  return { id: m.pdfId(size, first.subarray(0, 1024), end), ...pdfMetadata(p), partial: true };
+}
+
 /** @param {any} p */
 function pdfMetadata(p) {
   const n = p.pageCount;
@@ -175,15 +221,16 @@ async function complete(read) {
     } catch (err) {
       error = err;
     }
-    const missing = remote && book ? [...book.takeMissing()] : [];
-    if (!missing.length || round >= 8) {
+    const open = book ?? pdf;
+    const missing = remote && open ? [...open.takeMissing()] : [];
+    if (!missing.length || round >= 16) {
       if (error) throw error;
       return /** @type {T} */ (value);
     }
-    const b = /** @type {Book} */ (book);
-    await fetchRanges(/** @type {string} */ (remote), missing, (at, bytes) => book === b && b.fill(at, bytes));
+    const b = /** @type {any} */ (open);
+    await fetchRanges(/** @type {string} */ (remote), missing, (at, bytes) => (book ?? pdf) === b && b.fill(at, bytes));
     // Another book was opened meanwhile.
-    if (book !== b) throw new Error("the book was closed");
+    if ((book ?? pdf) !== b) throw new Error("the book was closed");
   }
 }
 
@@ -224,15 +271,17 @@ const handlers = {
       return handlers.open({ bytes: await res.arrayBuffer(), format });
     };
     const zipKind = !format || format === "epub" || format === "comic" || format === "cbz";
-    if (partial === false || !zipKind) return whole();
+    if (partial === false || !(zipKind || format === "pdf")) return whole();
     const head = await fetch(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
     if (!head.ok) throw new Error(`${head.status} ${head.statusText}`);
     if (head.status !== 206) return handlers.open({ bytes: await head.arrayBuffer(), format });
     const size = Number(/\/(\d+)\s*$/.exec(head.headers.get("Content-Range") ?? "")?.[1]);
     const first = new Uint8Array(await head.arrayBuffer());
     const isZip = first[0] === 0x50 && first[1] === 0x4b && first[2] === 3 && first[3] === 4;
+    const isPdf = (!format || format === "pdf") && new TextDecoder("latin1").decode(first.subarray(0, 1024)).includes("%PDF-");
     if (!(size > 0)) return whole();
     if (first.length >= size) return handlers.open({ bytes: first.buffer, format });
+    if (isPdf && !(partial === "auto" && size < PARTIAL_MIN)) return openPdfInParts(url, size, first);
     if (!isZip || (partial === "auto" && size < PARTIAL_MIN)) {
       // Not worth reading in parts: fetch the rest.
       const all = new Uint8Array(size);
@@ -286,8 +335,9 @@ const handlers = {
     pdf?.free();
     pdf = null;
     if (kind === "pdf") {
-      const id = fingerprint(data);
       const m = await loadPdf();
+      // From the start and end only, as for a PDF read in parts.
+      const id = m.pdfId(data.length, data.subarray(0, 1024), data.subarray(Math.max(0, data.length - 2048)));
       pdf = m.PdfBook.open(data);
       for (const [family, bytes] of pdfFonts) pdf.setFont(family, bytes);
       return { id, ...pdfMetadata(pdf) };
@@ -343,7 +393,10 @@ const handlers = {
   },
 
   search({ query, limit = 200 }) {
-    if (pdf) return JSON.parse(pdf.search(query, limit));
+    if (pdf) {
+      const p = pdf;
+      return complete(() => JSON.parse(p.search(query, limit)));
+    }
     const b = need();
     return complete(() => JSON.parse(b.search(query, limit)));
   },
@@ -354,7 +407,8 @@ const handlers = {
    */
   async render({ index, width, height }) {
     if (!pdf) throw new Error("no PDF is open");
-    const r = pdf.render(index, width, height);
+    const p = pdf;
+    const r = await complete(() => p.render(index, width, height));
     const w = r.width;
     const h = r.height;
     const missing = r.missing ? r.missing.split(",") : [];
@@ -370,7 +424,8 @@ const handlers = {
    */
   async thumbnail({ index, width, height }) {
     if (!pdf) throw new Error("no PDF is open");
-    const r = pdf.render(index, width, height);
+    const p = pdf;
+    const r = await complete(() => p.render(index, width, height));
     const w = r.width;
     const h = r.height;
     const pixels = r.take();
@@ -394,9 +449,10 @@ const handlers = {
   },
 
   /** Match rectangles on a PDF page, as page fractions. @param {{ index: number, query: string }} msg */
-  rects({ index, query }) {
+  async rects({ index, query }) {
     if (!pdf) return [];
-    const flat = pdf.matchRects(index, query);
+    const p = pdf;
+    const flat = await complete(() => p.matchRects(index, query));
     const out = [];
     for (let i = 0; i < flat.length; i += 4) out.push([flat[i], flat[i + 1], flat[i + 2], flat[i + 3]]);
     return out;
@@ -408,22 +464,26 @@ const handlers = {
    * and its box as page fractions (flattened [left, top, width, height]).
    * @param {{ index: number }} msg
    */
-  glyphs({ index }) {
+  async glyphs({ index }) {
     if (!pdf) return { text: [], sep: "", vertical: [], rects: new Float32Array(0) };
-    const { text, sep, vertical } = JSON.parse(pdf.glyphsJson(index));
-    return { text, sep, vertical, rects: pdf.glyphRects(index) };
+    const p = pdf;
+    const json = await complete(() => p.glyphsJson(index));
+    const { text, sep, vertical } = JSON.parse(json);
+    return { text, sep, vertical, rects: p.glyphRects(index) };
   },
 
   /** Links of a PDF page: `[{ rect, uri } | { rect, page }]`. @param {{ index: number }} msg */
-  links({ index }) {
+  async links({ index }) {
     if (!pdf) return [];
-    return JSON.parse(pdf.linksJson(index));
+    const p = pdf;
+    return JSON.parse(await complete(() => p.linksJson(index)));
   },
 
   /** Stand-in font families a PDF page needs, found without rendering it. @param {{ index: number }} msg */
-  neededFonts({ index }) {
+  async neededFonts({ index }) {
     if (!pdf) return [];
-    const s = pdf.neededFonts(index);
+    const p = pdf;
+    const s = await complete(() => p.neededFonts(index));
     return s ? s.split(",") : [];
   },
 

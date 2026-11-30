@@ -153,6 +153,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   live region; panel tabs follow the ARIA tab pattern with arrow keys;
   muted text meets WCAG AA contrast in every theme. The browser tests run
   axe-core over the reader and its panels ([#19]).
+- Large PDFs opened from a URL are read in parts with HTTP range requests
+  (harumi's `LazyDocument`), like EPUB and CBZ: the cross-references and
+  page boxes first, then each page as it is shown or searched. A PDF's id
+  now comes from its size, start and end, so it is the same read whole or
+  in parts. `fumi-pdf`: `Pdf::open_sparse`, `fill`, `take_missing`; CI's
+  budget for the PDF module is 1.1 MB gzipped ([#23]).
 - PDF text: select with a mouse drag, a double-click or a long press, copy,
   highlight and add notes (saved with the book like other highlights, and
   shown in the menu and the Highlights tab), and follow links (web addresses
@@ -204,5 +210,6 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
 [#21]: https://github.com/kent-tokyo/fumi/pull/21
 [#22]: https://github.com/kent-tokyo/fumi/pull/22
+[#23]: https://github.com/kent-tokyo/fumi/pull/23
 [#24]: https://github.com/kent-tokyo/fumi/pull/24
 [#25]: https://github.com/kent-tokyo/fumi/pull/25
