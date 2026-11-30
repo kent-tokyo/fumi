@@ -1732,6 +1732,46 @@ const settle = () => page.waitForTimeout(600);
   check("pages and the reader are named", names.alt === "Page 1" && names.frame === "Neko #1" && names.status === "polite", JSON.stringify(names));
 }
 
+// 24. Labels in the user's language: ui-lang picks Japanese, Chinese
+// (Simplified / Traditional), Korean or English.
+{
+  await page.goto(`${base}/demo/index.html`);
+  const labels = await page.evaluate(async () => {
+    await customElements.whenDefined("fumi-reader");
+    await import(new URL("../dist/fumi-catalog.js", location.href).href);
+    const out = {};
+    for (const lang of ["ja", "zh-CN", "zh-TW", "zh-Hant-HK", "ko-KR", "en", "fr"]) {
+      const r = document.createElement("fumi-reader");
+      r.setAttribute("ui-lang", lang);
+      r.setAttribute("controls", "");
+      document.body.append(r);
+      const c = document.createElement("fumi-catalog");
+      c.setAttribute("ui-lang", lang);
+      document.body.append(c);
+      const root = r.shadowRoot;
+      out[lang] = [
+        root.querySelector('[data-act="toc"]').getAttribute("aria-label"),
+        root.querySelector('[data-attr="font-family"]').closest("label").firstChild.textContent.trim(),
+        root.querySelector(".note-pop .close").textContent,
+        c.shadowRoot.querySelector(".next").textContent,
+      ].join("|");
+      r.remove();
+      c.remove();
+    }
+    return out;
+  });
+  const want = {
+    ja: "目次|書体|閉じる|次へ ›",
+    "zh-CN": "目录|字体|关闭|下一页 ›",
+    "zh-TW": "目錄|字型|關閉|下一頁 ›",
+    "zh-Hant-HK": "目錄|字型|關閉|下一頁 ›",
+    "ko-KR": "목차|글꼴|닫기|다음 ›",
+    en: "Contents|Font|Close|Next ›",
+    fr: "Contents|Font|Close|Next ›",
+  };
+  check("labels follow ui-lang (ja, zh-Hans, zh-Hant, ko, en)", JSON.stringify(labels) === JSON.stringify(want), JSON.stringify(labels));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

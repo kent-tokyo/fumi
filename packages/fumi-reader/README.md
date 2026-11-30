@@ -21,9 +21,12 @@ and notes, full-text search, read-aloud, a position
 slider and display settings (pages or scrolling, text size, font, line spacing, margins,
 alignment, writing mode, one or two pages,
 light / sepia / dark / system, page-turn animation, voice speed) behind the
-**Aa** button; on phones they open as a sheet from the bottom. The controls are
-labelled in Japanese when the browser's language is Japanese, in English
-otherwise (`ui-lang="ja"` or `ui-lang="en"` picks one). Without it the element is bare, for embedders who build their own UI
+**Aa** button; on phones they open as a sheet from the bottom. The controls (and
+`<fumi-catalog>`) are labelled in English, Japanese, Chinese (Simplified and
+Traditional) or Korean, following the browser's preferred languages; Chinese
+is Traditional for `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`. Other languages get
+English. `ui-lang` (`en`, `ja`, `zh-Hans`, `zh-Hant`, `ko`, or any tag such as
+`zh-TW`) picks one. Without it the element is bare, for embedders who build their own UI
 on the API below.
 
 Supported now:
@@ -101,7 +104,7 @@ Supported now:
 | `no-status` | Hide the page indicator |
 | `no-persist` | Do not save the reading position and bookmarks |
 | `controls` | Show the built-in toolbar and panels |
-| `ui-lang` | Language of the built-in controls: `ja` or `en`; omit to follow the browser |
+| `ui-lang` | Language of the built-in controls: `en`, `ja`, `zh-Hans`, `zh-Hant` or `ko` (or a tag such as `zh-TW`, `ko-KR`); omit to follow the browser |
 | `theme` | `light` (default), `sepia`, `dark`, or `auto` to follow the system's light/dark setting (and its changes); see [Themes](#themes) |
 | `pdf-colors` | `theme` (default: PDF pages follow the theme) or `original` (pages keep their own colours) |
 | `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |

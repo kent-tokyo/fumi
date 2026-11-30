@@ -8,12 +8,15 @@
  *
  * Attributes: `src` (the catalog to show), `reader` (id of the reader that
  * opens chosen books; without it, listen for `fumi-catalog-open`),
- * `credentials` (fetch credentials mode, such as "include").
+ * `credentials` (fetch credentials mode, such as "include"), `ui-lang`
+ * (language of the labels: ja, zh-Hans, zh-Hant, ko or en; default: the
+ * browser's).
  *
  * Events: `fumi-catalog-load` ({ catalog }), `fumi-catalog-open` (cancelable;
  * { url, format, publication, link }), `fumi-catalog-error` ({ error }).
  */
 
+import { stringsOf, translator } from "./i18n.js";
 import { bestAcquisition, formatOf, loadCatalog, searchUrl } from "./opds.js";
 
 /** @typedef {import("./opds.js").Catalog} Catalog */
@@ -86,6 +89,26 @@ export class FumiCatalog extends HTMLElement {
     });
   }
 
+  /** The label for an English string, in the user's language. @param {string} en */
+  #t(en) {
+    return translator(stringsOf(this))(en);
+  }
+
+  connectedCallback() {
+    const $ = (/** @type {string} */ s) => /** @type {HTMLElement} */ (this.#root.querySelector(s));
+    const back = $(".back");
+    back.textContent = this.#t("‹ Back");
+    back.setAttribute("aria-label", this.#t("Back"));
+    if (!this.#catalog) $(".title").textContent = this.#t("Catalog");
+    const input = $("input[type=search]");
+    input.setAttribute("aria-label", this.#t("Search the catalog"));
+    input.setAttribute("placeholder", this.#t("Search"));
+    $(".search button").textContent = this.#t("Search");
+    $(".pager").setAttribute("aria-label", this.#t("Pages"));
+    $(".prev").textContent = this.#t("‹ Previous");
+    $(".next").textContent = this.#t("Next ›");
+  }
+
   /** @param {string} name @param {string | null} _old @param {string | null} value */
   attributeChangedCallback(name, _old, value) {
     if (name === "src" && value) {
@@ -112,7 +135,7 @@ export class FumiCatalog extends HTMLElement {
    */
   async load(url, { push = true } = {}) {
     const ticket = ++this.#loading;
-    this.#status("Loading…");
+    this.#status(this.#t("Loading…"));
     try {
       const catalog = await loadCatalog(url, this.#init);
       if (ticket !== this.#loading) return catalog;
@@ -165,7 +188,7 @@ export class FumiCatalog extends HTMLElement {
 
   /** @param {unknown} error */
   #fail(error) {
-    this.#status(`Could not load the catalog: ${error instanceof Error ? error.message : error}`, true);
+    this.#status(`${this.#t("Could not load the catalog:")} ${error instanceof Error ? error.message : error}`, true);
     this.dispatchEvent(new CustomEvent("fumi-catalog-error", { detail: { error } }));
   }
 
@@ -180,7 +203,7 @@ export class FumiCatalog extends HTMLElement {
   #render() {
     const c = /** @type {Catalog} */ (this.#catalog);
     const $ = (/** @type {string} */ s) => /** @type {HTMLElement} */ (this.#root.querySelector(s));
-    $(".title").textContent = c.title || "Catalog";
+    $(".title").textContent = c.title || this.#t("Catalog");
     $(".back").hidden = !this.#history.length;
     $(".search").hidden = !c.search;
     $(".prev").hidden = !c.previous;
@@ -196,7 +219,7 @@ export class FumiCatalog extends HTMLElement {
       if (g.navigation.length) body.append(this.#navList(g.navigation));
       if (g.publications.length) body.append(this.#pubList(g.publications));
     }
-    if (!body.childElementCount) this.#status("This catalog is empty.");
+    if (!body.childElementCount) this.#status(this.#t("This catalog is empty."));
     this.scrollTop = 0;
   }
 
@@ -270,8 +293,8 @@ export class FumiCatalog extends HTMLElement {
       const best = bestAcquisition(p);
       if (best) {
         const b = document.createElement("button");
-        b.textContent = "Read";
-        b.setAttribute("aria-label", `Read ${p.title}`);
+        b.textContent = this.#t("Read");
+        b.setAttribute("aria-label", `${this.#t("Read")}: ${p.title}`);
         b.addEventListener("click", () => this.open(p, best).catch((e) => this.#fail(e)));
         actions.append(b);
       }
@@ -279,7 +302,7 @@ export class FumiCatalog extends HTMLElement {
         if (l === best || !formatOf(l.type)) continue;
         const b = document.createElement("button");
         b.textContent = formatLabel(l.type);
-        b.setAttribute("aria-label", `Read ${p.title} as ${formatLabel(l.type)}`);
+        b.setAttribute("aria-label", `${formatLabel(l.type)}: ${this.#t("Read")} ${p.title}`);
         b.addEventListener("click", () => this.open(p, l).catch((e) => this.#fail(e)));
         actions.append(b);
       }

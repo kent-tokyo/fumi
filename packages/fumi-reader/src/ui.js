@@ -10,6 +10,8 @@
  * embedders who build their own UI.
  */
 
+import { stringsOf, translator } from "./i18n.js";
+
 const ICONS = {
   toc: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
@@ -25,100 +27,7 @@ const ICONS = {
   trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
 };
 
-/** Japanese labels; any other language gets the English ones. @type {Record<string, string>} */
-const JA = {
-  "Contents (t)": "目次 (t)",
-  "Contents": "目次",
-  "Search (/)": "検索 (/)",
-  "Search": "検索",
-  "Read aloud (r)": "読み上げ (r)",
-  "Read aloud": "読み上げ",
-  "Stop reading (r)": "読み上げを停止 (r)",
-  "Bookmark (b)": "しおり (b)",
-  "Bookmark": "しおり",
-  "Display": "表示設定",
-  "Display settings": "表示設定",
-  "Menu": "メニュー",
-  "Position in book": "本の中の位置",
-  "Pages": "ページ",
-  "Bookmarks": "しおり",
-  "Highlights": "ハイライト",
-  "Panels": "パネル",
-  "Close": "閉じる",
-  "Search this book": "本文を検索",
-  "Text size": "文字サイズ",
-  "A− smaller text": "A− 文字を小さく",
-  "Smaller text": "文字を小さく",
-  "A+ larger text": "A+ 文字を大きく",
-  "Larger text": "文字を大きく",
-  "Flow": "表示方法",
-  "Scroll": "スクロール",
-  "Font": "書体",
-  "As the book": "本の指定どおり",
-  "Serif (Mincho)": "明朝",
-  "Sans (Gothic)": "ゴシック",
-  "Line spacing": "行間",
-  "Tight": "狭い",
-  "Normal": "標準",
-  "Loose": "広い",
-  "Very loose": "とても広い",
-  "Margins": "余白",
-  "Narrow": "狭い",
-  "Wide": "広い",
-  "Alignment": "文字揃え",
-  "Hyphenation": "ハイフネーション",
-  "On": "オン",
-  "Off": "オフ",
-  "Justified": "両端揃え",
-  "Ragged": "行頭揃え",
-  "Writing": "組み方向",
-  "Vertical": "縦書き",
-  "Horizontal": "横書き",
-  "Auto": "自動",
-  "One page": "1ページ",
-  "Two pages": "見開き",
-  "Page pairs": "見開きの組",
-  "Shifted by one": "1ページずらす",
-  "Panel by panel": "コマごとに表示",
-  "Theme": "テーマ",
-  "Light": "ライト",
-  "Sepia": "セピア",
-  "Dark": "ダーク",
-  "System": "システム設定",
-  "PDF colors": "PDFの色",
-  "Match theme": "テーマに合わせる",
-  "Original": "元の色",
-  "Turn": "めくり",
-  "Slide": "スライド",
-  "None": "なし",
-  "Voice speed": "読み上げ速度",
-  "Selected text": "選択したテキスト",
-  "Add note": "メモを追加",
-  "Edit note": "メモを編集",
-  "Copy": "コピー",
-  "Search the book": "本文を検索",
-  "Look up": "辞書で調べる",
-  "Share": "共有",
-  "Remove highlight": "ハイライトを削除",
-  "Note": "メモ",
-  "Cancel": "キャンセル",
-  "Save": "保存",
-  "Remove bookmark": "しおりを削除",
-  "This book has no table of contents.": "この本には目次がありません。",
-  "No bookmarks yet. Press the bookmark button or “b” to add one.": "しおりはまだありません。しおりボタンか「b」キーで追加できます。",
-  "No highlights yet. Select text to highlight it or add a note.": "ハイライトはまだありません。文字を選択するとハイライトやメモを付けられます。",
-  "Searching…": "検索中…",
-  "No results": "見つかりません",
-  "results": "件",
-  "Page": "ページ",
-  "Highlight": "ハイライト"
-  };
 
-/** @type {Record<string, string> | null} */
-let strings = null;
-
-/** The UI's label for an English string, in the user's language. @param {string} en */
-const t = (en) => strings?.[en] ?? en;
 
 /** Swatch colours for the highlight menu (the page paints them translucent). */
 const SWATCHES = { yellow: "#f5c400", green: "#3fb55a", blue: "#3b82f6", pink: "#f0508f" };
@@ -232,75 +141,75 @@ export class Controls {
    */
   constructor(reader, root) {
     this.reader = reader;
-    // Labels follow the reader's ui-lang attribute, else the browser's language.
-    const lang = (reader.getAttribute("ui-lang") || navigator.language || "en").toLowerCase();
-    strings = lang.startsWith("ja") ? JA : null;
+    // Labels follow the reader's ui-lang attribute, else the browser's languages.
+    /** The label for an English string, in the user's language. */
+    this.t = translator(stringsOf(reader));
     const ui = document.createElement("div");
     ui.className = "ui";
     ui.setAttribute("part", "controls");
     ui.innerHTML = `<style>${STYLE}</style>
 <div class="bar top" part="toolbar">
-  <button data-act="toc" title="${t("Contents (t)")}" aria-label="${t("Contents")}">${icon("toc")}</button>
+  <button data-act="toc" title="${this.t("Contents (t)")}" aria-label="${this.t("Contents")}">${icon("toc")}</button>
   <span class="title"></span>
-  <button data-act="search" title="${t("Search (/)")}" aria-label="${t("Search")}">${icon("search")}</button>
-  <button data-act="speak" title="${t("Read aloud (r)")}" aria-label="${t("Read aloud")}" aria-pressed="false">${icon("speak")}</button>
-  <button data-act="mark" title="${t("Bookmark (b)")}" aria-label="${t("Bookmark")}" aria-pressed="false">${icon("mark")}</button>
-  <button data-act="settings" title="${t("Display")}" aria-label="${t("Display settings")}" aria-expanded="false"><span class="aa" aria-hidden="true">Aa</span></button>
+  <button data-act="search" title="${this.t("Search (/)")}" aria-label="${this.t("Search")}">${icon("search")}</button>
+  <button data-act="speak" title="${this.t("Read aloud (r)")}" aria-label="${this.t("Read aloud")}" aria-pressed="false">${icon("speak")}</button>
+  <button data-act="mark" title="${this.t("Bookmark (b)")}" aria-label="${this.t("Bookmark")}" aria-pressed="false">${icon("mark")}</button>
+  <button data-act="settings" title="${this.t("Display")}" aria-label="${this.t("Display settings")}" aria-expanded="false"><span class="aa" aria-hidden="true">Aa</span></button>
 </div>
-<button class="fab" part="menu-button" aria-label="${t("Menu")}" title="${t("Menu")} (m)">${icon("menu")}</button>
+<button class="fab" part="menu-button" aria-label="${this.t("Menu")}" title="${this.t("Menu")} (m)">${icon("menu")}</button>
 <div class="bar bottom">
-  <input class="slider" type="range" min="0" max="1000" value="0" aria-label="${t("Position in book")}">
+  <input class="slider" type="range" min="0" max="1000" value="0" aria-label="${this.t("Position in book")}">
   <span class="pct"></span>
 </div>
-<div class="panel" hidden role="dialog" aria-label="${t("Contents")}">
+<div class="panel" hidden role="dialog" aria-label="${this.t("Contents")}">
   <div class="tabs">
-    <div class="tablist" role="tablist" aria-label="${t("Panels")}">
+    <div class="tablist" role="tablist" aria-label="${this.t("Panels")}">
       ${["toc:Contents", "pages:Pages", "marks:Bookmarks", "notes:Highlights", "search:Search"].map((e) => {
         const [k, label] = e.split(":");
-        return `<button role="tab" data-tab="${k}" id="tab-${k}" aria-controls="pane-${k}" aria-selected="false" tabindex="-1"${k === "pages" ? " hidden" : ""}>${t(label)}</button>`;
+        return `<button role="tab" data-tab="${k}" id="tab-${k}" aria-controls="pane-${k}" aria-selected="false" tabindex="-1"${k === "pages" ? " hidden" : ""}>${this.t(label)}</button>`;
       }).join("")}
     </div>
-    <button class="close" aria-label="${t("Close")}">${icon("close")}</button>
+    <button class="close" aria-label="${this.t("Close")}">${icon("close")}</button>
   </div>
   <div class="pane toc" data-pane="toc" id="pane-toc" role="tabpanel" aria-labelledby="tab-toc"></div>
   <div class="pane pages" data-pane="pages" id="pane-pages" role="tabpanel" aria-labelledby="tab-pages"></div>
   <div class="pane marks" data-pane="marks" id="pane-marks" role="tabpanel" aria-labelledby="tab-marks"></div>
   <div class="pane notes" data-pane="notes" id="pane-notes" role="tabpanel" aria-labelledby="tab-notes"></div>
   <div class="pane search" data-pane="search" id="pane-search" role="tabpanel" aria-labelledby="tab-search">
-    <form><input type="search" placeholder="${t("Search this book")}" aria-label="${t("Search this book")}" enterkeyhint="search"></form>
+    <form><input type="search" placeholder="${this.t("Search this book")}" aria-label="${this.t("Search this book")}" enterkeyhint="search"></form>
     <div class="count" aria-live="polite"></div>
     <ol class="results"></ol>
   </div>
 </div>
-<div class="settings" hidden role="dialog" aria-label="${t("Display settings")}">
-  <label>${t("Text size")} <span class="row"><button data-size="-1" aria-label="${t("A− smaller text")}" title="${t("Smaller text")}">A−</button><span class="size">100%</span><button data-size="1" aria-label="${t("A+ larger text")}" title="${t("Larger text")}">A+</button></span></label>
-  <label class="flow">${t("Flow")} <select data-attr="flow"><option value="">${t("Pages")}</option><option value="scrolled">${t("Scroll")}</option></select></label>
-  <label class="reflow">${t("Font")} <select data-attr="font-family"><option value="">${t("As the book")}</option><option value="serif">${t("Serif (Mincho)")}</option><option value="sans-serif">${t("Sans (Gothic)")}</option></select></label>
-  <label class="reflow">${t("Line spacing")} <select data-attr="line-height"><option value="">${t("As the book")}</option><option value="1.4">${t("Tight")}</option><option value="1.7">${t("Normal")}</option><option value="2">${t("Loose")}</option><option value="2.4">${t("Very loose")}</option></select></label>
-  <label class="reflow">${t("Margins")} <select data-attr="margin"><option value="">${t("Normal")}</option><option value="narrow">${t("Narrow")}</option><option value="wide">${t("Wide")}</option></select></label>
-  <label class="reflow">${t("Alignment")} <select data-attr="text-align"><option value="">${t("As the book")}</option><option value="justify">${t("Justified")}</option><option value="start">${t("Ragged")}</option></select></label>
-  <label class="reflow">${t("Hyphenation")} <select data-attr="hyphens"><option value="">${t("As the book")}</option><option value="auto">${t("On")}</option><option value="none">${t("Off")}</option></select></label>
-  <label>${t("Writing")} <select data-attr="writing-mode"><option value="">${t("As the book")}</option><option value="vertical">${t("Vertical")}</option><option value="horizontal">${t("Horizontal")}</option></select></label>
-  <label>${t("Pages")} <select data-attr="spread"><option value="">${t("Auto")}</option><option value="single">${t("One page")}</option><option value="double">${t("Two pages")}</option></select></label>
-  <label class="shift" hidden>${t("Page pairs")} <select data-shift><option value="">${t("As the book")}</option><option value="1">${t("Shifted by one")}</option></select></label>
-  <label class="panels" hidden><input type="checkbox" data-panels> ${t("Panel by panel")}</label>
-  <label>${t("Theme")} <select data-attr="theme"><option value="">${t("Light")}</option><option value="sepia">${t("Sepia")}</option><option value="dark">${t("Dark")}</option><option value="auto">${t("System")}</option></select></label>
-  <label class="pdf-colors" hidden>${t("PDF colors")} <select data-attr="pdf-colors"><option value="">${t("Match theme")}</option><option value="original">${t("Original")}</option></select></label>
-  <label>${t("Turn")} <select data-attr="animation"><option value="">${t("Slide")}</option><option value="none">${t("None")}</option></select></label>
-  <label>${t("Voice speed")} <select data-attr="speech-rate"><option value="0.8">0.8×</option><option value="">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+<div class="settings" hidden role="dialog" aria-label="${this.t("Display settings")}">
+  <label>${this.t("Text size")} <span class="row"><button data-size="-1" aria-label="${this.t("A− smaller text")}" title="${this.t("Smaller text")}">A−</button><span class="size">100%</span><button data-size="1" aria-label="${this.t("A+ larger text")}" title="${this.t("Larger text")}">A+</button></span></label>
+  <label class="flow">${this.t("Flow")} <select data-attr="flow"><option value="">${this.t("Pages")}</option><option value="scrolled">${this.t("Scroll")}</option></select></label>
+  <label class="reflow">${this.t("Font")} <select data-attr="font-family"><option value="">${this.t("As the book")}</option><option value="serif">${this.t("Serif (Mincho)")}</option><option value="sans-serif">${this.t("Sans (Gothic)")}</option></select></label>
+  <label class="reflow">${this.t("Line spacing")} <select data-attr="line-height"><option value="">${this.t("As the book")}</option><option value="1.4">${this.t("Tight")}</option><option value="1.7">${this.t("Normal")}</option><option value="2">${this.t("Loose")}</option><option value="2.4">${this.t("Very loose")}</option></select></label>
+  <label class="reflow">${this.t("Margins")} <select data-attr="margin"><option value="">${this.t("Normal")}</option><option value="narrow">${this.t("Narrow")}</option><option value="wide">${this.t("Wide")}</option></select></label>
+  <label class="reflow">${this.t("Alignment")} <select data-attr="text-align"><option value="">${this.t("As the book")}</option><option value="justify">${this.t("Justified")}</option><option value="start">${this.t("Ragged")}</option></select></label>
+  <label class="reflow">${this.t("Hyphenation")} <select data-attr="hyphens"><option value="">${this.t("As the book")}</option><option value="auto">${this.t("On")}</option><option value="none">${this.t("Off")}</option></select></label>
+  <label>${this.t("Writing")} <select data-attr="writing-mode"><option value="">${this.t("As the book")}</option><option value="vertical">${this.t("Vertical")}</option><option value="horizontal">${this.t("Horizontal")}</option></select></label>
+  <label>${this.t("Pages")} <select data-attr="spread"><option value="">${this.t("Auto")}</option><option value="single">${this.t("One page")}</option><option value="double">${this.t("Two pages")}</option></select></label>
+  <label class="shift" hidden>${this.t("Page pairs")} <select data-shift><option value="">${this.t("As the book")}</option><option value="1">${this.t("Shifted by one")}</option></select></label>
+  <label class="panels" hidden><input type="checkbox" data-panels> ${this.t("Panel by panel")}</label>
+  <label>${this.t("Theme")} <select data-attr="theme"><option value="">${this.t("Light")}</option><option value="sepia">${this.t("Sepia")}</option><option value="dark">${this.t("Dark")}</option><option value="auto">${this.t("System")}</option></select></label>
+  <label class="pdf-colors" hidden>${this.t("PDF colors")} <select data-attr="pdf-colors"><option value="">${this.t("Match theme")}</option><option value="original">${this.t("Original")}</option></select></label>
+  <label>${this.t("Turn")} <select data-attr="animation"><option value="">${this.t("Slide")}</option><option value="none">${this.t("None")}</option></select></label>
+  <label>${this.t("Voice speed")} <select data-attr="speech-rate"><option value="0.8">0.8×</option><option value="">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
 </div>
-<div class="selmenu" hidden role="toolbar" aria-label="${t("Selected text")}">
+<div class="selmenu" hidden role="toolbar" aria-label="${this.t("Selected text")}">
   <span class="tools">
-    ${Object.entries(SWATCHES).map(([k, c]) => `<button class="swatch" data-color="${k}" style="--c:${c}" aria-label="${t("Highlight")} ${k}" title="${t("Highlight")} (h)" aria-pressed="false"></button>`).join("")}
+    ${Object.entries(SWATCHES).map(([k, c]) => `<button class="swatch" data-color="${k}" style="--c:${c}" aria-label="${this.t("Highlight")} ${k}" title="${this.t("Highlight")} (h)" aria-pressed="false"></button>`).join("")}
     <span class="sep"></span>
-    <button data-sel="note" aria-label="${t("Add note")}" title="${t("Note")}">${icon("note")}</button>
-    <button data-sel="copy" aria-label="${t("Copy")}" title="${t("Copy")}">${icon("copy")}</button>
-    <button data-sel="search" aria-label="${t("Search the book")}" title="${t("Search the book")}">${icon("search")}</button>
-    <button data-sel="lookup" aria-label="${t("Look up")}" title="${t("Look up")}">${icon("lookup")}</button>
-    <button data-sel="share" aria-label="${t("Share")}" title="${t("Share")}">${icon("share")}</button>
-    <button data-sel="remove" aria-label="${t("Remove highlight")}" title="${t("Remove highlight")}">${icon("trash")}</button>
+    <button data-sel="note" aria-label="${this.t("Add note")}" title="${this.t("Note")}">${icon("note")}</button>
+    <button data-sel="copy" aria-label="${this.t("Copy")}" title="${this.t("Copy")}">${icon("copy")}</button>
+    <button data-sel="search" aria-label="${this.t("Search the book")}" title="${this.t("Search the book")}">${icon("search")}</button>
+    <button data-sel="lookup" aria-label="${this.t("Look up")}" title="${this.t("Look up")}">${icon("lookup")}</button>
+    <button data-sel="share" aria-label="${this.t("Share")}" title="${this.t("Share")}">${icon("share")}</button>
+    <button data-sel="remove" aria-label="${this.t("Remove highlight")}" title="${this.t("Remove highlight")}">${icon("trash")}</button>
   </span>
-  <form hidden><textarea aria-label="${t("Note")}" placeholder="${t("Note")}"></textarea><span class="row"><button type="button" data-sel="cancel">${t("Cancel")}</button><button type="submit">${t("Save")}</button></span></form>
+  <form hidden><textarea aria-label="${this.t("Note")}" placeholder="${this.t("Note")}"></textarea><span class="row"><button type="button" data-sel="cancel">${this.t("Cancel")}</button><button type="submit">${this.t("Save")}</button></span></form>
 </div>`;
     root.append(ui);
     this.ui = ui;
@@ -525,7 +434,7 @@ export class Controls {
     const on = this.reader.speaking;
     const b = /** @type {HTMLElement} */ (this.ui.querySelector('[data-act="speak"]'));
     b.setAttribute("aria-pressed", String(on));
-    b.title = t(on ? "Stop reading (r)" : "Read aloud (r)");
+    b.title = this.t(on ? "Stop reading (r)" : "Read aloud (r)");
     b.innerHTML = icon(on ? "stop" : "speak");
   }
 
@@ -584,7 +493,7 @@ export class Controls {
       const li = document.createElement("li");
       const b = document.createElement("button");
       b.dataset.index = String(i);
-      b.setAttribute("aria-label", `${t("Page")} ${i + 1}`);
+      b.setAttribute("aria-label", `${this.t("Page")} ${i + 1}`);
       const w = sizes[2 * i];
       const h = sizes[2 * i + 1];
       b.innerHTML = `<span class="thumb"${w && h ? ` style="--ratio:${w / h}"` : ""}></span><small>${i + 1}</small>`;
@@ -615,7 +524,7 @@ export class Controls {
     const pane = /** @type {HTMLElement} */ (this.ui.querySelector(".toc"));
     const toc = this.reader.book.toc;
     if (!toc.length) {
-      pane.innerHTML = `<p class="empty">${t("This book has no table of contents.")}</p>`;
+      pane.innerHTML = `<p class="empty">${this.t("This book has no table of contents.")}</p>`;
       return;
     }
     /** @param {any[]} items */
@@ -647,7 +556,7 @@ export class Controls {
     const pane = /** @type {HTMLElement} */ (this.ui.querySelector(".marks"));
     const marks = this.reader.bookmarks;
     if (!marks.length) {
-      pane.innerHTML = `<p class="empty">${t("No bookmarks yet. Press the bookmark button or “b” to add one.")}</p>`;
+      pane.innerHTML = `<p class="empty">${this.t("No bookmarks yet. Press the bookmark button or “b” to add one.")}</p>`;
     } else {
       const ol = document.createElement("ol");
       for (const m of marks) {
@@ -664,7 +573,7 @@ export class Controls {
           this.#afterJump();
         });
         const del = document.createElement("button");
-        del.setAttribute("aria-label", t("Remove bookmark"));
+        del.setAttribute("aria-label", this.t("Remove bookmark"));
         del.innerHTML = icon("close");
         del.addEventListener("click", () => this.reader.removeBookmark(m.id));
         row.append(go, del);
@@ -686,7 +595,7 @@ export class Controls {
     for (const b of this.menu.querySelectorAll(".swatch")) {
       b.setAttribute("aria-pressed", String(Boolean(h) && /** @type {HTMLElement} */ (b).dataset.color === h.color));
     }
-    $$('[data-sel="note"]').setAttribute("aria-label", t(h?.note ? "Edit note" : "Add note"));
+    $$('[data-sel="note"]').setAttribute("aria-label", this.t(h?.note ? "Edit note" : "Add note"));
     $$('[data-sel="search"]').hidden = Boolean(h);
     $$('[data-sel="lookup"]').hidden = Boolean(h) || !this.reader.getAttribute("dictionary-url");
     $$('[data-sel="share"]').hidden = Boolean(h) || typeof navigator.share !== "function";
@@ -794,7 +703,7 @@ export class Controls {
     tab.hidden = !book || book.fixedLayout;
     const list = this.reader.highlights;
     if (!list.length) {
-      pane.innerHTML = `<p class="empty">${t("No highlights yet. Select text to highlight it or add a note.")}</p>`;
+      pane.innerHTML = `<p class="empty">${this.t("No highlights yet. Select text to highlight it or add a note.")}</p>`;
       return;
     }
     const labels = this.#sectionLabels();
@@ -823,7 +732,7 @@ export class Controls {
         this.#afterJump();
       });
       const del = document.createElement("button");
-      del.setAttribute("aria-label", t("Remove highlight"));
+      del.setAttribute("aria-label", this.t("Remove highlight"));
       del.innerHTML = icon("close");
       del.addEventListener("click", () => this.reader.removeHighlight(h.id));
       row.append(go, del);
@@ -843,13 +752,13 @@ export class Controls {
       count.textContent = "";
       return;
     }
-    count.textContent = t("Searching…");
+    count.textContent = this.t("Searching…");
     const t0 = performance.now();
     const hits = await this.reader.search(q, { limit: 500 });
     const ms = Math.round(performance.now() - t0);
     count.textContent = hits.length
-      ? `${hits.length >= 500 ? "500+" : hits.length} ${t("results")} (${ms} ms)`
-      : t("No results");
+      ? `${hits.length >= 500 ? "500+" : hits.length} ${this.t("results")} (${ms} ms)`
+      : this.t("No results");
     const labels = this.#sectionLabels();
     for (const h of hits) {
       const li = document.createElement("li");
