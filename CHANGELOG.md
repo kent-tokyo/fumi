@@ -150,7 +150,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
   page boxes first, then each page as it is shown or searched. A PDF's id
   now comes from its size, start and end, so it is the same read whole or
   in parts. `fumi-pdf`: `Pdf::open_sparse`, `fill`, `take_missing`; CI's
-  budget for the PDF module is 1.1 MB gzipped ([#PR]).
+  budget for the PDF module is 1.1 MB gzipped ([#23]).
 - PDF text: select with a mouse drag, a double-click or a long press, copy,
   highlight and add notes (saved with the book like other highlights, and
   shown in the menu and the Highlights tab), and follow links (web addresses
@@ -193,4 +193,4 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
 [#21]: https://github.com/kent-tokyo/fumi/pull/21
-[#PR]: https://github.com/kent-tokyo/fumi/pull/PR
+[#23]: https://github.com/kent-tokyo/fumi/pull/23
