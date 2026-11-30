@@ -62,6 +62,17 @@ const meta = await reader(async (src) => {
   return r.book;
 }, `${base}/test/fixtures/neko-sjis.txt`);
 check("vertical book opens", meta.direction === "rtl");
+// Input events seen by the book's frame, printed when a check fails.
+const traceInput = () => reader(() => {
+  const r = document.querySelector("fumi-reader");
+  window.__input = [];
+  const t0 = performance.now();
+  const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+  for (const type of ["touchstart", "touchend", "click", "dblclick"]) doc.addEventListener(type, () => window.__input.push(`${type}@${Math.round(performance.now() - t0)}`), { capture: true });
+  r.addEventListener("fumi-relocate", (e) => window.__input.push(`relocate:${e.detail.page}@${Math.round(performance.now() - t0)}`));
+});
+const input = () => reader(() => (window.__input || []).join(" "));
+await traceInput();
 const box = await page.locator("fumi-reader").boundingBox();
 const at = (fx, fy = 0.5) => [box.x + fx * box.width, box.y + fy * box.height];
 if (shots) await page.screenshot({ path: `${shots}/mobile-${engine}-p1.png` });
@@ -70,11 +81,11 @@ if (shots) await page.screenshot({ path: `${shots}/mobile-${engine}-p1.png` });
 await page.touchscreen.tap(...at(0.12));
 await settle();
 let l = await loc();
-check("tap on the left turns forward", l.page === 1, JSON.stringify(l));
+check("tap on the left turns forward", l.page === 1, `${JSON.stringify(l)} ${await input()}`);
 await page.touchscreen.tap(...at(0.88));
 await settle();
 l = await loc();
-check("tap on the right turns back", l.page === 0, JSON.stringify(l));
+check("tap on the right turns back", l.page === 0, `${JSON.stringify(l)} ${await input()}`);
 
 // Swipes: right to left reveals what is to the right (back), left to right
 // goes forward. Touch events sent into the book's frame, as a finger would.

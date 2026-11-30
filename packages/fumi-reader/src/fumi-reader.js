@@ -84,7 +84,7 @@ class Rpc {
 const GAP = 64;
 
 const STYLE = `
-:host { display: block; position: relative; overflow: hidden; height: 100%; min-height: 240px;
+:host { display: block; position: relative; overflow: hidden; height: 100%; min-height: 240px; touch-action: manipulation;
   background: var(--fumi-background, #fff); color: var(--fumi-color, #111); outline: none; }
 .page { position: absolute; inset: var(--fumi-margin, 32px 40px); }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
@@ -1781,7 +1781,7 @@ export class FumiReader extends HTMLElement {
     this.iframe.style.width = `${W}px`;
     this.iframe.style.height = `${H}px`;
 
-    let css = "html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }\n";
+    let css = "html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }\n";
     const mode = this.getAttribute("writing-mode");
     if (mode === "vertical") css += "html, body { writing-mode: vertical-rl !important; }\n";
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
