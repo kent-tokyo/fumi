@@ -503,7 +503,9 @@ impl Parser<'_> {
                 if !st.skip && !self.pict.1.is_empty() {
                     let hex: Vec<u8> = self.pict.0.bytes().filter(u8::is_ascii_hexdigit).collect();
                     let data: Vec<u8> = hex
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .filter_map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
                         .collect();
                     if !data.is_empty() {
