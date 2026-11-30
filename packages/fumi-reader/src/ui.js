@@ -154,7 +154,7 @@ export class Controls {
   </div>
 </div>
 <div class="settings" hidden role="dialog" aria-label="Display settings">
-  <label>Text size <span class="row"><button data-size="-1" aria-label="Smaller">A−</button><span class="size">100%</span><button data-size="1" aria-label="Larger">A+</button></span></label>
+  <label>Text size <span class="row"><button data-size="-1" aria-label="A− smaller text" title="Smaller text">A−</button><span class="size">100%</span><button data-size="1" aria-label="A+ larger text" title="Larger text">A+</button></span></label>
   <label class="flow">Flow <select data-attr="flow"><option value="">Pages</option><option value="scrolled">Scroll</option></select></label>
   <label class="reflow">Font <select data-attr="font-family"><option value="">As the book</option><option value="serif">Serif (Mincho)</option><option value="sans-serif">Sans (Gothic)</option></select></label>
   <label class="reflow">Line spacing <select data-attr="line-height"><option value="">As the book</option><option value="1.4">Tight</option><option value="1.7">Normal</option><option value="2">Loose</option><option value="2.4">Very loose</option></select></label>
