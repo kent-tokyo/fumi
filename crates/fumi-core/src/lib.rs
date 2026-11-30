@@ -8,6 +8,7 @@
 mod fingerprint;
 pub mod image;
 mod natural;
+pub mod panels;
 pub mod search;
 mod spread;
 pub mod zip;

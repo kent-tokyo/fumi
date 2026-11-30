@@ -56,6 +56,12 @@ Nothing has been published to crates.io or npm yet; every crate and the
   top-level section, nested contents, poems, epigraphs, tables, note bodies
   with working note links, and embedded images ([#20]).
 - `fumi-core`: `zip::write_stored` writes an uncompressed ZIP ([#20]).
+- `fumi-mobi`: DRM-free MOBI, AZW and AZW3 (KF8) to EPUB 3: PalmDOC and
+  HUFF/CDIC text, EXTH metadata and cover, images and embedded fonts; KF8
+  files rebuilt from their skeleton and fragment tables with `kindle:pos`,
+  `kindle:embed` and `kindle:flow` resolved; MOBI 6 split at page breaks
+  with `filepos` links and `recindex` images; contents from the NCX index;
+  encrypted books rejected ([#22]).
 
 #### WebAssembly and `<fumi-reader>`
 
@@ -122,6 +128,8 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - FB2 books (`.fb2` and `.fb2.zip`, in UTF-8 or the encoding they declare,
   such as windows-1251) open as EPUBs, converted by a separate WASM module
   (`fumi-convert-wasm`) fetched only when one is opened ([#20]).
+- MOBI, AZW and AZW3 books open as EPUBs, converted by the same module
+  ([#22]).
 - `spreadShift`: two-page spreads can pair one page later (the cover joins
   page 2), for scans whose spreads come out split; remembered per book, with
   a "Page pairs" row in the display settings ([#18]).
@@ -157,6 +165,14 @@ Nothing has been published to crates.io or npm yet; every crate and the
   in a new tab, only `http(s):` and `mailto:`; in-document links go to their
   page). Each page's text and links are exposed to screen readers. Stand-in
   fonts a page needs are fetched before it is drawn ([#21]).
+- `<fumi-catalog>` (`fumi-reader/catalog`): OPDS 1.x and 2.0 catalogs with
+  navigation, shelves, paging, OpenSearch and templated search, opening a
+  book's best format in a `<fumi-reader>`; `loadCatalog()`, `parseOpds()`
+  and `searchUrl()` for custom catalog UIs ([#24]).
+- Panel view for comics (`panel-view`, `panelView`, `panels()`,
+  `fumi-panel`): pages are zoomed panel by panel in reading order before
+  turning. `fumi-core::panels` finds panels by recursive cuts along
+  light or dark gutters ([#25]).
 
 ### Changed
 
@@ -193,4 +209,7 @@ Nothing has been published to crates.io or npm yet; every crate and the
 [#19]: https://github.com/kent-tokyo/fumi/pull/19
 [#20]: https://github.com/kent-tokyo/fumi/pull/20
 [#21]: https://github.com/kent-tokyo/fumi/pull/21
+[#22]: https://github.com/kent-tokyo/fumi/pull/22
 [#23]: https://github.com/kent-tokyo/fumi/pull/23
+[#24]: https://github.com/kent-tokyo/fumi/pull/24
+[#25]: https://github.com/kent-tokyo/fumi/pull/25

@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf" };
+const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf", ".xml": "application/atom+xml", ".json": "application/opds+json" };
 // Range requests, logged per file, for books read in parts.
 const ranges = [];
 const server = http.createServer(async (req, res) => {
@@ -1417,6 +1417,164 @@ const settle = () => page.waitForTimeout(600);
   check("fb2.zip opens the same book", zipped.meta.format === "fb2" && zipped.meta.title === "Евгений Онегин" && zipped.meta.sections.length === 4);
 }
 
+// 22c. MOBI 6 and KF8 (AZW3), converted to EPUB by the converter module.
+{
+  const mobi = await open("tale.mobi");
+  check("mobi metadata", mobi.meta.format === "mobi" && mobi.meta.title === "A Tale of Two Cities" && mobi.meta.author === "Charles Dickens" && mobi.meta.sections.length === 2, JSON.stringify({ format: mobi.meta.format, title: mobi.meta.title, n: mobi.meta.sections.length }));
+  check("mobi contents from the NCX", mobi.meta.toc.map((t) => t.label).join("|") === "Book the First|Book the Second", JSON.stringify(mobi.meta.toc));
+  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("a[href]")?.getAttribute("href"));
+  check("mobi filepos link points at the next part", /part0001\.html#filepos\d+$/.test(link || ""), link);
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  let f = await frame();
+  check("mobi recindex image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+
+  const azw = await open("moby.azw3");
+  check("azw3 metadata", azw.meta.format === "mobi" && azw.meta.title === "Moby-Dick" && azw.meta.author === "Herman Melville" && azw.meta.sections.length === 2, JSON.stringify({ format: azw.meta.format, title: azw.meta.title, n: azw.meta.sections.length }));
+  check("azw3 contents", azw.meta.toc.map((t) => t.label).join("|") === "Chapter One|Chapter Two", JSON.stringify(azw.meta.toc));
+  const styled = await reader(() => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    return { color: getComputedStyle(doc.querySelector("h1")).color, href: doc.querySelector("a[href]")?.getAttribute("href") };
+  });
+  check("azw3 stylesheet flow applies", styled.color === "rgb(30, 60, 120)", JSON.stringify(styled));
+  check("azw3 kindle:pos link resolved", styled.href === "part0001.xhtml#aid-11", JSON.stringify(styled));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  f = await frame();
+  check("azw3 kindle:embed image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
+  const hits = await reader(() => document.querySelector("fumi-reader").search("Manhattoes"));
+  check("azw3 is searchable", hits.length > 0 && hits[0].section === 1, `${hits.length}`);
+}
+
+// 22d. OPDS catalogs: navigation, paging, OpenSearch, OPDS 2, opening books.
+{
+  await page.goto(`${base}/demo/catalog.html?src=${encodeURIComponent(`${base}/test/fixtures/opds/root.xml`)}`);
+  const cat = (fn, arg) => page.evaluate(fn, arg);
+  const shown = () => cat(() => {
+    const c = document.getElementById("catalog");
+    const r = c.shadowRoot;
+    return {
+      title: r.querySelector(".title").textContent,
+      nav: [...r.querySelectorAll(".nav a")].map((a) => a.firstChild.textContent),
+      pubs: [...r.querySelectorAll(".pub .title")].map((t) => t.textContent),
+      buttons: [...r.querySelectorAll(".pub button")].map((b) => b.textContent),
+      back: !r.querySelector(".back").hidden,
+      next: !r.querySelector(".next").hidden,
+      prev: !r.querySelector(".prev").hidden,
+      search: !r.querySelector(".search").hidden,
+      status: r.querySelector(".status").textContent,
+    };
+  });
+  const loaded = () => cat(() => new Promise((res) => {
+    document.getElementById("catalog").addEventListener("fumi-catalog-load", () => res(true), { once: true });
+    setTimeout(() => res(false), 5000);
+  }));
+  await page.waitForFunction(() => document.getElementById("catalog").catalog !== null, null, { timeout: 5000 }).catch(() => {});
+  let v = await shown();
+  check("opds root: navigation entries and search", v.title === "Test Library" && v.nav.join("|") === "New books|OPDS 2 shelf" && v.search && !v.back, JSON.stringify(v));
+  let wait = loaded();
+  await page.locator("fumi-catalog .nav a").first().click();
+  await wait;
+  v = await shown();
+  check("opds acquisition feed: publications, formats, paging", v.title === "New books" && v.pubs.join("|") === "Eugene Onegin|A Tale of Two Cities" && v.buttons.join("|") === "Read|Read|MOBI" && v.back && v.next && !v.prev, JSON.stringify(v));
+  wait = loaded();
+  await page.locator("fumi-catalog .next").click();
+  await wait;
+  v = await shown();
+  check("opds next page", v.pubs.join("|") === "Neko" && v.prev, JSON.stringify(v));
+  wait = loaded();
+  await page.locator("fumi-catalog .back").click();
+  await wait;
+  // The EPUB is preferred over the MOBI of the same book.
+  const opened = await cat(async () => {
+    const r = document.getElementById("reader");
+    const ev = new Promise((res) => document.getElementById("catalog").addEventListener("fumi-catalog-open", (e) => res(e.detail.url), { once: true }));
+    const ready = new Promise((res) => r.addEventListener("fumi-relocate", () => res(true), { once: true }));
+    const buttons = [...document.getElementById("catalog").shadowRoot.querySelectorAll(".pub button")];
+    buttons[1].click();
+    const url = await ev;
+    await ready;
+    return { url, title: r.book?.title, format: r.book?.format };
+  });
+  check("opds Read opens the best format in the reader", opened.url.endsWith("/horizontal.epub") && opened.format === "epub", JSON.stringify(opened));
+  wait = loaded();
+  await page.locator("fumi-catalog input[type=search]").fill("whale");
+  await page.locator("fumi-catalog .search button").click();
+  await wait;
+  v = await shown();
+  const searched = await cat(() => document.getElementById("catalog").catalog.url);
+  check("opds OpenSearch template", v.title === "Search results" && v.pubs.join("|") === "Moby-Dick" && /search\.xml\?q=whale&page=$/.test(searched), searched + " " + JSON.stringify(v));
+  await cat(() => document.getElementById("catalog").load(new URL("../test/fixtures/opds/feed.json", location.href).href));
+  v = await shown();
+  const json = await cat(() => {
+    const c = document.getElementById("catalog").catalog;
+    return { groups: c.groups.map((g) => g.title), summary: c.groups[0].publications[0].summary, search: c.search };
+  });
+  check("opds 2 json: navigation, groups, templated search", v.title === "OPDS 2 shelf" && v.nav.join("|") === "New books" && v.pubs.join("|") === "縦書きテスト" && json.groups.join() === "Featured" && json.summary === "Vertical EPUB" && json.search?.templated, JSON.stringify({ v, json }));
+  const url2 = await cat(async () => {
+    const m = await import("../dist/fumi-catalog.js");
+    return m.searchUrl(document.getElementById("catalog").catalog, "a b");
+  });
+  check("opds 2 search URL from the template", url2.endsWith("/opds/search.xml?query=a%20b"), url2);
+  const bad = await cat(async () => {
+    const c = document.getElementById("catalog");
+    await c.load(new URL("../test/fixtures/opds/osd.xml", location.href).href).catch(() => {});
+    return c.shadowRoot.querySelector(".status").textContent;
+  });
+  check("opds load errors are shown", /Could not load the catalog: not an OPDS feed/.test(bad), bad);
+}
+
+// 22e. Panel view: comic pages zoom panel by panel, in reading order.
+{
+  await open("panels.cbz");
+  const state = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return { zoom: Math.round(r.zoom * 100) / 100, page: r.location.section ?? r.location.page, can: r.canPanelView };
+  });
+  const found = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("spread", "single");
+    await new Promise((res) => setTimeout(res, 200));
+    return r.panels(0);
+  });
+  // Right to left: the wide panel, then the right one, then the left one.
+  const order = found.map((p) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`).join(" ");
+  check("panels detected in right-to-left order", found.length === 3 && found[1].x > found[2].x && found[0].w > 0.8, order);
+  const steps = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.panelView = true;
+    const seen = [];
+    r.addEventListener("fumi-panel", (e) => seen.push(e.detail.panel));
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      await r.next();
+      await new Promise((res) => setTimeout(res, 450));
+      const box = r.shadowRoot.querySelector(".spread").getBoundingClientRect();
+      const host = r.getBoundingClientRect();
+      out.push({ zoom: Math.round(r.zoom * 100) / 100, section: r.location.section, wide: Math.round(box.width / host.width * 10) / 10 });
+    }
+    return { out, seen };
+  });
+  const [a, b, c, d] = steps.out;
+  check("panel view zooms into each panel, then turns the page", a.zoom > 1 && b.zoom > 1 && c.zoom > 1 && d.zoom === 1 && d.section === 1 && steps.seen.join() === "0,1,2", JSON.stringify(steps));
+  const back = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.prev();
+    await new Promise((res) => setTimeout(res, 300));
+    const s1 = { zoom: r.zoom, section: r.location.section };
+    r.panelView = false;
+    await r.next();
+    await new Promise((res) => setTimeout(res, 300));
+    return { s1, s2: { zoom: r.zoom, section: r.location.section } };
+  });
+  check("panel view goes back a page whole, and turns off", back.s1.zoom === 1 && back.s1.section === 0 && back.s2.zoom === 1 && back.s2.section === 1, JSON.stringify(back));
+  const ui = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return !r.shadowRoot.querySelector(".settings .panels")?.hidden;
+  });
+  check("settings offer panel view for comics", ui);
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {
@@ -1443,6 +1601,10 @@ const settle = () => page.waitForTimeout(600);
       }
       check(`no accessibility violations (${file}${theme ? `, ${theme}` : ""})`, found.length === 0, [...new Set(found)].join(" | "));
     }
+    await page.goto(`${base}/demo/catalog.html?src=${encodeURIComponent(`${base}/test/fixtures/opds/new.xml`)}`);
+    await page.waitForFunction(() => document.getElementById("catalog").catalog !== null, null, { timeout: 5000 }).catch(() => {});
+    const found = await audit();
+    check("no accessibility violations (catalog)", found.length === 0, [...new Set(found)].join(" | "));
   }
   await open("horizontal.epub");
   const tabs = await page.evaluate(async () => {

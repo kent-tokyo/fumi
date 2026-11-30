@@ -25,6 +25,8 @@ Supported now:
 - FB2 (FictionBook), as `.fb2` or `.fb2.zip`, in UTF-8 or the encoding it
   declares (such as windows-1251); converted to EPUB by a separate WASM
   module fetched only when one is opened
+- Kindle books without DRM: MOBI, AZW and AZW3 (KF8), converted to EPUB by
+  the same module
 - Aozora Bunko text, as `.txt` (UTF-8 or Shift_JIS) or the distributed
   `.zip` with illustrations
 - Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
@@ -87,7 +89,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "aozora" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, ... }
@@ -250,6 +252,57 @@ ARIA tab pattern (arrow keys, Home, End), dialogs close with Escape, and muted
 text meets WCAG AA contrast in the light, sepia and dark themes. The browser
 tests check the reader and its panels with axe-core. Put `<fumi-reader>`
 inside your page's `<main>` (or another landmark).
+
+## Panel view
+
+With `panel-view` (or `reader.panelView = true`, or "Panel by panel" in the
+built-in settings), turning pages in a comic steps through each page's
+panels first. Each panel is zoomed to fill the view, and the page turns
+after its last panel. Panels are found in the page image along its gutters,
+the rows and columns of the margin colour, light or dark. They come in
+reading order: top to bottom, and right to left in right-to-left books.
+Diagonal or overlapping panels stay together as one. Pages without gutters
+are shown whole.
+
+- `panels(index)` resolves to a page's panels as fractions of the page
+  (`{ x, y, w, h }`), detected once and cached.
+- `canPanelView` says whether the open book has image pages. Panel view is
+  off for PDF, EPUB and the scrolled strip.
+- `fumi-panel` fires on each step with `{ panel, count, page }`. `panel`
+  is -1 for the whole page.
+
+## OPDS catalogs
+
+`<fumi-catalog>` browses an OPDS catalog, OPDS 1.x (Atom) or OPDS 2.0
+(JSON), and opens the chosen book in a reader:
+
+```html
+<script type="module" src="fumi-catalog.js"></script>
+<fumi-catalog src="https://example.org/opds" reader="reader"></fumi-catalog>
+<fumi-reader id="reader" controls></fumi-reader>
+```
+
+It lists navigation entries, publications (cover, authors, summary and one
+button per format the reader opens, the best first: EPUB, FB2, MOBI, comics,
+PDF), grouped shelves, next and previous pages, and search through
+OpenSearch descriptions or templated links. Feeds that have no search of
+their own keep the one from where they were reached. Back returns to the
+previous feed.
+
+- `src`: the catalog; `reader`: id of the `<fumi-reader>` that opens books;
+  `credentials`: the fetch credentials mode (for example `include`).
+- `load(url)`, `back()`, `search(terms)`, `open(publication, link?)` and
+  the `catalog` property.
+- Events: `fumi-catalog-load` (`{ catalog }`), `fumi-catalog-open`
+  (cancelable, `{ url, format, publication, link }`: cancel it to open the
+  book another way) and `fumi-catalog-error` (`{ error }`).
+- The same module exports `loadCatalog()`, `parseOpds()`, `searchUrl()`,
+  `searchCatalog()`, `bestAcquisition()` and `formatOf()` for embedders who
+  build their own catalog UI.
+
+The page must be able to fetch the catalog and its books: a catalog on
+another origin has to allow CORS. Buy and subscribe links are not offered.
+`demo/catalog.html?src=…` shows a catalog next to a reader.
 
 ## Saving the reading position
 

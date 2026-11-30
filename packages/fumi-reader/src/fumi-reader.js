@@ -688,7 +688,7 @@ const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
 const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font"];
+  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "direction", "spread", "theme", "controls", "pdf-font", "panel-view"];
 
   /** The theme in effect: `auto` resolved against the system setting. */
   get resolvedTheme() {
@@ -741,6 +741,10 @@ export class FumiReader extends HTMLElement {
   /** Zoom of fixed-layout pages (1 = fit) and the pan offset in pixels. */
   #zoom = 1;
   #pan = { x: 0, y: 0 };
+  /** Panels found on each comic page, as page fractions. @type {Map<number, {x: number, y: number, w: number, h: number}[]>} */
+  #panels = new Map();
+  /** The panel shown in panel view, or -1 for the whole spread. */
+  #panel = -1;
   /** Active pointers on the spread, for drag and pinch. @type {Map<number, { x: number, y: number }>} */
   #pointers = new Map();
   #gesture = { zoom: 1, dist: 0, moved: false };
@@ -828,8 +832,10 @@ export class FumiReader extends HTMLElement {
       const r = this.getBoundingClientRect();
       const x = (e.clientX - r.left) / r.width;
       // Zoomed in, the sides of the page are content to look at, not buttons.
-      if (x < 1 / 3 && this.#zoom === 1) this.#turn("left");
-      else if (x > 2 / 3 && this.#zoom === 1) this.#turn("right");
+      // (In panel view the sides still step through the panels.)
+      const turns = this.#zoom === 1 || this.#panel >= 0;
+      if (x < 1 / 3 && turns) this.#turn("left");
+      else if (x > 2 / 3 && turns) this.#turn("right");
       else if (x >= 1 / 3 && x <= 2 / 3) this.#controls?.toggle();
     });
     this.spreadBox.addEventListener("dblclick", (e) => {
@@ -905,6 +911,11 @@ export class FumiReader extends HTMLElement {
     }
     if (name === "pdf-font") return this.#retryFonts();
     if (name === "theme") return this.#applyTheme();
+    if (name === "panel-view") {
+      if (this.#panel >= 0) this.#setZoom(1);
+      this.#panel = -1;
+      return;
+    }
     if (name === "margin") this.#applyMargin();
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread" || name === "flow")) this.#repaginate();
@@ -1400,7 +1411,7 @@ export class FumiReader extends HTMLElement {
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
    * @param {{ format?: string, position?: any, partial?: boolean | "auto" }} [options] format: "epub" |
-   *   "fb2" | "fb2-zip" | "aozora-zip" | "text" | "comic" | "cbr" | "cb7" | "pdf"; position: where to start (default: the
+   *   "fb2" | "fb2-zip" | "mobi" | "aozora-zip" | "text" | "comic" | "cbr" | "cb7" | "pdf"; position: where to start (default: the
    *   saved position, else the beginning); partial: for a URL, read an EPUB or
    *   CBZ in parts with range requests ("auto": when it is 16 MiB or more)
    */
@@ -1414,6 +1425,8 @@ export class FumiReader extends HTMLElement {
       this.#highlights = [];
       this.#shift = false;
       this.#selRange = null;
+      this.#panels = new Map();
+      this.#panel = -1;
       this.hideFootnote();
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
@@ -1481,6 +1494,7 @@ export class FumiReader extends HTMLElement {
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(1)) return this.#scrollStep(1);
     if (this.#strip) return this.#stripStep(1);
+    if (await this.#panelStep(1)) return;
     await this.#animate(1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread + 1);
       if (!this.#scrolled && this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
@@ -1494,6 +1508,7 @@ export class FumiReader extends HTMLElement {
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(-1)) return this.#scrollStep(-1);
     if (this.#strip) return this.#stripStep(-1);
+    if (await this.#panelStep(-1)) return;
     await this.#animate(-1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread - 1);
       if (!this.#scrolled && this.#page > 0) return this.#show(this.#page - 1);
@@ -2226,6 +2241,125 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return blob ? URL.createObjectURL(blob) : null;
   }
 
+  // ---- Panel view (comics) ----
+
+  /**
+   * Panel view: turning pages steps through each comic page's panels,
+   * zoomed to fill the view, before moving on (attribute `panel-view`).
+   */
+  get panelView() {
+    return this.hasAttribute("panel-view");
+  }
+
+  set panelView(on) {
+    this.toggleAttribute("panel-view", Boolean(on));
+  }
+
+  /** Whether panel view applies to the book shown (image pages, not a strip). */
+  get canPanelView() {
+    return Boolean(this.#book && this.#paged && !this.#strip && (this.#files || this.#book.format === "comic"));
+  }
+
+  /**
+   * The panels of page `index` in reading order, as fractions of the page
+   * ({ x, y, w, h }); empty when none were found. Detected from the image
+   * along its gutters, then cached.
+   * @param {number} index
+   */
+  async panels(index) {
+    const known = this.#panels.get(index);
+    if (known) return known;
+    const img = /** @type {HTMLImageElement | null} */ ([...this.spreadBox.children].find((el) => el instanceof HTMLImageElement && el.dataset.index === String(index)) ?? null);
+    let found = /** @type {{x: number, y: number, w: number, h: number}[]} */ ([]);
+    try {
+      let source = img;
+      if (!source) {
+        source = new Image();
+        source.src = await this.#imageUrl(index);
+        await source.decode();
+      }
+      const k = Math.min(1, 512 / Math.max(source.naturalWidth, source.naturalHeight));
+      const w = Math.max(1, Math.round(source.naturalWidth * k));
+      const h = Math.max(1, Math.round(source.naturalHeight * k));
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext("2d", { willReadFrequently: true }));
+      ctx.drawImage(source, 0, 0, w, h);
+      const rgba = ctx.getImageData(0, 0, w, h).data;
+      found = await this.#rpc.call("panels", { rgba: rgba.buffer, width: w, height: h, rtl: this.direction === "rtl" }, [rgba.buffer]);
+      if (source !== img && source.src.startsWith("blob:")) URL.revokeObjectURL(source.src);
+    } catch {
+      found = [];
+    }
+    this.#panels.set(index, found);
+    return found;
+  }
+
+  /**
+   * In panel view, moves to the next (1) or previous (-1) panel of the
+   * spread shown. Returns false when the page should turn instead: past the
+   * last panel, or back from the whole page.
+   * @param {number} dir
+   */
+  async #panelStep(dir) {
+    if (!this.panelView || !this.canPanelView) return false;
+    const pages = this.#spreads[this.#spread] ?? [];
+    const spread = this.#spread;
+    /** @type {{ page: number, rect: {x: number, y: number, w: number, h: number} }[]} */
+    const all = [];
+    for (const p of pages) for (const rect of await this.panels(p)) all.push({ page: p, rect });
+    if (spread !== this.#spread || !all.length) return false;
+    const next = this.#panel + dir;
+    if (next >= all.length || (this.#panel < 0 && dir < 0)) {
+      if (this.#panel >= 0) this.#setZoom(1);
+      this.#panel = -1;
+      return false;
+    }
+    this.#panel = next;
+    if (next < 0) {
+      this.#animateZoom(() => this.#setZoom(1));
+    } else {
+      const { page, rect } = all[next];
+      this.#animateZoom(() => this.#zoomToPanel(page, rect));
+    }
+    this.dispatchEvent(new CustomEvent("fumi-panel", { detail: { panel: this.#panel, count: all.length, page: next < 0 ? pages[0] : all[next].page } }));
+    return true;
+  }
+
+  /** @param {() => void} change */
+  #animateZoom(change) {
+    const box = this.spreadBox;
+    if (!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      box.style.transition = "transform 0.3s ease";
+      box.addEventListener("transitionend", () => (box.style.transition = ""), { once: true });
+      setTimeout(() => (box.style.transition = ""), 400);
+    }
+    change();
+  }
+
+  /**
+   * Zooms so `rect` (fractions of page `index`) fills the view.
+   * @param {number} index @param {{x: number, y: number, w: number, h: number}} rect
+   */
+  #zoomToPanel(index, rect) {
+    const box = this.spreadBox;
+    const el = /** @type {HTMLElement | undefined} */ ([...box.children].find((c) => /** @type {HTMLElement} */ (c).dataset.index === String(index)));
+    if (!el) return;
+    // Layout positions, unaffected by the current transform.
+    const z0 = this.#zoom;
+    const b = box.getBoundingClientRect();
+    const e = el.getBoundingClientRect();
+    const left = (e.left - b.left) / z0;
+    const top = (e.top - b.top) / z0;
+    const pw = rect.w * el.offsetWidth;
+    const ph = rect.h * el.offsetHeight;
+    const u = left + (rect.x + rect.w / 2) * el.offsetWidth - box.offsetWidth / 2;
+    const v = top + (rect.y + rect.h / 2) * el.offsetHeight - box.offsetHeight / 2;
+    const z = Math.min(5, Math.max(1, Math.min(box.offsetWidth / (pw * 1.06), box.offsetHeight / (ph * 1.06))));
+    this.#zoom = z;
+    this.#pan = { x: -u * z, y: -v * z };
+    this.#applyZoom();
+  }
+
   // ---- Zoom (fixed layout) ----
 
   /** Zoom of comic, PDF and fixed-layout pages: 1 fits the page, up to 5. */
@@ -2386,6 +2520,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       this.#zoom = 1;
       this.#applyZoom();
     }
+    if (index !== this.#spread) this.#panel = -1;
     this.#spread = index;
     this.#section = pages[0];
     if (this.#pdfSel && !pages.includes(this.#pdfSel.page)) this.clearSelection();
@@ -2412,6 +2547,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       const img = new Image();
       img.className = "pending";
       img.alt = `Page ${index + 1}`;
+      img.dataset.index = String(index);
       img.draggable = false;
       img.src = await this.#imageUrl(index);
       await img.decode().catch(() => {});

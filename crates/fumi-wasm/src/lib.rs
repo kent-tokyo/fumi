@@ -33,7 +33,8 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
 /// Guesses the format of a file from its first bytes and contents:
 /// `"epub"`, `"fb2"`, `"fb2-zip"` (a ZIP containing a `.fb2`), `"aozora-zip"`
 /// (a ZIP containing a `.txt`), `"comic"` (a ZIP of images), `"zip"` (any
-/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"` or `"text"`.
+/// other ZIP), `"pdf"`, `"cbr"`, `"cb7"`, `"mobi"` (MOBI, AZW, AZW3) or
+/// `"text"`.
 #[wasm_bindgen]
 pub fn detect(bytes: &[u8]) -> String {
     // "%PDF-" may follow a little junk (allowed in the first 1 KiB).
@@ -49,6 +50,10 @@ pub fn detect(bytes: &[u8]) -> String {
     }
     if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
         return "cb7".into();
+    }
+    // PalmDB type of Mobipocket and Kindle books.
+    if matches!(bytes.get(60..68), Some(b"BOOKMOBI" | b"TEXtREAd")) {
+        return "mobi".into();
     }
     if !bytes.starts_with(b"PK\x03\x04") {
         return if fumi_fb2::is_fb2(bytes) {
@@ -133,6 +138,18 @@ fn ranges_to(ranges: &[(u64, u64)]) -> Vec<f64> {
     ranges
         .iter()
         .flat_map(|&(a, b)| [a as f64, b as f64])
+        .collect()
+}
+
+/// Finds the panels of a comic page from RGBA pixels (a downscaled copy is
+/// enough), in reading order (`rtl`: right to left within a row). Returns
+/// `[x0, y0, w0, h0, x1, …]` as fractions of the page, or nothing when the
+/// page is one panel.
+#[wasm_bindgen(js_name = detectPanels)]
+pub fn detect_panels(rgba: &[u8], width: usize, height: usize, rtl: bool) -> Vec<f32> {
+    fumi_core::panels::detect(rgba, width, height, rtl)
+        .iter()
+        .flat_map(|p| [p.x, p.y, p.w, p.h])
         .collect()
 }
 
@@ -713,6 +730,9 @@ mod tests {
         assert_eq!(detect(xml), "fb2");
         assert_eq!(detect(&build(&[("a.fb2", xml)], true)), "fb2-zip");
         assert_eq!(detect(b"plain text"), "text");
+        let mut mobi = vec![0u8; 78];
+        mobi[60..68].copy_from_slice(b"BOOKMOBI");
+        assert_eq!(detect(&mobi), "mobi");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // Runs the Rust/WASM core off the main thread. Every message is answered
 // with { id, ok, value } or { id, ok: false, error }.
 
-import init, { Book, detect, aozoraTextEntry, fingerprint, imageSize, pairSpreads, sortNatural } from "./wasm/fumi_wasm.js";
+import init, { Book, detect, aozoraTextEntry, detectPanels, fingerprint, imageSize, pairSpreads, sortNatural } from "./wasm/fumi_wasm.js";
 
 /** @type {Promise<unknown>} */
 const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
@@ -44,7 +44,7 @@ function loadArchive() {
 }
 
 /**
- * Converters from other e-book formats (FB2) to EPUB, in their own WASM
+ * Converters from other e-book formats (FB2, MOBI, AZW3) to EPUB, in their own WASM
  * module as well.
  * @type {Promise<typeof import("./wasm/fumi_convert_wasm.js")> | null}
  */
@@ -366,6 +366,11 @@ const handlers = {
       }
       book = Book.openEpub(m.fb2ToEpub(text));
       return { id, ...metadata(book), format: "fb2" };
+    } else if (kind === "mobi" || kind === "azw3" || kind === "azw") {
+      const id = fingerprint(data);
+      const m = await loadConvert();
+      book = Book.openEpub(m.mobiToEpub(data));
+      return { id, ...metadata(book), format: "mobi" };
     } else if (kind === "text" || kind === "aozora") {
       book = Book.openAozora(decodeText(data), undefined);
     } else {
@@ -376,6 +381,17 @@ const handlers = {
   },
 
   /** @param {{ query: string, limit?: number }} msg */
+  /**
+   * Comic panels of a page image, in reading order, as page fractions.
+   * @param {{ rgba: ArrayBuffer, width: number, height: number, rtl: boolean }} msg
+   */
+  panels({ rgba, width, height, rtl }) {
+    const flat = detectPanels(new Uint8Array(rgba), width, height, rtl);
+    const out = [];
+    for (let i = 0; i + 3 < flat.length; i += 4) out.push({ x: flat[i], y: flat[i + 1], w: flat[i + 2], h: flat[i + 3] });
+    return out;
+  },
+
   search({ query, limit = 200 }) {
     if (pdf) {
       const p = pdf;

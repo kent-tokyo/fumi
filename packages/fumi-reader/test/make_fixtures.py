@@ -224,3 +224,182 @@ fb2 = f"""<?xml version="1.0" encoding="windows-1251"?>
 (out / "onegin.fb2").write_bytes(fb2.encode("cp1251"))
 with zipfile.ZipFile(out / "onegin.fb2.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("onegin.fb2", fb2.encode("cp1251"))
+
+# MOBI 6 and KF8 (AZW3) books, built record by record.
+NULL = 0xFFFFFFFF
+def palmdb(kind, recs):
+    head = bytearray(78)
+    head[:4] = b"test"
+    head[60:68] = kind
+    head[76:78] = struct.pack(">H", len(recs))
+    at = 78 + 8 * len(recs) + 2
+    table = b""
+    for i, r in enumerate(recs):
+        table += struct.pack(">LL", at, i * 2)
+        at += len(r)
+    return bytes(head) + table + b"\0\0" + b"".join(recs)
+
+def mobi_header(text_len, version, first_res, exth, fdst=NULL, fdst_count=0, ncx=NULL, frag=NULL, skel=NULL):
+    r = bytearray(16 + 0x108)
+    struct.pack_into(">HxxLHH", r, 0, 1, text_len, 1, 4096)
+    r[16:20] = b"MOBI"
+    struct.pack_into(">LLL", r, 20, 0x108, 2, 65001)
+    struct.pack_into(">L", r, 0x68, version)
+    struct.pack_into(">L", r, 0x6C, first_res)
+    struct.pack_into(">L", r, 0x80, 0x40)
+    struct.pack_into(">LL", r, 0xC0, fdst, fdst_count)
+    struct.pack_into(">LLL", r, 0xF4, ncx, frag, skel)
+    e = b"".join(struct.pack(">LL", k, len(v) + 8) + v for k, v in exth)
+    r += b"EXTH" + struct.pack(">LL", len(e) + 12, len(exth)) + e
+    name = "Full Name".encode()
+    struct.pack_into(">LL", r, 0x54, len(r), len(name))
+    r += name
+    return bytes(r)
+
+def vint(v):
+    b = [(v & 0x7F) | 0x80]
+    v >>= 7
+    while v:
+        b.insert(0, v & 0x7F)
+        v >>= 7
+    return bytes(b)
+
+def indx(tagx, entries, cncx=None):
+    head = bytearray(0xC0)
+    head[:4] = b"INDX"
+    struct.pack_into(">L", head, 4, 0xC0)
+    struct.pack_into(">L", head, 24, 1)
+    struct.pack_into(">L", head, 52, 1 if cncx else 0)
+    head += b"TAGX" + struct.pack(">LL", 12 + 4 * len(tagx), 1) + b"".join(bytes(t) for t in tagx)
+    rec = bytearray(0xC0)
+    rec[:4] = b"INDX"
+    offs = []
+    for name, body in entries:
+        offs.append(len(rec))
+        rec += bytes([len(name)]) + name + body
+    struct.pack_into(">LL", rec, 20, len(rec), len(entries))
+    rec += b"IDXT" + b"".join(struct.pack(">H", o) for o in offs)
+    out = [bytes(head), bytes(rec)]
+    if cncx:
+        out.append(cncx)
+    return out
+
+def cncx_of(labels):
+    data, offs = b"", []
+    for l in labels:
+        offs.append(len(data))
+        b = l.encode()
+        data += vint(len(b)) + b
+    return data, offs
+
+mobi_para = "<p>It was the best of times, it was the worst of times.</p>" * 40
+tpl = ("<html><head><guide></guide></head><body><p>Contents: <a filepos=0000000000>Book the Second</a></p>"
+       + mobi_para + "<mbp:pagebreak/><h2>Book the Second</h2><p>The picture: <img recindex=\"00001\"/></p>" + mobi_para + "</body></html>")
+second = tpl.index("<mbp:pagebreak")
+mobi_text = tpl.replace("0000000000", "%010d" % second).encode()
+data, offs = cncx_of(["Book the First", "Book the Second"])
+ncx = indx([[1, 1, 1, 0], [3, 1, 4, 0], [0, 0, 0, 1]], [(b"0", bytes([5]) + vint(0) + vint(offs[0])), (b"1", bytes([5]) + vint(second) + vint(offs[1]))], data)
+recs = [mobi_header(len(mobi_text), 6, 2, [(100, b"Charles Dickens"), (503, b"A Tale of Two Cities"), (524, b"en"), (201, struct.pack(">L", 0))], ncx=3),
+        mobi_text, png(80, 120, (160, 40, 40))] + ncx
+(out / "tale.mobi").write_bytes(palmdb(b"BOOKMOBI", recs))
+
+def part(n):
+    skel = f'<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Part {n}</title><link href="kindle:flow:0001?mime=text/css" rel="stylesheet" type="text/css"/></head><body aid="{n}0"></body></html>'.encode()
+    return skel, skel.index(b"</body>")
+frags = [
+    b'<div aid="01"><h1 aid="02">Chapter One</h1>' + b'<p class="x">Call me Ishmael. Some years ago, never mind how long precisely.</p>' * 40 + b'<p>Next: <a href="kindle:pos:fid:0001:off:0000000000">Chapter Two</a></p></div>',
+    b'<div aid="11"><h1 aid="12">Chapter Two</h1><p><img src="kindle:embed:0001?mime=image/png" alt="whale"/></p>' + b'<p class="x">There now is your insular city of the Manhattoes.</p>' * 40 + b'</div>',
+]
+flow0 = b""
+skel_entries, frag_entries = [], []
+for n, fr in enumerate(frags):
+    skel, ins = part(n)
+    pos = len(flow0)
+    flow0 += skel + fr
+    skel_entries.append((b"SKEL%010d" % n, bytes([5]) + vint(1) + vint(pos) + vint(len(skel))))
+    frag_entries.append((str(pos + ins).encode(), bytes([1]) + vint(pos + len(skel)) + vint(len(fr))))
+css = b".x { text-indent: 1.5em; } h1 { color: rgb(30, 60, 120); }"
+text = flow0 + css
+fdst = b"FDST" + struct.pack(">LL", 12, 2) + struct.pack(">LLLL", 0, len(flow0), len(flow0), len(text))
+data, offs = cncx_of(["Chapter One", "Chapter Two"])
+ncx = indx([[3, 1, 1, 0], [6, 2, 2, 0], [0, 0, 0, 1]], [(b"0", bytes([3]) + vint(offs[0]) + vint(0) + vint(0)), (b"1", bytes([3]) + vint(offs[1]) + vint(1) + vint(0))], data)
+skel_idx = indx([[1, 1, 1, 0], [6, 2, 4, 0], [0, 0, 0, 1]], skel_entries)
+frag_idx = indx([[6, 2, 1, 0], [0, 0, 0, 1]], frag_entries)
+# 0 header, 1 text, 2 image, 3 FDST, 4-5 SKEL, 6-7 FRAG, 8-10 NCX
+recs = [mobi_header(len(text), 8, 2, [(100, b"Herman Melville"), (503, b"Moby-Dick"), (524, b"en")], fdst=3, fdst_count=2, ncx=8, frag=6, skel=4),
+        text, png(60, 40, (40, 120, 160)), fdst] + skel_idx + frag_idx + ncx
+(out / "moby.azw3").write_bytes(palmdb(b"BOOKMOBI", recs))
+
+# OPDS catalogs: Atom (navigation, acquisition with paging, OpenSearch) and OPDS 2 JSON.
+opds = out / "opds"
+opds.mkdir(exist_ok=True)
+(opds / "cover.png").write_bytes(png(48, 72, (90, 60, 140)))
+A = 'xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:thr="http://purl.org/syndication/thread/1.0" xmlns:dc="http://purl.org/dc/terms/"'
+NAV = "application/atom+xml;profile=opds-catalog;kind=navigation"
+ACQF = "application/atom+xml;profile=opds-catalog;kind=acquisition"
+(opds / "root.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:root</id><title>Test Library</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="self" href="root.xml" type="{NAV}"/><link rel="start" href="root.xml" type="{NAV}"/>
+<link rel="search" href="osd.xml" type="application/opensearchdescription+xml"/>
+<entry><title>New books</title><id>urn:fumi:new</id><updated>2026-01-01T00:00:00Z</updated><content type="text">Recently added</content>
+<link rel="subsection" href="new.xml" type="{ACQF}" thr:count="3"/></entry>
+<entry><title>OPDS 2 shelf</title><id>urn:fumi:json</id><updated>2026-01-01T00:00:00Z</updated>
+<link rel="subsection" href="feed.json" type="application/opds+json"/></entry>
+</feed>""", encoding="utf-8")
+def acq_entry(title, author, href, typ, summary):
+    return f"""<entry><title>{title}</title><id>urn:fumi:{title}</id><updated>2026-01-01T00:00:00Z</updated><author><name>{author}</name></author>
+<dc:language>en</dc:language><summary>{summary}</summary>
+<link rel="http://opds-spec.org/image/thumbnail" href="cover.png" type="image/png"/>
+<link rel="http://opds-spec.org/acquisition/open-access" href="{href}" type="{typ}"/></entry>"""
+(opds / "new.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:new</id><title>New books</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="next" href="page2.xml" type="{ACQF}"/>
+{acq_entry("Eugene Onegin", "Alexander Pushkin", "../onegin.fb2", "application/x-fictionbook+xml", "A novel in verse.")}
+<entry><title>A Tale of Two Cities</title><id>urn:fumi:tale</id><updated>2026-01-01T00:00:00Z</updated><author><name>Charles Dickens</name></author>
+<link rel="http://opds-spec.org/acquisition/buy" href="https://example.invalid/buy" type="text/html"/>
+<link rel="http://opds-spec.org/acquisition" href="../tale.mobi" type="application/x-mobipocket-ebook"/>
+<link rel="http://opds-spec.org/acquisition" href="../horizontal.epub" type="application/epub+zip"/></entry>
+</feed>""", encoding="utf-8")
+(opds / "page2.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:new2</id><title>New books (2)</title><updated>2026-01-01T00:00:00Z</updated>
+<link rel="previous" href="new.xml" type="{ACQF}"/>
+{acq_entry("Neko", "Natsume Soseki", "../neko_ruby.zip", "application/zip", "")}
+</feed>""", encoding="utf-8")
+(opds / "osd.xml").write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><ShortName>Test</ShortName>
+<Url type="text/html" template="https://example.invalid/?q={searchTerms}"/>
+<Url type="application/atom+xml;profile=opds-catalog" template="search.xml?q={searchTerms}&amp;page={startPage?}"/>
+</OpenSearchDescription>""", encoding="utf-8")
+(opds / "search.xml").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed {A}><id>urn:fumi:search</id><title>Search results</title><updated>2026-01-01T00:00:00Z</updated>
+{acq_entry("Moby-Dick", "Herman Melville", "../moby.azw3", "application/x-mobi8-ebook", "Call me Ishmael.")}
+</feed>""", encoding="utf-8")
+import json
+(opds / "feed.json").write_text(json.dumps({
+    "metadata": {"title": "OPDS 2 shelf"},
+    "links": [{"rel": "self", "href": "feed.json", "type": "application/opds+json"},
+              {"rel": "search", "href": "search.xml{?query}", "type": "application/atom+xml", "templated": True}],
+    "navigation": [{"href": "new.xml", "title": "New books", "type": ACQF}],
+    "groups": [{"metadata": {"title": "Featured"}, "publications": [{
+        "metadata": {"title": "縦書きテスト", "author": [{"name": "fumi"}], "language": "ja", "description": "<p>Vertical <b>EPUB</b></p>"},
+        "links": [{"rel": "http://opds-spec.org/acquisition/open-access", "href": "../vertical.epub", "type": "application/epub+zip"}],
+        "images": [{"href": "cover.png", "type": "image/png", "width": 48}]}]}],
+}), encoding="utf-8")
+
+# A comic with panel gutters, for panel view: page 1 has a wide panel over
+# two side by side; page 2 has two stacked panels.
+def paneled(w, h, boxes):
+    rows = [bytearray(b"\xff" * (w * 3)) for _ in range(h)]
+    for (bx, by, bw, bh, rgb) in boxes:
+        for y in range(by, by + bh):
+            for x in range(bx, bx + bw):
+                edge = x in (bx, bx + bw - 1) or y in (by, by + bh - 1)
+                rows[y][3 * x:3 * x + 3] = b"\x00\x00\x00" if edge else bytes(rgb)
+    raw = b"".join(b"\x00" + bytes(r) for r in rows)
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+with zipfile.ZipFile(out / "panels.cbz", "w") as z:
+    z.writestr("p1.png", paneled(300, 450, [(15, 15, 270, 180, (200, 80, 80)), (15, 210, 130, 225, (80, 200, 80)), (155, 210, 130, 225, (80, 80, 200))]))
+    z.writestr("p2.png", paneled(300, 450, [(15, 15, 270, 205, (220, 200, 60)), (15, 235, 270, 200, (60, 200, 220))]))
+    z.writestr("ComicInfo.xml", "<ComicInfo><Title>Panels</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>")
