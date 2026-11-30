@@ -52,7 +52,7 @@ in the [`fumi-reader` README](packages/fumi-reader/README.md).
 | [`fumi-archive`](crates/fumi-archive) | RAR (CBR) and 7z (CB7) comics, repacked for `fumi-comic` |
 | [`fumi-fb2`](crates/fumi-fb2) | FictionBook (FB2) to EPUB 3 |
 | [`fumi-mobi`](crates/fumi-mobi) | MOBI / AZW / AZW3 (KF8, DRM-free) to EPUB 3 |
-| [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text search and rendering (on harumi) |
+| [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text with glyph boxes, links and rendering (on harumi) |
 | [`fumi-wasm`](crates/fumi-wasm) | WebAssembly bindings |
 | [`fumi-pdf-wasm`](crates/fumi-pdf-wasm) | WebAssembly bindings for PDF, loaded only when a PDF is opened |
 | [`fumi-archive-wasm`](crates/fumi-archive-wasm) | WebAssembly bindings for CBR / CB7, loaded only when one is opened |

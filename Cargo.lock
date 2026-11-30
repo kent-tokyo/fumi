@@ -649,9 +649,9 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.25.0"
+version = "1.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a03adc4103c0861f8e9b49836a0bc0cc59a4669b09062449e9592801e00756fc"
+checksum = "0742e571bb6b7a7036f1a055568a9d231c2dcc8caa7bc2918553dd5e9f5bbfac"
 dependencies = [
  "aes",
  "fax",

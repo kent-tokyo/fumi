@@ -98,3 +98,96 @@ fn font_families() {
     assert_eq!(Family::from_name("mincho"), Some(Family::Mincho));
     assert_eq!(Family::from_name("x"), None);
 }
+
+#[test]
+fn glyphs_and_spans() {
+    let pdf = sample();
+    let g = pdf.glyphs(0);
+    let text = pdf.text(0);
+    assert!(text.contains("Hello cat world"), "{text:?}");
+    // Every glyph has a box on the page.
+    for x in g {
+        let [l, t, w, h] = x.rect;
+        assert!(
+            l >= 0.0 && t >= 0.0 && w > 0.0 && h > 0.0 && l + w <= 1.01 && t + h <= 1.01,
+            "{x:?}"
+        );
+    }
+    let c = g.iter().position(|x| x.text == "c").unwrap();
+    assert_eq!(pdf.span_text(0, c, c + 2), "cat");
+    let rects = pdf.span_rects(0, c, c + 2);
+    assert_eq!(rects, pdf.match_rects(0, "cat"));
+    assert_eq!(rects.len(), 1);
+    assert!(pdf.span_rects(0, 5, 2).is_empty());
+    assert!(pdf.span_rects(7, 0, 2).is_empty());
+}
+
+#[test]
+fn needed_fonts_before_rendering() {
+    let pdf = sample();
+    assert_eq!(pdf.needed_fonts(0), [Family::Sans]);
+    assert!(pdf.needed_fonts(9).is_empty());
+}
+
+#[test]
+fn links() {
+    let mut doc = harumi::Document::from_bytes(include_bytes!("../tests/data/sample.pdf")).unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_link_url([50.0, 100.0, 100.0, 20.0], "https://example.com/")
+        .unwrap();
+    doc.page(1)
+        .unwrap()
+        .add_link_internal([50.0, 50.0, 40.0, 10.0], 3)
+        .unwrap();
+    let pdf = Pdf::open(doc.save_to_bytes().unwrap().into()).unwrap();
+    let links = pdf.links(0);
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert_eq!(
+        links[0].target,
+        LinkTarget::Uri("https://example.com/".into())
+    );
+    let [x, y, w, h] = links[0].rect;
+    assert!(
+        (x - 50.0 / 400.0).abs() < 1e-4 && (y - 480.0 / 600.0).abs() < 1e-4,
+        "{:?}",
+        links[0]
+    );
+    assert!((w - 0.25).abs() < 1e-4 && (h - 20.0 / 600.0).abs() < 1e-4);
+    assert_eq!(links[1].target, LinkTarget::Page(2));
+    assert!(pdf.links(1).is_empty());
+}
+
+#[test]
+fn separators() {
+    let pdf = sample();
+    let g = pdf.glyphs(0);
+    // No glyph starts with a separator it already is.
+    assert_eq!(g[0].sep, "");
+    assert!(g.iter().all(|x| !(x.sep == " " && x.text == " ")));
+}
+
+#[test]
+fn lines_and_word_gaps() {
+    let mut doc = harumi::Document::from_bytes(include_bytes!("../tests/data/sample.pdf")).unwrap();
+    let font = doc
+        .embed_font(include_bytes!("../tests/data/box.ttf"))
+        .unwrap();
+    let mut page = doc.page(2).unwrap();
+    page.add_text("ab", font, [50.0, 300.0], 10.0, [0.0, 0.0, 0.0])
+        .unwrap();
+    // 10 pt after "ab" (2 x 6 pt): a word gap.
+    page.add_text("cd", font, [72.0, 300.0], 10.0, [0.0, 0.0, 0.0])
+        .unwrap();
+    page.add_text("ef", font, [50.0, 280.0], 10.0, [0.0, 0.0, 0.0])
+        .unwrap();
+    let pdf = Pdf::open(doc.save_to_bytes().unwrap().into()).unwrap();
+    let text = pdf.text(1);
+    assert!(text.ends_with("ab cd\nef"), "{text:?}");
+    let g = pdf.glyphs(1);
+    let a = g.iter().rposition(|x| x.text == "a").unwrap();
+    assert_eq!(pdf.span_text(1, a, a + 5), "ab cd\nef");
+    // One box per line.
+    assert_eq!(pdf.span_rects(1, a, a + 5).len(), 2);
+    assert_eq!(pdf.match_rects(1, "b c").len(), 1);
+}

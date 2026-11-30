@@ -1,14 +1,14 @@
 //! PDF support for the fumi reader, built on
 //! [harumi](https://crates.io/crates/harumi): page sizes, the outline,
-//! page text for search (with match rectangles for highlighting), and
-//! rendering pages to RGBA pixels.
+//! page text as glyphs with their boxes (for search, selection and
+//! highlights), links, and rendering pages to RGBA pixels.
 //!
 //! Pages are numbered from 0 here, like sections in the rest of fumi.
 
 use std::sync::{Arc, OnceLock};
 
 use fumi_core::search::{self, Hit};
-use harumi::{Document, FallbackFamily, FontFallbacks, RenderCache, RenderOptions, TextFragment};
+use harumi::{Document, FallbackFamily, FontFallbacks, RenderCache, RenderOptions, TextChar};
 
 pub use harumi;
 
@@ -87,6 +87,17 @@ impl Family {
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    fn from_harumi(f: FallbackFamily) -> Option<Self> {
+        Some(match f {
+            FallbackFamily::SansSerif => Family::Sans,
+            FallbackFamily::Serif => Family::Serif,
+            FallbackFamily::Monospace => Family::Mono,
+            FallbackFamily::Gothic => Family::Gothic,
+            FallbackFamily::Mincho => Family::Mincho,
+            _ => return None,
+        })
     }
 
     fn harumi(self) -> FallbackFamily {
@@ -182,7 +193,6 @@ fn decode_name(name: &str) -> String {
 /// An opened PDF.
 pub struct Pdf {
     doc: Document,
-    bytes: Box<[u8]>,
     /// Displayed size of each page in points (after /Rotate).
     sizes: Vec<(f32, f32)>,
     title: String,
@@ -190,7 +200,39 @@ pub struct Pdf {
     cache: Arc<RenderCache>,
     fonts: FontFallbacks,
     outline: OnceLock<Vec<OutlineItem>>,
-    runs: Vec<OnceLock<Vec<TextFragment>>>,
+    glyphs: Vec<OnceLock<Vec<Glyph>>>,
+}
+
+/// One glyph of a page's text, for search, selection and highlights.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Glyph {
+    /// What comes between the previous glyph and this one in the page's
+    /// text: `""`, a word space `" "` or a line break `"\n"`.
+    pub sep: &'static str,
+    /// Its text: usually one character (a ligature gives its letters).
+    pub text: String,
+    /// Its box as fractions of the page: `[left, top, width, height]`,
+    /// origin top-left.
+    pub rect: [f32; 4],
+    /// Set for glyphs of vertical writing.
+    pub vertical: bool,
+}
+
+/// A link on a page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    /// Clickable area as page fractions, `[left, top, width, height]`.
+    pub rect: [f32; 4],
+    pub target: LinkTarget,
+}
+
+/// Where a [`Link`] goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkTarget {
+    /// A web address (or another URI).
+    Uri(String),
+    /// A page of this document (0-based).
+    Page(usize),
 }
 
 /// Points are measured at this scale, so sizes keep sub-point precision.
@@ -222,9 +264,8 @@ impl Pdf {
             cache: Arc::new(RenderCache::with_limit(64 << 20)),
             fonts: FontFallbacks::new(),
             outline: OnceLock::new(),
-            runs: (0..n).map(|_| OnceLock::new()).collect(),
+            glyphs: (0..n).map(|_| OnceLock::new()).collect(),
             doc,
-            bytes,
         })
     }
 
@@ -247,7 +288,12 @@ impl Pdf {
 
     /// The document outline (bookmarks), read on first use.
     pub fn outline(&self) -> &[OutlineItem] {
-        self.outline.get_or_init(|| read_outline(&self.bytes))
+        self.outline.get_or_init(|| {
+            self.doc
+                .outline()
+                .map(|items| convert_outline(&items))
+                .unwrap_or_default()
+        })
     }
 
     /// Uses `data` (a TrueType / OpenType font) for text in fonts of
@@ -262,6 +308,18 @@ impl Pdf {
     /// Whether a stand-in font is set for `family`.
     pub fn has_font(&self, family: Family) -> bool {
         self.fonts.has(family.harumi())
+    }
+
+    /// Families of stand-in font a page needs (for fonts it names but does
+    /// not embed), found without rendering it, so they can be fetched first.
+    pub fn needed_fonts(&self, page: usize) -> Vec<Family> {
+        page_number(page)
+            .ok()
+            .and_then(|p| self.doc.fallback_families(p).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(Family::from_harumi)
+            .collect()
     }
 
     /// Renders a page to fit inside `width` × `height` pixels, keeping its
@@ -292,21 +350,32 @@ impl Pdf {
         })
     }
 
-    fn runs(&self, page: usize) -> &[TextFragment] {
-        match self.runs.get(page) {
+    /// The glyphs of a page, in content order, read on first use.
+    pub fn glyphs(&self, page: usize) -> &[Glyph] {
+        match self.glyphs.get(page) {
             Some(cell) => cell.get_or_init(|| {
-                page_number(page)
-                    .ok()
-                    .and_then(|p| self.doc.extract_text_runs(p).ok())
-                    .unwrap_or_default()
+                let Ok(p) = page_number(page) else {
+                    return Vec::new();
+                };
+                let size = self.doc.page_size(p).ok().or(self.page_size(page));
+                match (self.doc.extract_text_chars(p), size) {
+                    (Ok(chars), Some(size)) => to_glyphs(&chars, size),
+                    _ => Vec::new(),
+                }
             }),
             None => &[],
         }
     }
 
-    /// The text of a page, in content order.
+    /// The text of a page, in content order, with word spaces and line
+    /// breaks between glyphs where the layout has them.
     pub fn text(&self, page: usize) -> String {
-        self.runs(page).iter().map(|r| r.text.as_str()).collect()
+        let mut out = String::new();
+        for g in self.glyphs(page) {
+            out.push_str(g.sep);
+            out.push_str(&g.text);
+        }
+        out
     }
 
     /// Searches a page's text (case and full-/half-width insensitive).
@@ -315,47 +384,118 @@ impl Pdf {
     }
 
     /// Rectangles of the matches of `query` on a page, as fractions of the
-    /// page (`[left, top, width, height]`, origin top-left).
+    /// page (`[left, top, width, height]`, origin top-left): one per line
+    /// a match runs over.
     pub fn match_rects(&self, page: usize, query: &str) -> Vec<[f32; 4]> {
-        let Some((pw, ph)) = self.page_size(page) else {
-            return Vec::new();
-        };
         let needle: Vec<char> = query.chars().map(search::fold).collect();
         if needle.is_empty() {
             return Vec::new();
         }
-        let runs = self.runs(page);
-        // Every character with the run it belongs to and its index there.
+        let glyphs = self.glyphs(page);
+        // Every character of the page text with the glyph it belongs to
+        // (none for separators).
         let mut chars = Vec::new();
-        for (ri, run) in runs.iter().enumerate() {
-            let n = run.text.chars().count();
-            for (ci, c) in run.text.chars().enumerate() {
-                chars.push((search::fold(c), ri, ci, n));
-            }
+        for (gi, g) in glyphs.iter().enumerate() {
+            chars.extend(g.sep.chars().map(|c| (search::fold(c), None)));
+            chars.extend(g.text.chars().map(|c| (search::fold(c), Some(gi))));
         }
         let mut out = Vec::new();
         let mut i = 0;
         while i + needle.len() <= chars.len() {
-            if chars[i..i + needle.len()]
-                .iter()
-                .zip(&needle)
-                .all(|(a, b)| a.0 == *b)
-            {
-                // One rectangle per run the match touches.
-                let mut j = i;
-                while j < i + needle.len() {
-                    let (_, ri, start, n) = chars[j];
-                    let mut end = start;
-                    while j + 1 < i + needle.len() && chars[j + 1].1 == ri {
-                        j += 1;
-                        end = chars[j].2;
+            let window = &chars[i..i + needle.len()];
+            if window.iter().zip(&needle).all(|(a, b)| a.0 == *b) {
+                let mut first = None;
+                let mut last = None;
+                for gi in window.iter().filter_map(|c| c.1) {
+                    if last == Some(gi) {
+                        continue;
                     }
-                    out.push(run_rect(&runs[ri], start, end + 1, n, pw, ph));
-                    j += 1;
+                    first.get_or_insert(gi);
+                    last = Some(gi);
+                }
+                if let (Some(a), Some(b)) = (first, last) {
+                    out.extend(span_rects(glyphs, a, b));
                 }
                 i += needle.len();
             } else {
                 i += 1;
+            }
+        }
+        out
+    }
+
+    /// Rectangles covering glyphs `from..=to` of a page, one per line, as
+    /// page fractions.
+    pub fn span_rects(&self, page: usize, from: usize, to: usize) -> Vec<[f32; 4]> {
+        let glyphs = self.glyphs(page);
+        if glyphs.is_empty() {
+            return Vec::new();
+        }
+        let to = to.min(glyphs.len() - 1);
+        if from > to {
+            return Vec::new();
+        }
+        span_rects(glyphs, from, to)
+    }
+
+    /// The text of glyphs `from..=to` of a page.
+    pub fn span_text(&self, page: usize, from: usize, to: usize) -> String {
+        let glyphs = self.glyphs(page);
+        let mut out = String::new();
+        for (i, g) in glyphs
+            .iter()
+            .enumerate()
+            .take(to.saturating_add(1))
+            .skip(from)
+        {
+            if i > from {
+                out.push_str(g.sep);
+            }
+            out.push_str(&g.text);
+        }
+        out
+    }
+
+    /// The links of a page: web addresses and places in this document.
+    /// Links of other kinds (other files, scripts…) are left out.
+    pub fn links(&self, page: usize) -> Vec<Link> {
+        let Ok(p) = page_number(page) else {
+            return Vec::new();
+        };
+        let Some((pw, ph)) = self.doc.page_size(p).ok().or(self.page_size(page)) else {
+            return Vec::new();
+        };
+        let n = self.page_count();
+        let mut out = Vec::new();
+        for link in self.doc.links(p).unwrap_or_default() {
+            let target = match &link.target {
+                harumi::LinkTarget::Uri(uri) if !uri.trim().is_empty() => {
+                    LinkTarget::Uri(uri.trim().to_owned())
+                }
+                harumi::LinkTarget::Page { page, .. } if *page >= 1 && (*page as usize) <= n => {
+                    LinkTarget::Page(*page as usize - 1)
+                }
+                _ => continue,
+            };
+            let to_rect = |[x, y, w, h]: [f32; 4]| [x / pw, (ph - (y + h)) / ph, w / pw, h / ph];
+            if link.quad_points.is_empty() {
+                out.push(Link {
+                    rect: to_rect(link.rect),
+                    target,
+                });
+            } else {
+                for q in &link.quad_points {
+                    let xs = [q[0], q[2], q[4], q[6]];
+                    let ys = [q[1], q[3], q[5], q[7]];
+                    let x0 = xs.iter().copied().fold(f32::INFINITY, f32::min);
+                    let x1 = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                    let y0 = ys.iter().copied().fold(f32::INFINITY, f32::min);
+                    let y1 = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                    out.push(Link {
+                        rect: to_rect([x0, y0, x1 - x0, y1 - y0]),
+                        target: target.clone(),
+                    });
+                }
             }
         }
         out
@@ -366,52 +506,114 @@ fn page_number(page: usize) -> Result<u32, Error> {
     u32::try_from(page + 1).map_err(|_| Error("page out of range".into()))
 }
 
-/// The box of characters `start..end` of a run of `n` characters, assuming
-/// equal advances, as page fractions.
-fn run_rect(run: &TextFragment, start: usize, end: usize, n: usize, pw: f32, ph: f32) -> [f32; 4] {
-    let n = n.max(1) as f32;
-    let a = run.width * start as f32 / n;
-    let b = run.width * end as f32 / n;
-    let h = run.height.max(1.0);
-    // Corners in PDF space (origin bottom-left, y up).
-    let (x0, y0, x1, y1) = match (run.rotation_degrees.rem_euclid(360.0) / 90.0).round() as i32 {
-        // Vertical writing, top to bottom.
-        3 => (run.x - h / 2.0, run.y - b, run.x + h / 2.0, run.y - a),
-        // Bottom to top.
-        1 => (run.x - h / 2.0, run.y + a, run.x + h / 2.0, run.y + b),
-        // Right to left (upside down).
-        2 => (run.x - b, run.y - 0.8 * h, run.x - a, run.y + 0.2 * h),
-        _ => (run.x + a, run.y - 0.2 * h, run.x + b, run.y + 0.8 * h),
-    };
-    [x0 / pw, (ph - y1) / ph, (x1 - x0) / pw, (y1 - y0) / ph]
+/// Glyphs with their boxes as page fractions and the separators between
+/// them, from harumi's characters (page-local points, origin bottom-left).
+fn to_glyphs(chars: &[TextChar], (pw, ph): (f32, f32)) -> Vec<Glyph> {
+    let pw = pw.max(1.0);
+    let ph = ph.max(1.0);
+    let mut out: Vec<Glyph> = Vec::with_capacity(chars.len());
+    let mut prev: Option<&TextChar> = None;
+    for c in chars {
+        if c.text.is_empty() {
+            continue;
+        }
+        let sep = match prev {
+            None => "",
+            Some(p) => separator(p, c),
+        };
+        let [x, top, w, h] = c.bbox_top_left(ph);
+        out.push(Glyph {
+            sep,
+            text: c.text.clone(),
+            rect: [x / pw, top / ph, w / pw, h / ph],
+            vertical: c.vertical,
+        });
+        prev = Some(c);
+    }
+    out
 }
 
-fn read_outline(bytes: &[u8]) -> Vec<OutlineItem> {
-    let Ok(doc) = harumi::lopdf::Document::load_mem(bytes) else {
-        return Vec::new();
-    };
-    let Ok(toc) = doc.get_toc() else {
-        return Vec::new();
-    };
-    // Flat (level, title, page) entries to a tree.
-    let mut root: Vec<OutlineItem> = Vec::new();
-    for e in toc.toc {
-        let item = OutlineItem {
-            title: e.title.trim().to_owned(),
-            page: e.page.saturating_sub(1),
-            children: Vec::new(),
-        };
-        let mut list = &mut root;
-        for _ in 1..e.level.max(1) {
-            if list.is_empty() {
-                break;
-            }
-            let last = list.len() - 1;
-            list = &mut list[last].children;
-        }
-        list.push(item);
+/// What separates glyph `b` from the glyph `a` before it: nothing, a word
+/// space (a gap of more than 0.15 em, or 1 em between CJK characters) or a
+/// line break (`b` is not on `a`'s line, or goes back along it).
+fn separator(a: &TextChar, b: &TextChar) -> &'static str {
+    let size = a.font_size.max(b.font_size).max(1.0);
+    let (sin, cos) = a.rotation_degrees.to_radians().sin_cos();
+    let dx = b.origin[0] - a.origin[0];
+    let dy = b.origin[1] - a.origin[1];
+    let along = dx * cos + dy * sin;
+    let across = -dx * sin + dy * cos;
+    if a.vertical != b.vertical
+        || (a.rotation_degrees - b.rotation_degrees).abs() > 1.0
+        || across.abs() > 0.5 * size
+        || along < -0.5 * size
+    {
+        return "\n";
     }
-    root
+    let space = |t: &str| t.chars().all(char::is_whitespace);
+    if space(&a.text) || space(&b.text) {
+        return "";
+    }
+    let gap = along - a.advance;
+    let cjk = |t: &str| t.chars().any(is_cjk);
+    let em = if cjk(&a.text) && cjk(&b.text) {
+        1.0
+    } else {
+        0.15
+    };
+    if gap > em * size { " " } else { "" }
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7FF
+        | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// Rectangles covering glyphs `from..=to`: one box per line.
+fn span_rects(glyphs: &[Glyph], from: usize, to: usize) -> Vec<[f32; 4]> {
+    let mut out: Vec<[f32; 4]> = Vec::new();
+    let mut cur: Option<[f32; 4]> = None;
+    for (i, g) in glyphs.iter().enumerate().take(to + 1).skip(from) {
+        let [x, y, w, h] = g.rect;
+        let (x1, y1) = (x + w, y + h);
+        cur = Some(match cur {
+            Some([cx, cy, cw, ch]) if i > from && g.sep != "\n" => {
+                let (l, t) = (cx.min(x), cy.min(y));
+                [l, t, (cx + cw).max(x1) - l, (cy + ch).max(y1) - t]
+            }
+            Some(r) => {
+                out.push(r);
+                g.rect
+            }
+            None => g.rect,
+        });
+    }
+    out.extend(cur);
+    out
+}
+
+/// harumi's outline tree (1-based pages, some unresolved) to ours.
+/// An entry that goes nowhere takes its first child's page.
+fn convert_outline(items: &[harumi::OutlineItem]) -> Vec<OutlineItem> {
+    let mut out = Vec::new();
+    for item in items {
+        let children = convert_outline(&item.children);
+        let page = match item.page {
+            Some(p) if p >= 1 => Some(p as usize - 1),
+            _ => children.first().map(|c| c.page),
+        };
+        let title = item.title.trim().to_owned();
+        // An entry that goes nowhere (and has no children) is dropped.
+        if let Some(page) = page {
+            out.push(OutlineItem {
+                title,
+                page,
+                children,
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

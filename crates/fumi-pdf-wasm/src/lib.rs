@@ -1,7 +1,7 @@
 //! WebAssembly bindings for PDF in the fumi reader. Kept apart from
 //! `fumi-wasm` so the PDF engine is downloaded only when a PDF is opened.
 
-use fumi_pdf::{Family, OutlineItem, Pdf};
+use fumi_pdf::{Family, LinkTarget, OutlineItem, Pdf};
 use wasm_bindgen::prelude::*;
 
 /// An opened PDF.
@@ -123,6 +123,102 @@ impl PdfBook {
     }
 }
 
+#[wasm_bindgen]
+impl PdfBook {
+    /// The text layer of a page as JSON: `{"text": [..], "sep": "..",
+    /// "vertical": [..]}`, one entry per glyph (`sep` has one character per
+    /// glyph: `_` for none, ` ` for a word space, `n` for a line break).
+    /// Boxes come from [`glyphRects`](Self::glyph_rects).
+    #[wasm_bindgen(js_name = glyphsJson)]
+    pub fn glyphs_json(&self, page: usize) -> String {
+        let glyphs = self.pdf.glyphs(page);
+        let mut out = String::from("{\"text\":[");
+        for (i, g) in glyphs.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            string(&mut out, &g.text);
+        }
+        out.push_str("],\"sep\":\"");
+        for g in glyphs {
+            out.push(match g.sep {
+                " " => ' ',
+                "\n" => 'n',
+                _ => '_',
+            });
+        }
+        out.push_str("\",\"vertical\":[");
+        for (i, g) in glyphs.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push(if g.vertical { '1' } else { '0' });
+        }
+        out.push_str("]}");
+        out
+    }
+
+    /// Glyph boxes of a page as page fractions, flattened as
+    /// `[left, top, width, height, …]`.
+    #[wasm_bindgen(js_name = glyphRects)]
+    pub fn glyph_rects(&self, page: usize) -> Vec<f32> {
+        self.pdf.glyphs(page).iter().flat_map(|g| g.rect).collect()
+    }
+
+    /// Boxes covering glyphs `from..=to` of a page, one per line, flattened
+    /// like `matchRects`.
+    #[wasm_bindgen(js_name = spanRects)]
+    pub fn span_rects(&self, page: usize, from: usize, to: usize) -> Vec<f32> {
+        self.pdf
+            .span_rects(page, from, to)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The text of glyphs `from..=to` of a page.
+    #[wasm_bindgen(js_name = spanText)]
+    pub fn span_text(&self, page: usize, from: usize, to: usize) -> String {
+        self.pdf.span_text(page, from, to)
+    }
+
+    /// Links of a page as JSON: `[{"rect": [l, t, w, h], "uri": ".."} |
+    /// {"rect": [..], "page": n}]`, rects as page fractions.
+    #[wasm_bindgen(js_name = linksJson)]
+    pub fn links_json(&self, page: usize) -> String {
+        let mut out = String::from("[");
+        for (i, l) in self.pdf.links(page).iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let [x, y, w, h] = l.rect;
+            out.push_str(&format!("{{\"rect\":[{x},{y},{w},{h}],"));
+            match &l.target {
+                LinkTarget::Uri(uri) => {
+                    out.push_str("\"uri\":");
+                    string(&mut out, uri);
+                }
+                LinkTarget::Page(p) => out.push_str(&format!("\"page\":{p}")),
+            }
+            out.push('}');
+        }
+        out.push(']');
+        out
+    }
+
+    /// Comma-separated font families a page needs for fonts it does not
+    /// embed, found without rendering it.
+    #[wasm_bindgen(js_name = neededFonts)]
+    pub fn needed_fonts(&self, page: usize) -> String {
+        self.pdf
+            .needed_fonts(page)
+            .iter()
+            .map(|f| f.name())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
 /// RGBA8 pixels of a rendered page.
 #[wasm_bindgen]
 pub struct Rendered {
@@ -203,5 +299,24 @@ mod tests {
         let font = include_bytes!("../../fumi-pdf/tests/data/box.ttf");
         book.set_font("sans", font.to_vec().into()).unwrap();
         assert_eq!(book.render(0, 100, 100).unwrap().missing(), "");
+    }
+
+    #[test]
+    fn text_layer_json() {
+        let bytes = include_bytes!("../../fumi-pdf/tests/data/sample.pdf");
+        let book = PdfBook::open(bytes.to_vec().into()).unwrap();
+        let j = book.glyphs_json(0);
+        assert!(
+            j.starts_with(r#"{"text":["H","e","l","l","o"," ","c""#),
+            "{j}"
+        );
+        assert!(j.contains(r#""sep":"_____"#), "{j}");
+        let n = j.matches(',').count();
+        assert!(n > 10);
+        assert_eq!(book.glyph_rects(0).len() % 4, 0);
+        assert_eq!(book.span_text(0, 6, 8), "cat");
+        assert_eq!(book.span_rects(0, 6, 8).len(), 4);
+        assert_eq!(book.links_json(0), "[]");
+        assert_eq!(book.needed_fonts(0), "sans");
     }
 }
