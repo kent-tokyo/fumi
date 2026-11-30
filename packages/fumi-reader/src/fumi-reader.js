@@ -37,6 +37,7 @@
  */
 
 import { Controls } from "./ui.js";
+import { stringsOf, translator } from "./i18n.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -877,7 +878,6 @@ export class FumiReader extends HTMLElement {
     this.iframe = /** @type {HTMLIFrameElement} */ (root.querySelector("iframe"));
     this.status = /** @type {HTMLElement} */ (root.querySelector(".status"));
     this.pageBox = /** @type {HTMLElement} */ (root.querySelector(".page"));
-    this.tabIndex = 0;
     // Taps on the page margins, around the book's frame, turn pages too:
     // on a phone the edges of the screen are where the thumb goes.
     this.addEventListener("click", (e) => {
@@ -905,6 +905,15 @@ export class FumiReader extends HTMLElement {
   }
 
   connectedCallback() {
+    // Focusable for the keyboard. Set here, not in the constructor, so that
+    // document.createElement("fumi-reader") works (a new element must not
+    // have attributes).
+    if (!this.hasAttribute("tabindex")) this.tabIndex = 0;
+    // The footnote pop-up's labels, in the user's language.
+    const t = translator(stringsOf(this));
+    this.notePop.setAttribute("aria-label", t("Note"));
+    /** @type {HTMLElement} */ (this.notePop.querySelector(".go")).textContent = t("Go to note");
+    /** @type {HTMLElement} */ (this.notePop.querySelector(".close")).textContent = t("Close");
     if (this.hasAttribute("controls")) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
