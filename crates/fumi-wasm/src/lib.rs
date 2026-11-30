@@ -141,6 +141,18 @@ fn ranges_to(ranges: &[(u64, u64)]) -> Vec<f64> {
         .collect()
 }
 
+/// Finds the panels of a comic page from RGBA pixels (a downscaled copy is
+/// enough), in reading order (`rtl`: right to left within a row). Returns
+/// `[x0, y0, w0, h0, x1, …]` as fractions of the page, or nothing when the
+/// page is one panel.
+#[wasm_bindgen(js_name = detectPanels)]
+pub fn detect_panels(rgba: &[u8], width: usize, height: usize, rtl: bool) -> Vec<f32> {
+    fumi_core::panels::detect(rgba, width, height, rtl)
+        .iter()
+        .flat_map(|p| [p.x, p.y, p.w, p.h])
+        .collect()
+}
+
 /// Reads `[format, width, height]` from an image's leading bytes (64 KB is
 /// usually enough), or returns `None`.
 #[wasm_bindgen(js_name = imageSize)]

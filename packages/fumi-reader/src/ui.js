@@ -163,6 +163,7 @@ export class Controls {
   <label>Writing <select data-attr="writing-mode"><option value="">As the book</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></label>
   <label>Pages <select data-attr="spread"><option value="">Auto</option><option value="single">One page</option><option value="double">Two pages</option></select></label>
   <label class="shift" hidden>Page pairs <select data-shift><option value="">As the book</option><option value="1">Shifted by one</option></select></label>
+  <label class="panels" hidden><input type="checkbox" data-panels> Panel by panel</label>
   <label>Theme <select data-attr="theme"><option value="">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option><option value="auto">System</option></select></label>
   <label class="pdf-colors" hidden>PDF colors <select data-attr="pdf-colors"><option value="">Match theme</option><option value="original">Original</option></select></label>
   <label>Turn <select data-attr="animation"><option value="">Slide</option><option value="none">None</option></select></label>
@@ -230,6 +231,8 @@ export class Controls {
     }
     const shift = /** @type {HTMLSelectElement} */ ($("select[data-shift]"));
     shift.addEventListener("change", () => (reader.spreadShift = shift.value === "1"));
+    const panels = /** @type {HTMLInputElement} */ ($("input[data-panels]"));
+    panels.addEventListener("change", () => (reader.panelView = panels.checked));
     reader.addEventListener("fumi-load", () => this.#onLoad());
     reader.addEventListener("fumi-relocate", () => this.#onRelocate());
     reader.addEventListener("fumi-bookmarks", () => this.#renderMarks());
@@ -415,6 +418,7 @@ export class Controls {
     mark.setAttribute("aria-pressed", String(marked));
     mark.querySelector("svg")?.setAttribute("fill", marked ? "currentColor" : "none");
     /** @type {HTMLElement} */ (this.ui.querySelector(".settings .shift")).hidden = !r.canShiftSpreads;
+    /** @type {HTMLElement} */ (this.ui.querySelector(".settings .panels")).hidden = !r.canPanelView;
     const path = r.book.sections[r.location.section]?.path;
     let current = null;
     for (const b of this.ui.querySelectorAll(".toc button")) {
@@ -774,6 +778,7 @@ export class Controls {
     }
     /** @type {HTMLElement} */ (this.ui.querySelector(".size")).textContent = `${this.#fontSize()}%`;
     /** @type {HTMLSelectElement} */ (this.ui.querySelector("select[data-shift]")).value = this.reader.spreadShift ? "1" : "";
+    /** @type {HTMLInputElement} */ (this.ui.querySelector("input[data-panels]")).checked = this.reader.panelView;
   }
 
   #fontSize() {

@@ -1505,6 +1505,57 @@ const settle = () => page.waitForTimeout(600);
   check("opds load errors are shown", /Could not load the catalog: not an OPDS feed/.test(bad), bad);
 }
 
+// 22e. Panel view: comic pages zoom panel by panel, in reading order.
+{
+  await open("panels.cbz");
+  const state = () => reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return { zoom: Math.round(r.zoom * 100) / 100, page: r.location.section ?? r.location.page, can: r.canPanelView };
+  });
+  const found = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("spread", "single");
+    await new Promise((res) => setTimeout(res, 200));
+    return r.panels(0);
+  });
+  // Right to left: the wide panel, then the right one, then the left one.
+  const order = found.map((p) => `${Math.round(p.x * 100)},${Math.round(p.y * 100)}`).join(" ");
+  check("panels detected in right-to-left order", found.length === 3 && found[1].x > found[2].x && found[0].w > 0.8, order);
+  const steps = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.panelView = true;
+    const seen = [];
+    r.addEventListener("fumi-panel", (e) => seen.push(e.detail.panel));
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      await r.next();
+      await new Promise((res) => setTimeout(res, 450));
+      const box = r.shadowRoot.querySelector(".spread").getBoundingClientRect();
+      const host = r.getBoundingClientRect();
+      out.push({ zoom: Math.round(r.zoom * 100) / 100, section: r.location.section, wide: Math.round(box.width / host.width * 10) / 10 });
+    }
+    return { out, seen };
+  });
+  const [a, b, c, d] = steps.out;
+  check("panel view zooms into each panel, then turns the page", a.zoom > 1 && b.zoom > 1 && c.zoom > 1 && d.zoom === 1 && d.section === 1 && steps.seen.join() === "0,1,2", JSON.stringify(steps));
+  const back = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    await r.prev();
+    await new Promise((res) => setTimeout(res, 300));
+    const s1 = { zoom: r.zoom, section: r.location.section };
+    r.panelView = false;
+    await r.next();
+    await new Promise((res) => setTimeout(res, 300));
+    return { s1, s2: { zoom: r.zoom, section: r.location.section } };
+  });
+  check("panel view goes back a page whole, and turns off", back.s1.zoom === 1 && back.s1.section === 0 && back.s2.zoom === 1 && back.s2.section === 1, JSON.stringify(back));
+  const ui = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    return !r.shadowRoot.querySelector(".settings .panels")?.hidden;
+  });
+  check("settings offer panel view for comics", ui);
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {
