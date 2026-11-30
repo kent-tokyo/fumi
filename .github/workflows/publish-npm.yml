@@ -61,4 +61,10 @@ jobs:
           rm pack.txt
       - name: Publish
         working-directory: packages/fumi-reader
-        run: npm publish --provenance --access public
+        run: |
+          v=$(node -p 'require("./package.json").version')
+          if npm view "fumi-reader@$v" version >/dev/null 2>&1; then
+            echo "fumi-reader@$v is already on npm; nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm publish --provenance --access public
