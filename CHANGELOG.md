@@ -4,10 +4,15 @@ All notable changes to fumi are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 aims to follow [Semantic Versioning](https://semver.org/) once released.
 
-Nothing has been published to crates.io or npm yet; every crate and the
-`fumi-reader` package are at `0.0.1` in the repository.
+The `fumi-reader` npm package is versioned on its own (tags
+`fumi-reader-vX.Y.Z`). Nothing has been published to crates.io yet; every
+crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
+
+## [fumi-reader 0.1.0] - 2026-11-30
+
+First release of `fumi-reader` on npm, with everything below.
 
 ### Added
 
@@ -190,7 +195,8 @@ Nothing has been published to crates.io or npm yet; every crate and the
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/commits/main
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.0...HEAD
+[fumi-reader 0.1.0]: https://github.com/kent-tokyo/fumi/commits/fumi-reader-v0.1.0
 [#2]: https://github.com/kent-tokyo/fumi/pull/2
 [#3]: https://github.com/kent-tokyo/fumi/pull/3
 [#4]: https://github.com/kent-tokyo/fumi/pull/4

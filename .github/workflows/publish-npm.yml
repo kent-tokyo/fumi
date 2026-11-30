@@ -1,0 +1,64 @@
+name: Publish to npm
+
+# Publishes packages/fumi-reader when a tag such as fumi-reader-v0.1.1 is
+# pushed. Uses npm trusted publishing (OIDC): no npm token is stored, and npm
+# attaches a provenance attestation automatically. The trusted publisher on
+# npmjs.com must name this repository and this file (publish-npm.yml).
+
+on:
+  push:
+    tags: ["fumi-reader-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches package.json version
+        run: |
+          want="fumi-reader-v$(node -p 'require("./packages/fumi-reader/package.json").version')"
+          test "$GITHUB_REF_NAME" = "$want" || { echo "tag $GITHUB_REF_NAME != $want"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli matching Cargo.lock
+        run: |
+          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "WASM_BINDGEN_VERSION=$v" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - run: npm install -g npm@11
+      - name: Build the web component
+        run: packages/fumi-reader/scripts/build.sh
+      - name: Check the package contents
+        working-directory: packages/fumi-reader
+        run: |
+          npm pack --dry-run 2>&1 | tee pack.txt
+          for f in fumi-reader.js fumi-catalog.js worker.js \
+                   wasm/fumi_wasm_bg.wasm wasm/fumi_pdf_wasm_bg.wasm \
+                   wasm/fumi_archive_wasm_bg.wasm wasm/fumi_convert_wasm_bg.wasm; do
+            grep -q "dist/$f" pack.txt || { echo "missing dist/$f"; exit 1; }
+          done
+          rm pack.txt
+      - name: Publish
+        working-directory: packages/fumi-reader
+        run: npm publish --provenance --access public

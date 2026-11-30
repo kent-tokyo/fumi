@@ -2,8 +2,12 @@
 
 `<fumi-reader>`: a fast, embeddable e-book reader web component with
 first-class CJK typography (vertical writing, ruby, right-to-left books).
-Parsing runs in Rust compiled to WebAssembly, in a worker. Not published to
-npm yet; see the [repository README](../../README.md).
+Parsing runs in Rust compiled to WebAssembly, in a worker. Source, the Rust
+crates and the changelog: [github.com/kent-tokyo/fumi](https://github.com/kent-tokyo/fumi).
+
+```sh
+npm install fumi-reader
+```
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader/dist/fumi-reader.js"></script>
