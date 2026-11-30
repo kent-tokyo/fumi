@@ -1,0 +1,23 @@
+[package]
+name = "fumi-legacy-wasm"
+description = "WebAssembly converters for older e-book formats (CHM, UMD, PalmDOC, zTXT, TCR) for the fumi reader, loaded only when such a book is opened."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["chm", "umd", "palmdoc", "ebook", "wasm"]
+categories = ["parser-implementations", "wasm"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-legacy.workspace = true
+wasm-bindgen = "0.2"

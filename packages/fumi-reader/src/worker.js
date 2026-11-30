@@ -64,6 +64,31 @@ function loadText() {
   return textModule;
 }
 
+/**
+ * Older formats (CHM, UMD, PalmDOC, zTXT, TCR), in their own WASM module.
+ * @type {Promise<typeof import("./wasm/fumi_legacy_wasm.js")> | null}
+ */
+let legacyModule = null;
+
+function loadLegacy() {
+  legacyModule ??= import("./wasm/fumi_legacy_wasm.js").then(async (m) => {
+    await m.default({ module_or_path: new URL("./wasm/fumi_legacy_wasm_bg.wasm", import.meta.url) });
+    return m;
+  });
+  return legacyModule;
+}
+
+/** Lets the converters decode text in legacy code pages (GBK, Big5, Shift_JIS…). */
+function setDecoder() {
+  /** @type {any} */ (globalThis).fumiDecode ??= (/** @type {string} */ label, /** @type {Uint8Array} */ bytes) => {
+    try {
+      return new TextDecoder(label).decode(bytes);
+    } catch {
+      return new TextDecoder("windows-1252").decode(bytes);
+    }
+  };
+}
+
 function loadConvert() {
   convertModule ??= import("./wasm/fumi_convert_wasm.js").then(async (m) => {
     await m.default({ module_or_path: new URL("./wasm/fumi_convert_wasm_bg.wasm", import.meta.url) });
@@ -474,18 +499,31 @@ const handlers = {
       const id = fingerprint(data);
       const m = await loadConvert();
       if (kind === "rtf") {
-        // RTF text in legacy code pages (GBK, Big5, Shift_JIS…).
-        /** @type {any} */ (globalThis).fumiDecode ??= (/** @type {string} */ label, /** @type {Uint8Array} */ bytes) => {
-          try {
-            return new TextDecoder(label).decode(bytes);
-          } catch {
-            return new TextDecoder("windows-1252").decode(bytes);
-          }
-        };
+        setDecoder();
         book = Book.openEpub(m.rtfToEpub(data));
       } else {
         book = Book.openEpub(kind === "docx" ? m.docxToEpub(data) : m.odtToEpub(data));
       }
+      return { id, ...metadata(book), format: kind };
+    } else if (kind === "chm" || kind === "umd") {
+      // Compiled HTML help and UMD books, converted to an EPUB.
+      const id = fingerprint(data);
+      const m = await loadLegacy();
+      setDecoder();
+      book = Book.openEpub(kind === "chm" ? m.chmToEpub(data) : m.umdToEpub(data));
+      return { id, ...metadata(book), format: kind };
+    } else if (kind === "palmdoc" || kind === "tcr") {
+      // Plain text in a Palm database or TCR file: read like a text file.
+      const id = fingerprint(data);
+      const legacy = await loadLegacy();
+      const text = decodeText(legacy.legacyText(data));
+      if (isJapanese(text)) {
+        book = Book.openAozora(text, undefined);
+        return { id, ...metadata(book), format: kind };
+      }
+      const title = kind === "palmdoc" ? decodeText(legacy.pdbName(data)).trim() : "";
+      const m = await loadText();
+      book = Book.openEpub(m.textToEpub(text, title ? `${title}.pdb` : name));
       return { id, ...metadata(book), format: kind };
     } else if (kind === "mobi" || kind === "azw3" || kind === "azw") {
       const id = fingerprint(data);

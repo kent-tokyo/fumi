@@ -494,3 +494,86 @@ rtf = ("{\\rtf1\\ansi\\ansicpg936\\deff0{\\fonttbl{\\f0\\fnil\\fcharset134 SimSu
        "{\\pard\\s1 " + "".join(f"\\'{b:02x}" for b in "第一回".encode("gbk")) + "\\par}\n"
        + ("\\pard " + gbk_hex + " \\b bold\\b0\\par\n") * 20 + "}")
 (out / "sanguo.rtf").write_bytes(rtf.encode("ascii"))
+
+# Older formats: PalmDOC, TCR, UMD and CHM (uncompressed section only; the
+# LZX path is covered by the Rust tests).
+expectations = "CHAPTER I\n\n" + ("My father's family name being Pirrip, and my Christian name Philip,\n"
+                "my infant tongue could make of both names nothing longer or more explicit\n"
+                "than Pip. So, I called myself Pip, and came to be called Pip. Caf\xe9.\n\n") * 6
+expectations += "CHAPTER II\n\n" + ("My sister, Mrs. Joe Gargery, was more than twenty years older than I,\n"
+                 "and had established a great reputation with herself and the neighbours\n"
+                 "because she had brought me up by hand.\n\n") * 6
+pd_text = expectations.encode("cp1252")
+pd_head = struct.pack(">HHLHHL", 1, 0, len(pd_text), 1, 4096, 0)
+pd = bytearray(palmdb(b"TEXtREAd", [pd_head, pd_text]))
+pd[:32] = b"Great Expectations".ljust(32, b"\0")
+(out / "expectations.pdb").write_bytes(bytes(pd))
+
+tcr_dict = [bytes([i]) for i in range(256)]
+tcr_dict[0x80] = b"the "
+tcr_body = ("THE FOX AND \x80GRAPES\n\nA hungry fox saw some grapes hanging from \x80vine.\n" * 8).encode("latin-1")
+(out / "fables.tcr").write_bytes(b"!!8-Bit!!" + b"".join(bytes([len(d)]) + d for d in tcr_dict) + tcr_body)
+
+def u16(s):
+    return s.encode("utf-16-le")
+def umd_chunk(cid, data):
+    return b"#" + struct.pack("<HBB", cid, 0, 5 + len(data)) + data
+def umd_block(check, data):
+    return b"$" + struct.pack("<LL", check, 9 + len(data)) + data
+umd_chapters = [("第一回", "话说天下大势，分久必合，合久必分。" * 20), ("第二回", "且说董卓字仲颖，陇西临洮人也。" * 20)]
+umd_text, umd_offsets = "", []
+for t, body in umd_chapters:
+    umd_offsets.append(len(u16(umd_text)))
+    umd_text += t + " 　　" + body + " "
+umd_raw = u16(umd_text)
+umd_titles = b"".join(bytes([len(u16(t))]) + u16(t) for t, _ in umd_chapters)
+umd = (bytes([0x89, 0x9B, 0x9A, 0xDE]) + umd_chunk(1, b"\x01\0\0") + umd_chunk(2, u16("三国演义"))
+       + umd_chunk(3, u16("罗贯中")) + umd_chunk(0x0B, struct.pack("<L", len(umd_raw)))
+       + umd_chunk(0x83, struct.pack("<L", 0x3001)) + umd_block(0x3001, b"".join(struct.pack("<L", o) for o in umd_offsets))
+       + umd_chunk(0x84, struct.pack("<L", 0x3002)) + umd_block(0x3002, umd_titles)
+       + umd_block(0x2001, zlib.compress(umd_raw))
+       + umd_chunk(0x81, struct.pack("<L", 0x3003)) + umd_block(0x3003, struct.pack("<L", 0x2001)))
+umd += umd_chunk(0x0C, struct.pack("<L", len(umd) + 9))
+(out / "sanguo.umd").write_bytes(umd)
+
+def encint(v):
+    groups = [v & 0x7F]
+    v >>= 7
+    while v:
+        groups.append((v & 0x7F) | 0x80)
+        v >>= 7
+    return bytes(reversed(groups))
+def chm_file(files, lcid):
+    section0, listing = b"", b""
+    for name, data in files:
+        n = name.encode()
+        listing += encint(len(n)) + n + encint(0) + encint(len(section0)) + encint(len(data))
+        section0 += data
+    chunk = 0x1000
+    pmgl = (b"PMGL" + struct.pack("<LLll", chunk - 0x14 - len(listing), 0, -1, -1) + listing).ljust(chunk, b"\0")
+    itsp = (b"ITSP" + struct.pack("<LLLLLLlLLlL", 1, 0x54, 0x0A, chunk, 2, 1, -1, 0, 0, -1, 1)).ljust(0x54, b"\0")
+    dir_len = len(itsp) + len(pmgl)
+    itsf = (b"ITSF" + struct.pack("<LLLLL", 3, 0x60, 1, 0, lcid)).ljust(0x38, b"\0")
+    itsf += struct.pack("<QQQQQ", 0x60, 0, 0x60, dir_len, 0x60 + dir_len)
+    return itsf + itsp + pmgl + section0
+def chm_system(entries):
+    out_ = struct.pack("<L", 3)
+    for code, data in entries:
+        data += b"\0"
+        out_ += struct.pack("<HH", code, len(data)) + data
+    return out_
+chm_page = lambda title, body: (
+    "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=gb2312\">"
+    f"<title>{title}</title><link rel=\"stylesheet\" href=\"style.css\"></head><body><h1>{title}</h1>{body}</body></html>").encode("gbk")
+chm_hhc = """<html><body><ul>
+<li><object type="text/sitemap"><param name="Name" value="第一章"><param name="Local" value="html/one.htm"></object>
+<li><object type="text/sitemap"><param name="Name" value="第二章"><param name="Local" value="html/two.htm"></object>
+</ul></body></html>""".encode("gbk")
+(out / "guide.chm").write_bytes(chm_file([
+    ("/#SYSTEM", chm_system([(0, b"toc.hhc"), (2, b"html/one.htm"), (3, "帮助手册".encode("gbk"))])),
+    ("/toc.hhc", chm_hhc),
+    ("/html/one.htm", chm_page("第一章", "<p>这是第一章的内容。</p><p><img src=\"pic.png\" alt=\"图\"></p>" * 10)),
+    ("/html/two.htm", chm_page("第二章", "<p>这是第二章的内容。</p>" * 10)),
+    ("/html/style.css", b"h1 { color: rgb(200, 0, 0); }"),
+    ("/html/pic.png", png(30, 30, (200, 60, 60))),
+], 0x0804))

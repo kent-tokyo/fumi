@@ -48,6 +48,15 @@ pub fn is_mobi(bytes: &[u8]) -> bool {
     matches!(bytes.get(60..68), Some(b"BOOKMOBI") | Some(b"TEXtREAd"))
 }
 
+/// Decompresses one PalmDOC (LZ77) compressed record, as used by plain
+/// PalmDOC (`TEXtREAd`) e-books.
+#[must_use]
+pub fn palmdoc_decompress(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() * 2);
+    text::palmdoc(data, &mut out);
+    out
+}
+
 /// The PalmDB records of a file.
 fn records(bytes: &[u8]) -> Result<Vec<&[u8]>, Error> {
     if !is_mobi(bytes) {

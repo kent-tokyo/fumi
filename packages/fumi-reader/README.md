@@ -59,8 +59,13 @@ Supported now:
   and vertical writing (Word `tbRl` sections, ODT `tb-rl` pages) are kept;
   RTF text in legacy code pages (GBK, Big5, Shift_JIS…) is decoded.
   Converted by the module that converts FB2 and MOBI
-- Plain text, HTML and Markdown are converted to EPUB by the module that
-  converts FB2 and MOBI, fetched only when one is opened
+- Older formats, converted by a module fetched only when one is opened:
+  CHM (compiled HTML help: its pages, images and styles, in the order and
+  with the contents of its table of contents, legacy encodings decoded), UMD
+  (Chinese mobile books: title, author, chapters and cover), and the text of
+  PalmDOC / zTXT `.pdb` books and TCR files, read like a plain text file
+- Plain text, HTML and Markdown are converted to EPUB by a module of their
+  own, fetched only when one is opened
 - Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
   and CB7 (7z, decoded by a separate WASM module fetched only when one is
   opened), or a folder of image files. Pages are in natural order (`p2` before `p10`); the
@@ -123,7 +128,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "docx" | "odt" | "rtf" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "docx" | "odt" | "rtf" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }
