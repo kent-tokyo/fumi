@@ -118,9 +118,10 @@ for (const [name, lang] of [
       const range = doc.createRange();
       range.selectNodeContents(base);
       const b = range.getBoundingClientRect();
-      return { rt: Math.round(rt.left), base: Math.round(b.right) };
+      // Centres: engines differ in how far the text boxes' leading overlaps.
+      return { rt: Math.round(rt.left + rt.width / 2), base: Math.round(b.left + b.width / 2), half: Math.round(b.width / 2) };
     });
-    check(`${name}: ruby to the right of the base`, ruby.rt >= ruby.base - 1, JSON.stringify(ruby));
+    check(`${name}: ruby to the right of the base`, ruby.rt > ruby.base + ruby.half / 2, JSON.stringify(ruby));
     // nav-activation: a TOC link to a fragment deep in the chapter shows it.
     await page.evaluate((h) => document.querySelector("fumi-reader").goTo(h), meta.toc[1].href);
     await page.waitForTimeout(200);
