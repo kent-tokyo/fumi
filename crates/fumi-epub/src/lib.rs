@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod nav;
+mod obfuscation;
 mod opf;
 mod path;
 pub mod smil;
@@ -25,6 +26,7 @@ use std::fmt;
 use fumi_core::PageProgression;
 use fumi_core::zip::{ZipArchive, ZipError};
 
+pub use obfuscation::Algorithm as Obfuscation;
 pub use path::resolve;
 
 /// Errors from [`Epub::open`] and [`Epub::read`].
@@ -69,6 +71,41 @@ pub struct Metadata {
     pub identifier: String,
     /// `primary-writing-mode` meta (e.g. `vertical-rl`), when declared.
     pub primary_writing_mode: Option<String>,
+}
+
+/// `rendition:spread`: when fixed-layout pages are shown two at a time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Spread {
+    /// `auto` (the default): the reading system decides.
+    #[default]
+    Auto,
+    /// `none`: always one page at a time.
+    None,
+    /// `landscape`: two pages in landscape orientation only.
+    Landscape,
+    /// `both` (and the deprecated `portrait`): two pages in either orientation.
+    Both,
+}
+
+impl Spread {
+    fn from_property(value: &str) -> Self {
+        match value.trim() {
+            "none" => Self::None,
+            "landscape" => Self::Landscape,
+            "both" | "portrait" => Self::Both,
+            _ => Self::Auto,
+        }
+    }
+
+    /// The property value (`auto`, `none`, `landscape`, `both`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::None => "none",
+            Self::Landscape => "landscape",
+            Self::Both => "both",
+        }
+    }
 }
 
 /// A resource listed in the manifest.
@@ -146,6 +183,8 @@ pub struct Package {
     /// Whether the whole book is fixed-layout (`rendition:layout` =
     /// `pre-paginated`).
     pub fixed_layout: bool,
+    /// `rendition:spread`.
+    pub spread: Spread,
     /// Index into [`Package::manifest`] of the cover image.
     pub cover_image: Option<usize>,
     /// Table of contents.
@@ -158,6 +197,8 @@ pub struct Epub<D> {
     archive: ZipArchive<D>,
     /// The parsed package.
     pub package: Package,
+    /// Obfuscated fonts (from `META-INF/encryption.xml`) with their keys.
+    obfuscated: Vec<(String, Obfuscation, Vec<u8>)>,
 }
 
 impl<D: AsRef<[u8]>> Epub<D> {
@@ -209,12 +250,26 @@ impl<D: AsRef<[u8]>> Epub<D> {
         {
             package.toc = nav::parse_ncx(&text, &item.path);
         }
+        let obfuscated = match archive.read_to_string("META-INF/encryption.xml") {
+            Ok(xml) => obfuscation::parse(&xml)
+                .into_iter()
+                .map(|(path, alg)| {
+                    let key = obfuscation::key(alg, &package.metadata.identifier);
+                    (path, alg, key)
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
         let missing = archive.take_missing();
         if !missing.is_empty() {
             return Err(Error::Zip(ZipError::Missing(missing)));
         }
 
-        Ok(Self { archive, package })
+        Ok(Self {
+            archive,
+            package,
+            obfuscated,
+        })
     }
 
     /// The underlying archive.
@@ -227,9 +282,26 @@ impl<D: AsRef<[u8]>> Epub<D> {
         &mut self.archive
     }
 
-    /// Reads a resource by its full path inside the container.
+    /// Reads a resource by its full path inside the container. Obfuscated
+    /// fonts are returned de-obfuscated.
     pub fn read(&self, path: &str) -> Result<Cow<'_, [u8]>, Error> {
-        Ok(self.archive.read(path)?)
+        let data = self.archive.read(path)?;
+        match self.obfuscated.iter().find(|(p, ..)| p == path) {
+            Some((_, alg, key)) => {
+                let mut data = data.into_owned();
+                obfuscation::deobfuscate(&mut data, *alg, key);
+                Ok(Cow::Owned(data))
+            }
+            None => Ok(data),
+        }
+    }
+
+    /// How the resource at `path` is obfuscated, if it is.
+    pub fn obfuscation(&self, path: &str) -> Option<Obfuscation> {
+        self.obfuscated
+            .iter()
+            .find(|(p, ..)| p == path)
+            .map(|&(_, alg, _)| alg)
     }
 
     /// Reads the content document of spine item `index`.
@@ -267,23 +339,53 @@ impl<D: AsRef<[u8]>> Epub<D> {
     }
 
     /// Effective page progression: the declared direction, else right-to-left
-    /// for books whose primary writing mode is `vertical-rl`, else
-    /// left-to-right.
+    /// for books whose primary writing mode is `vertical-rl` and for books in
+    /// a right-to-left script (Arabic, Hebrew, Persian…), else left-to-right.
     pub fn page_progression(&self) -> PageProgression {
         if let Some(p) = self.package.page_progression {
             return p;
         }
         let m = &self.package.metadata;
-        let vertical = m
+        let vertical_rl = m
             .primary_writing_mode
             .as_deref()
-            .is_some_and(|w| w.starts_with("vertical"));
-        if vertical && m.language.starts_with("ja") {
+            .is_some_and(|w| w.trim() == "vertical-rl");
+        if vertical_rl || rtl_language(&m.language) {
             PageProgression::Rtl
         } else {
             PageProgression::Ltr
         }
     }
+}
+
+/// Whether a BCP 47 language tag is written right to left.
+fn rtl_language(tag: &str) -> bool {
+    let tag = tag.trim().to_ascii_lowercase();
+    let mut parts = tag.split(['-', '_']);
+    let lang = parts.next().unwrap_or("");
+    // An explicit script subtag wins (az-Arab, pa-Arab, uz-Latn…).
+    if let Some(script) = parts.find(|p| p.len() == 4) {
+        return matches!(
+            script,
+            "arab" | "hebr" | "syrc" | "thaa" | "nkoo" | "adlm" | "rohg"
+        );
+    }
+    matches!(
+        lang,
+        "ar" | "arc"
+            | "ckb"
+            | "dv"
+            | "fa"
+            | "he"
+            | "iw"
+            | "ku"
+            | "ps"
+            | "sd"
+            | "syr"
+            | "ug"
+            | "ur"
+            | "yi"
+    )
 }
 
 #[cfg(test)]

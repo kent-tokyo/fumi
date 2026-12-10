@@ -39,6 +39,7 @@
 import { Controls } from "./ui.js";
 import { stringsOf, translator } from "./i18n.js";
 import { langAt, voiceFor } from "./speech.js";
+import { epubCss } from "./epub-css.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -1740,6 +1741,11 @@ export class FumiReader extends HTMLElement {
       if (el.hasAttributeNS(XLINK_NS, "href")) rewrite(el, "href", XLINK_NS);
       else rewrite(el, "href");
     }
+    for (const el of doc.querySelectorAll("[style]")) {
+      const css = el.getAttribute("style") || "";
+      const fixed = epubCss(css);
+      if (fixed !== css) el.setAttribute("style", fixed);
+    }
     for (const el of doc.getElementsByTagName("style")) {
       const css = el.textContent || "";
       jobs.push(this.#rewriteCss(css, path).then((c) => void (el.textContent = c)));
@@ -1794,6 +1800,7 @@ export class FumiReader extends HTMLElement {
 
   /** @param {string} css @param {string} base */
   async #rewriteCss(css, base) {
+    css = epubCss(css);
     /** @type {Map<string, string>} */
     const found = new Map();
     for (const m of css.matchAll(CSS_URL)) {
@@ -2559,7 +2566,13 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   #wantsDouble() {
     const mode = this.getAttribute("spread") || "auto";
     if (mode !== "auto") return mode === "double";
+    // The book's own rendition:spread: "none" keeps one page, "both" pairs
+    // pages in portrait too (unless the reader is phone-narrow), "landscape"
+    // and "auto" pair them in landscape.
+    const book = this.#book?.spread;
+    if (book === "none") return false;
     const r = this.getBoundingClientRect();
+    if (book === "both" && r.width >= 480) return true;
     return r.width > r.height;
   }
 

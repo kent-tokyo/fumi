@@ -4,7 +4,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::xml::{attr, local, push_ref};
-use crate::{Error, ManifestItem, Metadata, Package, PageSpread, SpineItem, resolve};
+use crate::{Error, ManifestItem, Metadata, Package, PageSpread, SpineItem, Spread, resolve};
 use fumi_core::PageProgression;
 
 /// Finds the first `<rootfile full-path>` in `META-INF/container.xml`.
@@ -34,6 +34,7 @@ enum Field {
     Language,
     Identifier,
     Layout,
+    Spread,
 }
 
 struct RawItemref {
@@ -99,8 +100,12 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                             }
                             _ => {}
                         }
-                        if attr(e, "property").as_deref() == Some("rendition:layout") && !empty {
-                            field = Field::Layout;
+                        if !empty {
+                            match attr(e, "property").as_deref() {
+                                Some("rendition:layout") => field = Field::Layout,
+                                Some("rendition:spread") => field = Field::Spread,
+                                _ => {}
+                            }
                         }
                     }
                     b"item" => {
@@ -127,7 +132,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                     }),
                     _ => {}
                 }
-                if empty && field != Field::Layout {
+                if empty && !matches!(field, Field::Layout | Field::Spread) {
                     field = Field::None;
                 }
                 text.clear();
@@ -148,6 +153,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                     Field::Language if meta.language.is_empty() => meta.language = value,
                     Field::Identifier => identifiers.push((field_id.take(), value)),
                     Field::Layout => pkg.fixed_layout = value == "pre-paginated",
+                    Field::Spread => pkg.spread = Spread::from_property(&value),
                     _ => {}
                 }
                 field = Field::None;
