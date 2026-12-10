@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>fumi range benchmark</title>
+<style>html, body { margin: 0; height: 100%; } fumi-reader { display: block; height: 100vh; }</style>
+<script type="module">
+import "../../dist/fumi-reader.js";
+
+const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+/** Waits until the first page is on screen: text laid out, images decoded, PDF drawn. */
+async function shown(r) {
+  const root = r.shadowRoot;
+  for (let i = 0; i < 1500; i++) {
+    if (!r.book.fixedLayout) return true;
+    if (r.book.format === "pdf") {
+      if (root.querySelector(".spread > .pdf-page:not(.pending)")) return true;
+    } else {
+      const imgs = [...root.querySelectorAll(".spread img")];
+      if (imgs.length) {
+        await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+        return imgs.every((img) => img.naturalWidth > 0);
+      }
+    }
+    await frame();
+  }
+  return false;
+}
+
+window.measure = async (src, partial) => {
+  const r = document.createElement("fumi-reader");
+  r.setAttribute("no-persist", "");
+  document.body.append(r);
+  const t0 = performance.now();
+  await r.open(src, { partial });
+  const ok = await shown(r);
+  await frame();
+  const ms = performance.now() - t0;
+  return { ms, shown: ok, partial: Boolean(r.book.partial), sections: r.book.sections.length, direction: r.book.direction };
+};
+window.ready = customElements.whenDefined("fumi-reader");
+</script>
+</html>

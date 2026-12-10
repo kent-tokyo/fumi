@@ -10,6 +10,22 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- TypeScript types for `fumi-reader` and `fumi-reader/catalog`
+  (`dist/*.d.ts`, through `types` and the `exports` conditions): `open()`
+  and its options, the book, locations and positions, search hits,
+  bookmarks, highlights, storage, every `fumi-*` event's `detail`
+  (`addEventListener("fumi-relocate", e => e.detail.section)`), and the
+  attributes, with the CJK settings spelled out (`WritingMode`,
+  `PageDirection`, fonts, `ui-lang`). `document.createElement("fumi-reader")`
+  is typed as `FumiReader`. CI type-checks an embedding with TypeScript 5.9
+  and 7.
+- A benchmark of large books from a URL (`test/bench/`): vertical Japanese
+  and Traditional Chinese EPUB, a right-to-left manga CBZ, a PDF and a
+  horizontal English EPUB of 18–28 MiB, each read in parts and whole, with
+  the bytes fetched before the first page, p50 / p95 time and peak memory.
+
 ### Fixed
 
 - Read-aloud picks its voice per passage: a `lang` / `xml:lang` on the text
