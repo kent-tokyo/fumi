@@ -1789,6 +1789,28 @@ const settle = () => page.waitForTimeout(600);
   check("labels follow ui-lang (ja, zh-Hans, zh-Hant, ko, en)", JSON.stringify(labels) === JSON.stringify(want), JSON.stringify(labels));
 }
 
+// The published types (dist/*.d.ts) name only members the elements have.
+{
+  const members = async (file, cls) => {
+    const dts = await fs.readFile(path.join(pkg, "dist", file), "utf8");
+    const body = dts.slice(dts.indexOf(`export class ${cls} extends HTMLElement {`), dts.indexOf("\n}\n", dts.indexOf(`export class ${cls}`)));
+    return [...new Set([...body.matchAll(/^ {2}(?:static |readonly )*(\w+)[?]?[(:<]/gm)].map((m) => m[1]))];
+  };
+  await page.goto(`${base}/demo/catalog.html`);
+  const missing = await page.evaluate(
+    ([reader, catalog]) => {
+      const gone = (tag, names) => {
+        const C = customElements.get(tag);
+        const el = document.createElement(tag);
+        return names.filter((n) => !(n in el) && !(n in C)).map((n) => `${tag}.${n}`);
+      };
+      return [...gone("fumi-reader", reader), ...gone("fumi-catalog", catalog)];
+    },
+    [await members("fumi-reader.d.ts", "FumiReader"), await members("fumi-catalog.d.ts", "FumiCatalog")],
+  );
+  check("typed members exist on the elements", missing.length === 0, missing.join(", "));
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

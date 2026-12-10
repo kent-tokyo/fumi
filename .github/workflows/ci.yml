@@ -88,6 +88,10 @@ jobs:
         run: node --test test/speech.test.mjs
       - name: Build the web component
         run: packages/fumi-reader/scripts/build.sh
+      - name: TypeScript embedding type-checks (TypeScript 5.9 and 7)
+        run: |
+          packages/fumi-reader/test/types/check.sh 5.9.3
+          packages/fumi-reader/test/types/check.sh 7.0.2
       - name: Browser tests (Chromium)
         working-directory: packages/fumi-reader
         run: |
@@ -101,6 +105,11 @@ jobs:
         run: |
           node test/mobile.mjs chromium
           node test/mobile.mjs webkit
+      - name: Large books in parts (bytes before the first page, p50/p95, peak memory)
+        working-directory: packages/fumi-reader
+        run: |
+          python3 test/bench/make_large.py
+          node test/bench/range.mjs --runs 10
 
       - name: Benchmarks compile and run once
         run: cargo bench --workspace --benches -- --test

@@ -179,6 +179,23 @@ reader.speaking;
 reader.stopSpeaking();
 ```
 
+### TypeScript
+
+The package ships its types (`fumi-reader` and `fumi-reader/catalog`), so
+the element, the API above and every event's `detail` are typed:
+
+```ts
+import "fumi-reader";
+import type { FumiReaderAttributes, Position } from "fumi-reader";
+
+const reader = document.createElement("fumi-reader"); // FumiReader
+const cjk: FumiReaderAttributes = { "writing-mode": "vertical", direction: "rtl", "font-family": "serif", "ui-lang": "ja" };
+for (const [name, value] of Object.entries(cjk)) reader.setAttribute(name, String(value));
+reader.addEventListener("fumi-relocate", (e) => console.log(e.detail.section, e.detail.page));
+await reader.open("/books/neko.zip");
+const saved: Position | null = reader.position;
+```
+
 Events: `fumi-load` (book opened), `fumi-relocate` (page shown, detail is
 the location), `fumi-bookmarks` (bookmarks changed, detail is the list),
 `fumi-highlights` (highlights changed, detail is the list),
