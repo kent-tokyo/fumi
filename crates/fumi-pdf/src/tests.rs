@@ -234,7 +234,23 @@ fn read_in_parts() {
     assert!(pdf.is_sparse() && !full.is_sparse());
     assert!(rounds >= 2, "{rounds}");
     assert_eq!(pdf.page_count(), 3);
+    // Only the first page's boxes are read when opening; it stands in
+    // for the others until their sizes are read.
+    assert_eq!(pdf.page_size(0), full.page_size(0));
+    assert_eq!(pdf.page_size(2), full.page_size(0));
+    assert_ne!(full.page_size(2), full.page_size(0));
+    assert_eq!(full.sizes_unknown(), 0);
+    assert_eq!(full.load_sizes(10), 0);
+    assert_eq!(pdf.sizes_unknown(), 2);
+    assert_eq!(complete(&pdf, bytes, |p| p.load_sizes(1)), 1);
+    assert_eq!(pdf.page_size(1), full.page_size(1));
+    assert_eq!(complete(&pdf, bytes, |p| p.load_sizes(10)), 0);
     assert_eq!(pdf.page_size(2), full.page_size(2));
+    // Loading a page reads its size too.
+    let (pdf2, _) = open_in_parts(bytes);
+    complete(&pdf2, bytes, |p| p.text(2));
+    assert_eq!(pdf2.page_size(2), full.page_size(2));
+    assert_eq!(pdf2.sizes_unknown(), 1);
     assert_eq!(complete(&pdf, bytes, |p| p.text(1)), full.text(1));
     assert_eq!(
         complete(&pdf, bytes, |p| p.outline().to_vec()),

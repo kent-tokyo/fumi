@@ -10,6 +10,26 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- A PDF read in parts opens after reading only the first page's boxes: the
+  other pages take its size until theirs are read, in the background after
+  the first page is shown (or when the page is shown), and the book is laid
+  out again if any differs. Opening the 200-page benchmark PDF with 20 ms
+  latency takes 3 requests and about 0.16 s instead of 202 requests and
+  4.6 s.
+- Range requests skip the browser's HTTP cache, which in Chromium let only
+  one request for a URL run at a time, and never fetch bytes the reader
+  already holds. Comic pages are first read 16 KiB deep for their sizes
+  (64 KiB only when that is not enough). The right-to-left manga CBZ of the
+  benchmark opens in parts in about 0.3 s instead of 1.0 s, fetching 1.4 MiB
+  instead of 3.3 MiB (20 ms latency).
+- harumi 1.28.1: non-embedded standard 14 fonts without `/Widths` advance by
+  their AFM widths, so selection and highlight boxes line up with the drawn
+  text; PDFs with GBK, Big5 and EUC-KR encoded CJK text render; annotations
+  without appearance streams and function / mesh shadings are drawn. The
+  budget for the PDF module is now 1.25 MB gzipped (it is about 1.2 MB).
+
 ## [fumi-reader 0.1.5] - 2026-12-11
 
 ### Added

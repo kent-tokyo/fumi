@@ -76,6 +76,10 @@ pub struct Comic<D> {
     pub info: ComicInfo,
 }
 
+/// How much of a page image is read first for its size: enough for the
+/// header of a PNG, GIF or WebP, or of a JPEG without large metadata.
+const FIRST_BYTES: usize = 16 * 1024;
+
 /// Whether an archive path looks like a page image (and not OS metadata).
 pub fn is_page_image(path: &str) -> bool {
     !path.starts_with("__MACOSX/")
@@ -121,7 +125,13 @@ impl<D: AsRef<[u8]>> Comic<D> {
             .enumerate()
             .map(|(i, &name)| {
                 let entry = archive.entry(name).expect("listed entry");
-                let prefix = archive.read_prefix(entry, HEADER_BYTES);
+                // A small prefix first: in a book read in parts every page
+                // is read this far just for its size. Then the usual header
+                // allowance (large metadata), then all of it.
+                let mut prefix = archive.read_prefix(entry, FIRST_BYTES);
+                if matches!(&prefix, Ok(b) if image_size(b).is_none() && b.len() == FIRST_BYTES) {
+                    prefix = archive.read_prefix(entry, HEADER_BYTES);
+                }
                 let absent = matches!(prefix, Err(ZipError::Missing(_)));
                 let size = prefix.ok().and_then(|b| image_size(&b)).or_else(|| {
                     // Large metadata before the frame header: read it all.

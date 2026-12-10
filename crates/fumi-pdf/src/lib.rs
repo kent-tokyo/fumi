@@ -273,8 +273,11 @@ fn decode_name(name: &str) -> String {
 /// An opened PDF.
 pub struct Pdf {
     engine: Engine,
-    /// Displayed size of each page in points (after /Rotate).
-    sizes: Vec<(f32, f32)>,
+    /// Displayed size of each page in points (after /Rotate); `None` for
+    /// pages of a PDF read in parts whose boxes are not read yet.
+    sizes: Mutex<Vec<Option<(f32, f32)>>>,
+    /// The size assumed for pages not read yet: the first page's.
+    guess: (f32, f32),
     title: String,
     author: String,
     cache: Arc<RenderCache>,
@@ -347,18 +350,15 @@ impl Pdf {
             src.add_range(at, bytes);
         }
         let mut lazy = LazyDocument::open(Shared(src.clone()))?;
-        // Page sizes lay out the book: read every page's boxes now,
-        // asking for everything missing at once.
-        let mut missing = Vec::new();
-        for p in 1..=lazy.page_count() {
-            match lazy.page_size(p) {
-                Err(harumi::Error::RangeNotLoaded(r)) => missing.extend(r),
+        // Only the first page's boxes are read now: every page dictionary
+        // can be a separate request, so the others are read as pages are
+        // shown or with `load_sizes`, the first page's size standing in.
+        if lazy.page_count() > 0 {
+            match lazy.page_size(1) {
+                Err(harumi::Error::RangeNotLoaded(r)) => return Err(Error::missing(merge(r))),
                 Err(e) => return Err(e.into()),
                 Ok(_) => {}
             }
-        }
-        if !missing.is_empty() {
-            return Err(Error::missing(merge(missing)));
         }
         Ok(Self::with_engine(Engine::Lazy {
             doc: Box::new(Mutex::new(lazy)),
@@ -406,7 +406,12 @@ impl Pdf {
         let mut lazy = doc.lock().unwrap_or_else(|e| e.into_inner());
         let r = match page {
             Some(p) => match page_number(p) {
-                Ok(p) if (p as usize) <= self.sizes.len() => lazy.load_page(p),
+                Ok(n) if p < self.page_count() => lazy.load_page(n).inspect(|()| {
+                    // The page's boxes come with it.
+                    if let Ok(size) = lazy.page_size(n) {
+                        self.sizes()[p] = Some(size);
+                    }
+                }),
                 _ => return true,
             },
             None => lazy.load_outline(),
@@ -428,24 +433,26 @@ impl Pdf {
             let meta = match &engine {
                 Engine::Full(doc) => {
                     for p in 1..=doc.page_count() {
-                        sizes.push(
+                        sizes.push(Some(
                             doc.render_size(p, &measure)
                                 .map(|(w, h)| (w as f32 / MEASURE, h as f32 / MEASURE))
                                 .unwrap_or((612.0, 792.0)),
-                        );
+                        ));
                     }
                     doc.metadata().unwrap_or_default()
                 }
                 Engine::Lazy { doc, .. } => {
                     let mut lazy = doc.lock().unwrap_or_else(|e| e.into_inner());
                     for p in 1..=lazy.page_count() {
-                        sizes.push(lazy.page_size(p).unwrap_or((612.0, 792.0)));
+                        // Only the first page is read when opening.
+                        sizes.push(if p == 1 { lazy.page_size(p).ok() } else { None });
                     }
                     lazy.document().metadata().unwrap_or_default()
                 }
             };
             (sizes.len(), sizes, meta)
         };
+        let guess = sizes.first().copied().flatten().unwrap_or((612.0, 792.0));
         let clean = |s: Option<String>| {
             s.map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty() && s != "untitled")
@@ -454,7 +461,8 @@ impl Pdf {
         Self {
             title: clean(meta.title),
             author: clean(meta.author),
-            sizes,
+            sizes: Mutex::new(sizes),
+            guess,
             cache: Arc::new(RenderCache::with_limit(64 << 20)),
             fonts: FontFallbacks::new(),
             outline: OnceLock::new(),
@@ -472,12 +480,57 @@ impl Pdf {
     }
 
     pub fn page_count(&self) -> usize {
-        self.sizes.len()
+        self.glyphs.len()
     }
 
-    /// Displayed size of a page in points.
+    fn sizes(&self) -> MutexGuard<'_, Vec<Option<(f32, f32)>>> {
+        self.sizes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Displayed size of a page in points. For a PDF read in parts, the
+    /// first page's size stands in for pages whose boxes are not read yet
+    /// (see [`load_sizes`](Self::load_sizes)).
     pub fn page_size(&self, page: usize) -> Option<(f32, f32)> {
-        self.sizes.get(page).copied()
+        self.sizes().get(page).map(|s| s.unwrap_or(self.guess))
+    }
+
+    /// How many pages' sizes are not read yet (always 0 for a PDF in
+    /// memory).
+    pub fn sizes_unknown(&self) -> usize {
+        self.sizes().iter().filter(|s| s.is_none()).count()
+    }
+
+    /// Reads the boxes of up to `max` pages whose sizes are not read yet,
+    /// noting the bytes they lack for [`take_missing`](Self::take_missing)
+    /// (all at once, so they can be fetched together). Returns how many
+    /// pages' sizes are still not read: call again after loading the
+    /// missing bytes until it is 0.
+    pub fn load_sizes(&self, max: usize) -> usize {
+        let Engine::Lazy { doc, missing, .. } = &self.engine else {
+            return 0;
+        };
+        let mut lazy = doc.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sizes = self.sizes();
+        let mut lacking = Vec::new();
+        for (i, slot) in sizes
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, s)| s.is_none())
+            .take(max)
+        {
+            let Ok(p) = page_number(i) else { continue };
+            match lazy.page_size(p) {
+                Ok(size) => *slot = Some(size),
+                Err(harumi::Error::RangeNotLoaded(r)) => lacking.extend(r),
+                // An unreadable page keeps the stand-in size.
+                Err(_) => *slot = Some(self.guess),
+            }
+        }
+        missing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(lacking);
+        sizes.iter().filter(|s| s.is_none()).count()
     }
 
     /// The document outline (bookmarks), read on first use. Empty while
