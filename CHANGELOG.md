@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.5] - 2026-12-11
+
 ### Added
 
 - EPUB fonts obfuscated with the IDPF or Adobe algorithm
@@ -43,6 +45,11 @@ crate is at `0.0.1` in the repository.
 - Without `page-progression-direction`, books whose primary writing mode is
   `vertical-rl` (in any language, not only Japanese) and books in a
   right-to-left script (Arabic, Hebrew, Persian, Urdu…) read right to left.
+- An EPUB after other bytes (a download wrapper's text, or another ZIP)
+  opened as plain text. A file that does not start with a ZIP header is now
+  checked for a central directory at its end and opened as an EPUB (or
+  another ZIP book) when it names one, still read in parts from a URL. A
+  damaged ZIP fails with a clear error.
 - Read-aloud picks its voice per passage: a `lang` / `xml:lang` on the text
   wins over the book's language, and the voice matches region and script
   (Chinese books in Traditional characters get a Taiwan Mandarin voice rather
@@ -327,7 +334,8 @@ First release of `fumi-reader` on npm, with everything below.
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.4...HEAD
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.5...HEAD
+[fumi-reader 0.1.5]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.4...fumi-reader-v0.1.5
 [fumi-reader 0.1.4]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.3...fumi-reader-v0.1.4
 [fumi-reader 0.1.3]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.2...fumi-reader-v0.1.3
 [fumi-reader 0.1.2]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.1...fumi-reader-v0.1.2
