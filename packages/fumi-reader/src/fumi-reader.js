@@ -1495,6 +1495,7 @@ export class FumiReader extends HTMLElement {
       const start = this.#position(options.position) ?? saved?.position;
       if (this.#book.fixedLayout) {
         await this.#startPaged(start);
+        if (this.#book.format === "pdf" && this.#book.partial) this.#pdfSizes(this.#book);
       } else if (start && this.#book.sections[start.section]) {
         await this.#render(start.section, start);
       } else {
@@ -2678,6 +2679,23 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return wrap;
   }
 
+  /**
+   * Opening a PDF in parts reads only the first page's size, standing in
+   * for the others: once every size is read, lays the book out again if
+   * any differs.
+   * @param {any} book
+   */
+  async #pdfSizes(book) {
+    const r = await this.#call("pdfSizes", {}).catch(() => null);
+    if (!r || this.#book !== book) return;
+    const changed =
+      r.sizes.some((/** @type {number} */ v, /** @type {number} */ i) => Math.abs(v - book.sizes[i]) > 0.01) ||
+      r.slots.some((/** @type {number} */ v, /** @type {number} */ i) => v !== book.slots[i]);
+    book.sizes = r.sizes;
+    book.slots = r.slots;
+    if (changed) await this.#repaginate();
+  }
+
   /** Pixel box PDF pages are rendered to fit: the whole spread area, at device resolution. */
   #pdfPixels() {
     // Device pixels times the zoom, within a sane raster size.
@@ -2726,6 +2744,15 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     await this.#fontsFor(index);
     const { width, height, bitmap, missing } = await this.#pdfBitmap(index);
     if (missing.length) this.#needFonts(missing);
+    // A PDF read in parts may have guessed the page's size: the bitmap has
+    // its true shape.
+    const w = Number(wrap.dataset.w);
+    if (width && height && Math.abs(w / Number(wrap.dataset.h) - width / height) > 0.005) {
+      const h = (w * height) / width;
+      wrap.dataset.h = String(h);
+      if (this.#book?.sizes) this.#book.sizes[2 * index + 1] = h;
+      if (!wrap.classList.contains("pending")) this.#fitFixed();
+    }
     const canvas = /** @type {HTMLCanvasElement} */ (wrap.querySelector("canvas"));
     canvas.width = width;
     canvas.height = height;

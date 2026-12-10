@@ -86,6 +86,14 @@ impl PdfBook {
             .collect()
     }
 
+    /// For a PDF read in parts: reads the sizes of up to `max` more pages
+    /// (noting missing bytes for `takeMissing`) and returns how many are
+    /// still unread. `pageSizes` gives the first page's size for those.
+    #[wasm_bindgen(js_name = loadSizes)]
+    pub fn load_sizes(&self, max: usize) -> usize {
+        self.pdf.load_sizes(max)
+    }
+
     /// The outline as JSON: `[{"label", "page", "children"}]`.
     #[wasm_bindgen(js_name = outlineJson)]
     pub fn outline_json(&self) -> String {

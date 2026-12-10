@@ -17,4 +17,4 @@ workspace = true
 
 [dependencies]
 fumi-core.workspace = true
-harumi = { version = "1.27.0", default-features = false, features = ["render"] }
+harumi = { version = "1.28.1", default-features = false, features = ["render"] }

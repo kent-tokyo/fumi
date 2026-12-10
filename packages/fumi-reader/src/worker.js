@@ -99,8 +99,9 @@ function loadConvert() {
 
 /**
  * Opens a PDF from a URL in parts: the start and the end (the trailer and
- * cross-references), then what opening asks for (the page tree and each
- * page's boxes). Pages are fetched as they are shown.
+ * cross-references), then what opening asks for (the page tree and the
+ * first page's boxes). Pages are fetched as they are shown; the other
+ * pages' sizes come later from `pdfSizes`.
  * @param {string} url @param {number} size @param {Uint8Array} first
  */
 async function openPdfInParts(url, size, first) {
@@ -110,6 +111,7 @@ async function openPdfInParts(url, size, first) {
   const tailAt = Math.max(first.length, size - PROBE);
   const tail = await fetchRange(url, tailAt, size);
   chunks.set(tailAt, tail);
+  holdOnly([[0, first.length], [tailAt, size]]);
   book?.free();
   book = null;
   pdf?.free();
@@ -143,6 +145,11 @@ async function openPdfInParts(url, size, first) {
   return { id: m.pdfId(size, first.subarray(0, 1024), end), ...pdfMetadata(p), partial: true };
 }
 
+/** Landscape pages stand alone in two-page view. @param {ArrayLike<number>} sizes */
+function pdfSlots(sizes) {
+  return Array.from({ length: sizes.length / 2 }, (_, i) => (sizes[2 * i] > sizes[2 * i + 1] ? 3 : 0));
+}
+
 /** @param {any} p */
 function pdfMetadata(p) {
   const n = p.pageCount;
@@ -159,8 +166,7 @@ function pdfMetadata(p) {
     fixedLayout: true,
     sections: Array.from({ length: n }, (_, i) => ({ path: `page-${i + 1}`, linear: true })),
     toc: toc(JSON.parse(p.outlineJson())),
-    // Landscape pages stand alone in two-page view.
-    slots: Array.from({ length: n }, (_, i) => (sizes[2 * i] > sizes[2 * i + 1] ? 3 : 0)),
+    slots: pdfSlots(sizes),
     // Page sizes in points.
     sizes,
     weights: Array.from({ length: n }, () => 1),
@@ -306,32 +312,82 @@ let remote = null;
 
 /** @param {string} url @param {number} a @param {number} b end, exclusive */
 async function fetchRange(url, a, b) {
-  const res = await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` } });
+  // Past the HTTP cache: Chromium lets one request at a time read or write
+  // a URL's cache entry, which would make the parallel range requests take
+  // turns. The worker keeps what it fetched.
+  const res = await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` }, cache: "no-store" });
   if (res.status !== 206) throw new Error(`range request for ${url}: ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
 /**
- * Fetches ranges, six at a time, joining ones less than 16 KiB apart.
+ * Byte ranges of the book being read in parts that were fetched (or are
+ * being fetched), so they are not fetched again: the HTTP cache is skipped,
+ * and readers ask for whole entries whose start they already read.
+ * @type {{ a: number, b: number, done: Promise<unknown> }[]}
+ */
+let held = [];
+
+/** Starts over for another book, holding `ranges`. @param {[number, number][]} ranges */
+function holdOnly(ranges) {
+  held = ranges.map(([a, b]) => ({ a, b, done: Promise.resolve() }));
+}
+
+/**
+ * Fetches ranges, six at a time, joining ones less than 16 KiB apart and
+ * skipping bytes already fetched (waiting for those still on their way).
  * @param {string} url @param {number[]} flat [start, end, …]
  * @param {(offset: number, bytes: Uint8Array) => void} put
  */
 async function fetchRanges(url, flat, put) {
+  /** @type {Set<Promise<unknown>>} */
+  const waits = new Set();
+  /** @type {[number, number][]} */
+  let wanted = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) wanted.push([flat[i], flat[i + 1]]);
+  for (const h of held) {
+    wanted = wanted.flatMap(([a, b]) => {
+      if (h.b <= a || h.a >= b) return [[a, b]];
+      waits.add(h.done);
+      return /** @type {[number, number][]} */ ([[a, Math.min(b, h.a)], [Math.max(a, h.b), b]]).filter(([x, y]) => x < y);
+    });
+  }
+  wanted.sort((x, y) => x[0] - y[0]);
   /** @type {[number, number][]} */
   const ranges = [];
-  for (let i = 0; i + 1 < flat.length; i += 2) {
+  for (const [a, b] of wanted) {
     const last = ranges[ranges.length - 1];
-    if (last && flat[i] - last[1] < 16 << 10) last[1] = Math.max(last[1], flat[i + 1]);
-    else ranges.push([flat[i], flat[i + 1]]);
+    if (last && a - last[1] < 16 << 10) last[1] = Math.max(last[1], b);
+    else ranges.push([a, b]);
   }
+  const mine = held;
+  const jobs = ranges.map(([a, b]) => {
+    /** @type {(v?: unknown) => void} */
+    let finish = () => {};
+    const entry = { a, b, done: new Promise((r) => (finish = r)) };
+    mine.push(entry);
+    return { a, b, entry, finish };
+  });
   let next = 0;
+  /** @type {unknown[]} */
+  const errors = [];
   const run = async () => {
-    while (next < ranges.length) {
-      const [a, b] = ranges[next++];
-      put(a, await fetchRange(url, a, b));
+    while (next < jobs.length) {
+      const { a, b, entry, finish } = jobs[next++];
+      try {
+        put(a, await fetchRange(url, a, b));
+      } catch (err) {
+        // Not fetched after all: another read may try again.
+        const i = mine.indexOf(entry);
+        if (i >= 0) mine.splice(i, 1);
+        errors.push(err);
+      } finally {
+        finish();
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(6, ranges.length) }, run));
+  await Promise.all([...Array.from({ length: Math.min(6, jobs.length) }, run), ...waits]);
+  if (errors.length) throw errors[0];
 }
 
 /** `missing bytes: a-b,c-d` from an error, as [a, b, c, d]. @param {unknown} err */
@@ -370,6 +426,20 @@ async function complete(read) {
 const FORMATS = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"];
 
 const handlers = {
+  /**
+   * The sizes of every page of a PDF read in parts (opening reads only the
+   * first page's), read in batches so pages being shown are not held up;
+   * null when they were all known already.
+   */
+  async pdfSizes() {
+    const p = pdf;
+    if (!p || !remote) return null;
+    if (p.loadSizes(0) === 0) return null;
+    while ((await complete(() => p.loadSizes(48))) > 0) if (pdf !== p) return null;
+    const sizes = [...p.pageSizes()];
+    return { sizes, slots: pdfSlots(sizes) };
+  },
+
   /** Pairs pages into spreads. @param {{ slots: number[], rtl: boolean, cover: boolean }} msg */
   spreads({ slots, rtl, cover }) {
     const flat = pairSpreads(new Uint8Array(slots), rtl, cover);
@@ -436,6 +506,7 @@ const handlers = {
     /** @type {Map<number, Uint8Array>} */
     const chunks = new Map([[0, first]]);
     chunks.set(tail, end ?? (await fetchRange(url, tail, size)));
+    holdOnly([[0, first.length], [tail, size]]);
     book?.free();
     book = null;
     pdf?.free();
