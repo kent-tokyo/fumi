@@ -19,6 +19,19 @@ crate is at `0.0.1` in the repository.
 - Browser tests after the W3C EPUB Reading Systems tests (font obfuscation,
   prefixed vertical-writing CSS, tate-chu-yoko, emphasis dots, ruby, page
   progression, spreads, navigation), run in Chromium, WebKit and Firefox.
+- TypeScript types for `fumi-reader` and `fumi-reader/catalog`
+  (`dist/*.d.ts`, through `types` and the `exports` conditions): `open()`
+  and its options, the book, locations and positions, search hits,
+  bookmarks, highlights, storage, every `fumi-*` event's `detail`
+  (`addEventListener("fumi-relocate", e => e.detail.section)`), and the
+  attributes, with the CJK settings spelled out (`WritingMode`,
+  `PageDirection`, fonts, `ui-lang`). `document.createElement("fumi-reader")`
+  is typed as `FumiReader`. CI type-checks an embedding with TypeScript 5.9
+  and 7.
+- A benchmark of large books from a URL (`test/bench/`): vertical Japanese
+  and Traditional Chinese EPUB, a right-to-left manga CBZ, a PDF and a
+  horizontal English EPUB of 18–28 MiB, each read in parts and whole, with
+  the bytes fetched before the first page, p50 / p95 time and peak memory.
 
 ### Fixed
 
@@ -30,7 +43,6 @@ crate is at `0.0.1` in the repository.
 - Without `page-progression-direction`, books whose primary writing mode is
   `vertical-rl` (in any language, not only Japanese) and books in a
   right-to-left script (Arabic, Hebrew, Persian, Urdu…) read right to left.
-
 - Read-aloud picks its voice per passage: a `lang` / `xml:lang` on the text
   wins over the book's language, and the voice matches region and script
   (Chinese books in Traditional characters get a Taiwan Mandarin voice rather
