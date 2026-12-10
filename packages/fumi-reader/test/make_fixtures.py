@@ -578,6 +578,147 @@ chm_hhc = """<html><body><ul>
     ("/html/pic.png", png(30, 30, (200, 60, 60))),
 ], 0x0804))
 
+# W3C EPUB Reading Systems tests (https://w3c.github.io/epub-tests/), rebuilt
+# small and self-checking, each named after the test it follows. CJK first:
+# vertical writing with the prefixed -epub- properties, tate-chu-yoko,
+# emphasis dots, ruby, right-to-left progression, fixed-layout spreads.
+import hashlib
+w3c = out / "w3c"
+w3c.mkdir(exist_ok=True)
+CONTAINER = '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+
+def w3c_epub(name, files, metadata="", spine="", items="", spine_attrs="", lang="en", uid="urn:uuid:fumi-w3c", title=None, extra_root=()):
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" prefix="rendition: http://www.idpf.org/vocab/rendition/#">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">{uid}</dc:identifier><dc:title>{title or name}</dc:title><dc:language>{lang}</dc:language><meta property="dcterms:modified">2026-12-01T00:00:00Z</meta>{metadata}</metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{items}</manifest>
+<spine{spine_attrs}>{spine}</spine></package>"""
+    with zipfile.ZipFile(w3c / f"{name}.epub", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr("META-INF/container.xml", CONTAINER)
+        for path, data in extra_root:
+            z.writestr(path, data)
+        z.writestr("EPUB/package.opf", opf)
+        for path, data in files.items():
+            z.writestr(f"EPUB/{path}", data)
+
+def xhtml(body, head="", lang="en"):
+    return f'<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{lang}" lang="{lang}"><head><title>t</title>{head}</head><body>{body}</body></html>'
+
+def nav_doc(links, lang="en"):
+    lis = "".join(f'<li><a href="{h}">{t}</a></li>' for h, t in links)
+    return xhtml(f'<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>{lis}</ol></nav>', lang=lang)
+
+def reflowable(name, chapters, nav_links, **kw):
+    items = "".join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in range(len(chapters)))
+    spine = "".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))
+    files = {"nav.xhtml": nav_doc(nav_links, kw.get("lang", "en"))}
+    for i, c in enumerate(chapters):
+        files[f"c{i}.xhtml"] = c
+    extra_items = kw.pop("items", "")
+    extra_files = kw.pop("files", {})
+    files.update(extra_files)
+    w3c_epub(name, files, items=items + extra_items, spine=spine + kw.pop("spine", ""), **kw)
+
+# ocf-font_obfuscation(-bis), and the Adobe algorithm: the font is shown only
+# after de-obfuscation with the right identifier.
+font = (pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf").read_bytes()
+def obfuscate(data, identifier, adobe=False):
+    if adobe:
+        key = bytes.fromhex(identifier.replace("urn:uuid:", "").replace("-", ""))
+        n = 1024
+    else:
+        key = hashlib.sha1("".join(identifier.split()).encode()).digest()
+        n = 1040
+    return bytes(b ^ key[i % len(key)] if i < n else b for i, b in enumerate(data))
+FONT_CSS = '@font-face { font-family: "Obf"; src: url(fonts/box.ttf); } .obf { font-family: "Obf", monospace; font-size: 40px; }'
+def font_book(name, key_id, uid, algorithm="http://www.idpf.org/2008/embedding", adobe=False):
+    enc = f'<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="{algorithm}"/><enc:CipherData><enc:CipherReference URI="EPUB/fonts/box.ttf"/></enc:CipherData></enc:EncryptedData></encryption>'
+    reflowable(
+        name,
+        [xhtml('<p class="obf" id="t">ABC</p>', f"<style>{FONT_CSS}</style>")],
+        [("c0.xhtml", "Start")],
+        uid=uid,
+        items='<item id="font" href="fonts/box.ttf" media-type="font/ttf"/>',
+        files={"fonts/box.ttf": obfuscate(font, key_id, adobe)},
+        extra_root=[("META-INF/encryption.xml", enc)],
+    )
+uid = "urn:uuid:a3e5b4c2-1f0d-4e8b-9a7c-6d5e4f3a2b1c"
+font_book("ocf-font_obfuscation", f"  {uid}\n", f"  {uid}\n")
+font_book("ocf-font_obfuscation-bis", "urn:uuid:00000000-0000-0000-0000-000000000000", uid)
+font_book("ocf-font_obfuscation-adobe", uid, uid, "http://ns.adobe.com/pdf/enc#RC", adobe=True)
+
+# css-epub-writing-mode, -text-combine-horizontal, -text-emphasis,
+# -text-orientation, ruby, and nav-activation in vertical text: a Japanese
+# book styled only with the prefixed properties, no page-progression-direction
+# but primary-writing-mode, and a TOC entry pointing deep into a chapter.
+ja_para = "<p>" + "<ruby>吾輩<rt>わがはい</rt></ruby>は猫である。名前はまだ無い。" * 8 + "</p>\n"
+ja_css = """html { -epub-writing-mode: vertical-rl; }
+.tcy { -epub-text-combine: horizontal; }
+.boten { -epub-text-emphasis-style: filled sesame; -epub-text-emphasis-color: #c00; }
+.upright { -epub-text-orientation: upright; }
+p { -epub-line-break: strict; -epub-word-break: normal; }"""
+ja_ch = xhtml(
+    '<h1 id="top">第一章</h1><p id="first">平成<span class="tcy" id="tcy">28</span>年、<span class="boten" id="boten">吾輩</span>は<span class="upright" id="upright">ABC</span>を見た。<span style="-epub-text-combine: horizontal" id="tcy-inline">12</span>月。</p>'
+    + ja_para * 30 + '<h2 id="deep">第二節</h2>' + ja_para * 10,
+    '<link rel="stylesheet" type="text/css" href="style.css"/>', lang="ja")
+reflowable(
+    "css-epub-vertical-ja",
+    [ja_ch, xhtml("<h1 id='c2'>第二章</h1>" + ja_para * 3, '<link rel="stylesheet" type="text/css" href="style.css"/>', lang="ja")],
+    [("c0.xhtml", "第一章"), ("c0.xhtml#deep", "第二節"), ("c1.xhtml#c2", "第二章")],
+    lang="ja",
+    title="縦書き",
+    metadata='<meta name="primary-writing-mode" content="vertical-rl"/>',
+    items='<item id="css" href="style.css" media-type="text/css"/>',
+    files={"style.css": ja_css},
+)
+# The same in Traditional Chinese with -webkit- prefixes, as many Taiwanese
+# and Hong Kong EPUBs are made.
+zh_para = "<p>" + "天地玄黃，宇宙洪荒。日月盈昃，辰宿列張。" * 8 + "</p>\n"
+zh_css = "html { -webkit-writing-mode: vertical-rl; } .tcy { -webkit-text-combine: horizontal; } .boten { -webkit-text-emphasis-style: dot; }"
+reflowable(
+    "css-webkit-vertical-zh",
+    [xhtml('<h1>第一回</h1><p>民國<span class="tcy" id="tcy">99</span>年，<span class="boten" id="boten">天地</span>。</p>' + zh_para * 20,
+           '<link rel="stylesheet" type="text/css" href="style.css"/>', lang="zh-Hant")],
+    [("c0.xhtml", "第一回")],
+    lang="zh-Hant",
+    title="直排",
+    metadata='<meta name="primary-writing-mode" content="vertical-rl"/>',
+    items='<item id="css" href="style.css" media-type="text/css"/>',
+    files={"style.css": zh_css},
+)
+
+# pkg-spine-progression-default (right-to-left language, no direction) and
+# pkg-spine-progression_ltr / _rtl.
+ar = xhtml("<p>" + "مرحبا بالعالم. " * 50 + "</p>", lang="ar")
+reflowable("pkg-spine-progression-default", [ar], [("c0.xhtml", "ب")], lang="ar")
+reflowable("pkg-spine-progression_ltr", [ar], [("c0.xhtml", "ب")], lang="ar", spine_attrs=' page-progression-direction="ltr"')
+reflowable("pkg-spine-progression_rtl", [xhtml("<p>abc</p>")], [("c0.xhtml", "a")], spine_attrs=' page-progression-direction="rtl"')
+
+# Fixed layout: lay-fxl-spread-none / -both / -landscape, fxl-page-spread-center.
+def fxl_book(name, spread, props=("", "page-spread-right", "page-spread-left", "page-spread-right", "page-spread-left"), ppd="rtl"):
+    items = "".join(f'<item id="p{n}" href="p{n}.xhtml" media-type="application/xhtml+xml"/>' for n in range(len(props)))
+    spine = "".join(f'<itemref idref="p{n}"{f" properties={chr(34)}{p}{chr(34)}" if p else ""}/>' for n, p in enumerate(props))
+    files = {"nav.xhtml": nav_doc([("p2.xhtml", "Three")], "ja")}
+    for n in range(len(props)):
+        files[f"p{n}.xhtml"] = f'<html xmlns="http://www.w3.org/1999/xhtml"><head><meta name="viewport" content="width=600, height=800"/><style>html,body{{margin:0;width:600px;height:800px;background:hsl({n * 60},70%,60%)}}</style></head><body><p style="font-size:200px;margin:0">{n}</p></body></html>'
+    meta = '<meta property="rendition:layout">pre-paginated</meta>' + (f'<meta property="rendition:spread">{spread}</meta>' if spread else "")
+    w3c_epub(name, files, metadata=meta, items=items, spine=spine, spine_attrs=f' page-progression-direction="{ppd}"', lang="ja")
+fxl_book("lay-fxl-spread-none", "none")
+fxl_book("lay-fxl-spread-both", "both")
+fxl_book("lay-fxl-spread-landscape", "landscape")
+fxl_book("lay-fxl-spread-default", None)
+fxl_book("fxl-page-spread-center", "landscape", ("", "page-spread-right", "rendition:page-spread-center", "page-spread-right", "page-spread-left"))
+
+# nav-spine_in-spine: the navigation document is also in the reading order.
+w3c_epub(
+    "nav-spine_in-spine",
+    {"nav.xhtml": nav_doc([("c0.xhtml", "One")]), "c0.xhtml": xhtml("<h1>One</h1><p>Text.</p>")},
+    items='<item id="c0" href="c0.xhtml" media-type="application/xhtml+xml"/>',
+    spine='<itemref idref="nav"/><itemref idref="c0"/>',
+)
+print("W3C-style test books written to", w3c)
+
 # EPUBs behind other bytes (a download wrapper's text, another ZIP) and a
 # damaged one, for format detection. CJK first: Japanese and Chinese,
 # vertical and right to left.

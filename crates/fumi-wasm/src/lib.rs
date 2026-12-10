@@ -486,6 +486,16 @@ impl Book {
         }
     }
 
+    /// When fixed-layout pages pair into two-page spreads: EPUB
+    /// `rendition:spread` (`auto`, `none`, `landscape` or `both`).
+    #[wasm_bindgen(getter, js_name = renditionSpread)]
+    pub fn rendition_spread(&self) -> String {
+        match &self.inner {
+            Inner::Epub(e) => e.package.spread.as_str().into(),
+            _ => "auto".into(),
+        }
+    }
+
     /// Number of sections (EPUB spine items or Aozora page-break sections).
     #[wasm_bindgen(getter, js_name = sectionCount)]
     pub fn section_count(&self) -> usize {

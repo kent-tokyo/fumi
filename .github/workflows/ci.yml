@@ -85,7 +85,7 @@ jobs:
           node-version: 22
       - name: Unit tests (JavaScript)
         working-directory: packages/fumi-reader
-        run: node --test test/speech.test.mjs
+        run: node --test test/speech.test.mjs test/epub-css.test.mjs
       - name: Build the web component
         run: packages/fumi-reader/scripts/build.sh
       - name: TypeScript embedding type-checks (TypeScript 5.9 and 7)
@@ -96,10 +96,16 @@ jobs:
         working-directory: packages/fumi-reader
         run: |
           npm install --no-save --no-package-lock playwright axe-core@4.14.1
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps chromium webkit firefox
           python3 test/make_fixtures.py
           cargo run -p fumi-archive --example fixtures -- test/fixtures
           node test/e2e.mjs
+      - name: EPUB rendering after the W3C tests (Chromium, WebKit and Firefox)
+        working-directory: packages/fumi-reader
+        run: |
+          node test/epub-tests.mjs chromium
+          node test/epub-tests.mjs webkit
+          node test/epub-tests.mjs firefox
       - name: Phone tests (Chromium and WebKit, touch)
         working-directory: packages/fumi-reader
         run: |

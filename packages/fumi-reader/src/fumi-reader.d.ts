@@ -185,6 +185,8 @@ export interface Book {
   colophon: string;
   /** Fixed layout: comics, PDF and fixed-layout EPUB (pages instead of reflowable text). */
   fixedLayout: boolean;
+  /** EPUB `rendition:spread`: when fixed-layout pages pair into two-page spreads (`none` never, `both` in portrait too, `landscape` / `auto` in landscape). Absent for other formats. */
+  spread?: "auto" | "none" | "landscape" | "both";
   sections: Section[];
   toc: TocEntry[];
   /** Spread placement per section: 0 auto, 1 left, 2 right, 3 alone. */

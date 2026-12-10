@@ -269,6 +269,8 @@ function metadata(b) {
     language: b.language,
     direction: b.direction,
     fixedLayout: b.fixedLayout,
+    // EPUB rendition:spread: "auto", "none", "landscape" or "both".
+    spread: b.renditionSpread,
     sections,
     toc: JSON.parse(b.tocJson()),
     // Spread placement per section: 0 auto, 1 left, 2 right, 3 alone.
