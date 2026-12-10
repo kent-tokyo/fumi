@@ -183,3 +183,104 @@ fn path_resolution() {
     assert_eq!(resolve("OPS/p.opf", "%E7%8C%AB.xhtml"), "OPS/猫.xhtml");
     assert_eq!(resolve("OPS/p.opf", "bad%2"), "OPS/bad%2");
 }
+
+fn minimal(metadata: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
+    let opf = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{metadata}</metadata>
+<manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="a"/></spine></package>"#
+    );
+    let container =
+        br#"<container><rootfiles><rootfile full-path="o.opf"/></rootfiles></container>"#;
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("META-INF/container.xml", container),
+        ("o.opf", opf.as_bytes()),
+        ("a.xhtml", b"<html/>"),
+    ];
+    files.extend_from_slice(extra);
+    build(&files, true)
+}
+
+#[test]
+fn default_progression() {
+    let dir = |meta: &str| Epub::open(minimal(meta, &[])).unwrap().page_progression();
+    // pkg-spine-progression-default: a right-to-left language.
+    assert_eq!(dir("<dc:language>ar</dc:language>"), PageProgression::Rtl);
+    assert_eq!(
+        dir("<dc:language>he-IL</dc:language>"),
+        PageProgression::Rtl
+    );
+    assert_eq!(
+        dir("<dc:language>pa-Arab</dc:language>"),
+        PageProgression::Rtl
+    );
+    assert_eq!(
+        dir("<dc:language>uz-Latn</dc:language>"),
+        PageProgression::Ltr
+    );
+    assert_eq!(dir("<dc:language>en</dc:language>"), PageProgression::Ltr);
+    // Vertical right-to-left text in any language.
+    let vertical = r#"<meta name="primary-writing-mode" content="vertical-rl"/>"#;
+    assert_eq!(
+        dir(&format!("<dc:language>zh-Hant</dc:language>{vertical}")),
+        PageProgression::Rtl
+    );
+    assert_eq!(
+        dir(&format!("<dc:language>ja</dc:language>{vertical}")),
+        PageProgression::Rtl
+    );
+    assert_eq!(
+        dir(
+            r#"<dc:language>mn</dc:language><meta name="primary-writing-mode" content="vertical-lr"/>"#
+        ),
+        PageProgression::Ltr
+    );
+}
+
+#[test]
+fn rendition_spread() {
+    let spread = |v: &str| {
+        let meta = format!(r#"<meta property="rendition:spread">{v}</meta>"#);
+        Epub::open(minimal(&meta, &[])).unwrap().package.spread
+    };
+    assert_eq!(spread("none"), Spread::None);
+    assert_eq!(spread("landscape"), Spread::Landscape);
+    assert_eq!(spread("both"), Spread::Both);
+    assert_eq!(spread("portrait"), Spread::Both);
+    assert_eq!(spread("auto"), Spread::Auto);
+    assert_eq!(
+        Epub::open(minimal("", &[])).unwrap().package.spread,
+        Spread::Auto
+    );
+}
+
+#[test]
+fn obfuscated_fonts() {
+    let font: Vec<u8> = (0..1500u32).map(|i| (i * 7 % 256) as u8).collect();
+    let id = "urn:uuid:0123abcd-0000-1111-2222-333344445555";
+    let mut idpf = font.clone();
+    for (i, b) in idpf.iter_mut().take(1040).enumerate() {
+        *b ^= super::obfuscation::sha1(id.as_bytes())[i % 20];
+    }
+    let enc = br#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+<enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="f.ttf"/></enc:CipherData></enc:EncryptedData>
+</encryption>"#;
+    let meta = format!(
+        r#"<dc:identifier id="uid">  {id}
+ </dc:identifier>"#
+    );
+    let data = minimal(
+        &meta,
+        &[
+            ("META-INF/encryption.xml", enc),
+            ("f.ttf", &idpf),
+            ("g.ttf", &font),
+        ],
+    );
+    let book = Epub::open(&data).unwrap();
+    assert_eq!(book.obfuscation("f.ttf"), Some(Obfuscation::Idpf));
+    assert_eq!(&*book.read("f.ttf").unwrap(), &font[..]);
+    assert_eq!(book.obfuscation("g.ttf"), None);
+    assert_eq!(&*book.read("g.ttf").unwrap(), &font[..]);
+}

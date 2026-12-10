@@ -10,7 +10,26 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- EPUB fonts obfuscated with the IDPF or Adobe algorithm
+  (`META-INF/encryption.xml`) are de-obfuscated and shown.
+- Fixed-layout EPUBs follow `rendition:spread`: `none` keeps one page, `both`
+  pairs pages in portrait too, `landscape` and `auto` pair them in landscape.
+- Browser tests after the W3C EPUB Reading Systems tests (font obfuscation,
+  prefixed vertical-writing CSS, tate-chu-yoko, emphasis dots, ruby, page
+  progression, spreads, navigation), run in Chromium, WebKit and Firefox.
+
 ### Fixed
+
+- Vertical Japanese and Chinese books styled only with prefixed properties
+  (`-epub-writing-mode`, `-epub-text-combine`, `-epub-text-emphasis-*`,
+  `-epub-text-orientation`, `-webkit-` forms, `-epub-fullwidth`) render the
+  same in every engine: each gains its standard form, in stylesheets, `<style>`
+  and `style` attributes. Firefox ignored them, so such books ran horizontal.
+- Without `page-progression-direction`, books whose primary writing mode is
+  `vertical-rl` (in any language, not only Japanese) and books in a
+  right-to-left script (Arabic, Hebrew, Persian, Urdu…) read right to left.
 
 - Read-aloud picks its voice per passage: a `lang` / `xml:lang` on the text
   wins over the book's language, and the voice matches region and script

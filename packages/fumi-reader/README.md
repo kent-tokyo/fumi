@@ -32,7 +32,10 @@ on the API below.
 Supported now:
 
 - EPUB 2/3, reflowable (paginated along the book's writing mode) and fixed
-  layout (pages scaled to fit, two-page spreads from `page-spread-*`)
+  layout (pages scaled to fit, two-page spreads from `page-spread-*` and
+  `rendition:spread`), with obfuscated fonts (IDPF and Adobe) and the
+  prefixed `-epub-` vertical-writing properties (`-epub-writing-mode`,
+  tate-chu-yoko, emphasis dots) in every browser
 - FB2 (FictionBook), as `.fb2` or `.fb2.zip`, in UTF-8 or the encoding it
   declares (such as windows-1251); converted to EPUB by a separate WASM
   module fetched only when one is opened
@@ -100,7 +103,7 @@ Supported now:
 | `hyphens` | `auto` to hyphenate words at line ends (in the book's language), `none` to never; omit to follow the book |
 | `font-size` | CSS size applied to the book's root, e.g. `120%` |
 | `direction` | `rtl` or `ltr` to override the book's page progression (e.g. for manga without metadata) |
-| `spread` | `auto` (two pages when the reader is wider than tall), `single` or `double`; fixed-layout books only |
+| `spread` | `auto` (two pages when the reader is wider than tall, or as the EPUB's `rendition:spread` asks: `none` keeps one page, `both` pairs pages in portrait too), `single` or `double`; fixed-layout books only |
 | `no-status` | Hide the page indicator |
 | `no-persist` | Do not save the reading position and bookmarks |
 | `controls` | Show the built-in toolbar and panels |
