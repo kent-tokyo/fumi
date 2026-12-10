@@ -1789,6 +1789,67 @@ const settle = () => page.waitForTimeout(600);
   check("labels follow ui-lang (ja, zh-Hans, zh-Hant, ko, en)", JSON.stringify(labels) === JSON.stringify(want), JSON.stringify(labels));
 }
 
+// 25. EPUBs behind other bytes (text, another ZIP) are still EPUBs, from a
+// File and from a URL; a damaged one fails cleanly. CJK books first.
+{
+  await page.goto(`${base}/demo/index.html`);
+  const openAs = (file, how, options) => page.evaluate(async ([src, how, options]) => {
+    localStorage.clear();
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    try {
+      const source = how === "file" ? new File([await (await fetch(src)).blob()], src.split("/").pop()) : src;
+      await r.open(source, options);
+    } catch (err) {
+      return { error: String(err.message ?? err) };
+    }
+    // Let the page's resources finish loading before the next book replaces
+    // them (their blob URLs are revoked then).
+    let doc;
+    for (let i = 0; i < 40; i++) {
+      doc = r.shadowRoot.querySelector("iframe")?.contentDocument;
+      if (doc?.readyState === "complete" && [...doc.images].every((img) => img.complete)) break;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    await new Promise((res) => setTimeout(res, 100));
+    const b = r.book;
+    return {
+      format: b.format,
+      title: b.title,
+      direction: b.direction,
+      sections: b.sections.length,
+      partial: !!b.partial,
+      shown: !!doc?.body?.textContent.trim(),
+      wm: doc?.body ? getComputedStyle(doc.body).writingMode : "",
+    };
+  }, [`${base}/test/fixtures/${file}`, how, options]);
+  const want = {
+    vertical: { title: "縦書きテスト", direction: "rtl", sections: 2, wm: "vertical-rl" },
+    "zh-vertical": { title: "紅樓夢", direction: "rtl", sections: 2, wm: "vertical-rl" },
+    horizontal: { title: "Horizontal test", sections: 2 },
+    big: { title: "Big book", sections: 10 },
+  };
+  let passed = 0;
+  let total = 0;
+  for (const [book, w] of Object.entries(want)) {
+    for (const file of [`${book}.epub`, `prefixed-text-${book}.epub`, `prefixed-zip-${book}.epub`]) {
+      for (const how of ["file", "url"]) {
+        const options = how === "url" && book === "big" ? { partial: true } : undefined;
+        const got = await openAs(file, how, options);
+        const ok = got.format === "epub" && got.shown && Object.entries(w).every(([k, v]) => got[k] === v) && (!options || got.partial);
+        total++;
+        if (ok) passed++;
+        else check(`EPUB detected: ${file} (${how})`, false, JSON.stringify(got));
+      }
+    }
+  }
+  check("EPUBs behind other bytes open as EPUB, from a File and a URL", passed === total, `${passed}/${total}`);
+  const broken = [await openAs("broken.epub", "file"), await openAs("broken.epub", "url")];
+  check("a damaged EPUB fails with an error", broken.every((b) => b.error), JSON.stringify(broken));
+  const after = await openAs("zh-vertical.epub", "url");
+  check("the reader works after a damaged file", after.title === "紅樓夢" && after.shown, JSON.stringify(after));
+}
+
 // The published types (dist/*.d.ts) name only members the elements have.
 {
   const members = async (file, cls) => {

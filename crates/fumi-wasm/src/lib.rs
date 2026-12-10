@@ -78,6 +78,15 @@ pub fn detect(bytes: &[u8]) -> String {
         return "tcr".into();
     }
     if !bytes.starts_with(b"PK\x03\x04") {
+        // A ZIP after other bytes (a stray header, a self-extractor stub, a
+        // download wrapper): the central directory at the end still names
+        // its entries, and its offsets are corrected for the prefix.
+        if let Ok(zip) = ZipArchive::new(bytes) {
+            let kind = classify(&zip);
+            if kind != "zip" {
+                return kind.into();
+            }
+        }
         return if fumi_fb2::is_fb2(bytes) {
             "fb2"
         } else if bytes.starts_with(b"{\\rtf") {
@@ -898,6 +907,55 @@ mod tests {
         let path = book.resolve(&base, "fig.png");
         assert_eq!(book.resource(&path).unwrap(), b"PNG");
         assert_eq!(book.media_type(&path), "image/png");
+    }
+
+    /// A small vertical Chinese EPUB, for the detection tests.
+    fn cjk_epub() -> Vec<u8> {
+        let opf = "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>紅樓夢</dc:title><dc:language>zh-Hant</dc:language></metadata><manifest><item id=\"c1\" href=\"c1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest><spine page-progression-direction=\"rtl\"><itemref idref=\"c1\"/></spine></package>";
+        build(
+            &[
+                ("mimetype", b"application/epub+zip".as_slice()),
+                (
+                    "META-INF/container.xml",
+                    b"<container><rootfiles><rootfile full-path=\"OEBPS/book.opf\"/></rootfiles></container>",
+                ),
+                ("OEBPS/book.opf", opf.as_bytes()),
+                ("OEBPS/c1.xhtml", "<html><body><p>滿紙荒唐言</p></body></html>".as_bytes()),
+            ],
+            true,
+        )
+    }
+
+    #[test]
+    fn detects_epub_after_other_bytes() {
+        let epub = cjk_epub();
+        assert_eq!(detect(&epub), "epub");
+        // Text, HTML or another ZIP before the archive.
+        let other = build(&[("readme.txt", b"hi".as_slice())], false);
+        for prefix in [
+            b"downloaded from example.org\n".as_slice(),
+            "前置きの文字列\n".as_bytes(),
+            b"<html><body>wrapper</body></html>\n",
+            other.as_slice(),
+        ] {
+            let data = [prefix, epub.as_slice()].concat();
+            assert_eq!(detect(&data), "epub", "{prefix:?}");
+            let book = Book::open_epub(data.into()).unwrap();
+            assert_eq!(
+                (book.title(), book.direction(), book.section_count()),
+                ("紅樓夢".into(), "rtl".into(), 1)
+            );
+        }
+        // Junk after the archive too.
+        let data = [b"junk".as_slice(), &epub, b"trailer"].concat();
+        assert_eq!(detect(&data), "epub");
+        // A damaged EPUB is not taken for a book, and text that merely
+        // contains a ZIP signature stays text.
+        assert_eq!(detect(&epub[..epub.len() / 2]), "zip");
+        assert_eq!(
+            detect(&[b"text ".as_slice(), &epub[epub.len() - 22..]].concat()),
+            "text"
+        );
     }
 
     #[test]
