@@ -25,6 +25,6 @@ for name in fumi_wasm fumi_pdf_wasm fumi_archive_wasm fumi_convert_wasm fumi_tex
   raw=$(wc -c < "$wasm"); gz=$(gzip -9c "$wasm" | wc -c)
   echo "${name}_bg.wasm: $raw bytes ($gz gzipped)"
 done
-cp "$pkg"/src/*.js "$pkg/dist/"
+cp "$pkg"/src/*.js "$pkg"/src/*.d.ts "$pkg/dist/"
 # The license files go into the npm package next to package.json.
 cp "$root"/LICENSE-MIT "$root"/LICENSE-APACHE "$pkg/"

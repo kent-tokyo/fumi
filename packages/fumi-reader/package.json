@@ -21,9 +21,16 @@
   ],
   "main": "./dist/fumi-reader.js",
   "module": "./dist/fumi-reader.js",
+  "types": "./dist/fumi-reader.d.ts",
   "exports": {
-    ".": "./dist/fumi-reader.js",
-    "./catalog": "./dist/fumi-catalog.js",
+    ".": {
+      "types": "./dist/fumi-reader.d.ts",
+      "default": "./dist/fumi-reader.js"
+    },
+    "./catalog": {
+      "types": "./dist/fumi-catalog.d.ts",
+      "default": "./dist/fumi-catalog.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
