@@ -1803,7 +1803,15 @@ const settle = () => page.waitForTimeout(600);
     } catch (err) {
       return { error: String(err.message ?? err) };
     }
-    const doc = r.shadowRoot.querySelector("iframe")?.contentDocument;
+    // Let the page's resources finish loading before the next book replaces
+    // them (their blob URLs are revoked then).
+    let doc;
+    for (let i = 0; i < 40; i++) {
+      doc = r.shadowRoot.querySelector("iframe")?.contentDocument;
+      if (doc?.readyState === "complete" && [...doc.images].every((img) => img.complete)) break;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    await new Promise((res) => setTimeout(res, 100));
     const b = r.book;
     return {
       format: b.format,
