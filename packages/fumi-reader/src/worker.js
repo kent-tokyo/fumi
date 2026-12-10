@@ -287,6 +287,18 @@ const PARTIAL_MIN = 16 << 20;
 /** The first request: the start of the file, and whether ranges work. */
 const PROBE = 64 << 10;
 
+/**
+ * Whether `bytes`, the end of a file, hold a ZIP end of central directory
+ * record (signature, then a comment that runs to the end).
+ * @param {Uint8Array} bytes
+ */
+function hasZipEnd(bytes) {
+  for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 22 - 0xffff; i--) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 5 && bytes[i + 3] === 6) return true;
+  }
+  return false;
+}
+
 /** The URL of the book being read in parts, if any. @type {string | null} */
 let remote = null;
 
@@ -402,18 +414,26 @@ const handlers = {
     if (!(size > 0)) return whole();
     if (first.length >= size) return handlers.open({ bytes: first.buffer, format, name });
     if (isPdf && !(partial === "auto" && size < PARTIAL_MIN)) return openPdfInParts(url, size, first);
-    if (!isZip || (partial === "auto" && size < PARTIAL_MIN)) {
+    const tail = Math.max(first.length, size - PROBE);
+    const inParts = !(partial === "auto" && size < PARTIAL_MIN);
+    // A ZIP after other bytes is found by its end record instead.
+    const end = inParts && !isZip && !isPdf && zipKind ? await fetchRange(url, tail, size) : null;
+    if (!inParts || !(isZip || (end && hasZipEnd(end)))) {
       // Not worth reading in parts: fetch the rest.
       const all = new Uint8Array(size);
       all.set(first);
-      all.set(await fetchRange(url, first.length, size), first.length);
+      if (end) {
+        if (tail > first.length) all.set(await fetchRange(url, first.length, tail), first.length);
+        all.set(end, tail);
+      } else {
+        all.set(await fetchRange(url, first.length, size), first.length);
+      }
       return handlers.open({ bytes: all.buffer, format, name });
     }
     // The start, the end (the central directory), then whatever opening asks for.
     /** @type {Map<number, Uint8Array>} */
     const chunks = new Map([[0, first]]);
-    const tail = Math.max(first.length, size - PROBE);
-    chunks.set(tail, await fetchRange(url, tail, size));
+    chunks.set(tail, end ?? (await fetchRange(url, tail, size)));
     book?.free();
     book = null;
     pdf?.free();
@@ -560,7 +580,7 @@ const handlers = {
         return { id, ...metadata(book), format: "text" };
       }
     } else {
-      throw new Error(`unsupported format: ${kind}`);
+      throw new Error(kind === "zip" ? "not a readable book: a damaged ZIP, or one that holds no book" : `unsupported format: ${kind}`);
     }
     // A content fingerprint keys saved positions and bookmarks.
     return { id: fingerprint(data), ...metadata(book) };

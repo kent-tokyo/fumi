@@ -577,3 +577,33 @@ chm_hhc = """<html><body><ul>
     ("/html/style.css", b"h1 { color: rgb(200, 0, 0); }"),
     ("/html/pic.png", png(30, 30, (200, 60, 60))),
 ], 0x0804))
+
+# EPUBs behind other bytes (a download wrapper's text, another ZIP) and a
+# damaged one, for format detection. CJK first: Japanese and Chinese,
+# vertical and right to left.
+zh_opf = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">zh-vertical</dc:identifier><dc:title>紅樓夢</dc:title><dc:creator>曹雪芹</dc:creator><dc:language>zh-Hant</dc:language></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine page-progression-direction="rtl"><itemref idref="c1"/><itemref idref="c2"/></spine></package>"""
+zh_body = "<p>" + "滿紙荒唐言，一把辛酸淚。都云作者癡，誰解其中味？" * 20 + "</p>\n"
+with zipfile.ZipFile(out / "zh-vertical.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>')
+    z.writestr("OEBPS/book.opf", zh_opf)
+    z.writestr("OEBPS/nav.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">第一回</a></li><li><a href="c2.xhtml">第二回</a></li></ol></nav></body></html>')
+    for n, title in (("c1", "第一回"), ("c2", "第二回")):
+        z.writestr(f"OEBPS/{n}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-Hant"><head><title>{title}</title><style>html {{ writing-mode: vertical-rl; }}</style></head><body><h1>{title}</h1>{zh_body * 10}</body></html>')
+
+other_zip = io.BytesIO()
+with zipfile.ZipFile(other_zip, "w") as z:
+    z.writestr("readme.txt", "not the book")
+prefixes = {
+    "text": "Downloaded from an example library. 下載自範例書庫。\n".encode(),
+    "zip": other_zip.getvalue(),
+}
+for book in ("vertical", "zh-vertical", "horizontal", "big"):
+    data = (out / f"{book}.epub").read_bytes()
+    for kind, prefix in prefixes.items():
+        (out / f"prefixed-{kind}-{book}.epub").write_bytes(prefix + data)
+data = (out / "vertical.epub").read_bytes()
+(out / "broken.epub").write_bytes(data[: len(data) // 2])
