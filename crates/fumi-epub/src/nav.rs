@@ -46,6 +46,12 @@ pub(crate) fn parse_nav(xhtml: &str, path: &str) -> Vec<NavPoint> {
                     _ => {}
                 }
             }
+            // An image link is labelled by its alternative text.
+            Event::Empty(e) if in_label && local(e.name().into_inner()) == b"img" => {
+                if let (Some(p), Some(alt)) = (current.last_mut(), attr(&e, "alt")) {
+                    p.label.push_str(&alt);
+                }
+            }
             Event::Text(t) if in_label => {
                 if let Some(p) = current.last_mut() {
                     p.label.push_str(&t.xml10_content());

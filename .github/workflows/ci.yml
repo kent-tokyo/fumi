@@ -106,6 +106,18 @@ jobs:
           node test/epub-tests.mjs chromium
           node test/epub-tests.mjs webkit
           node test/epub-tests.mjs firefox
+      # The W3C's published test books, unchanged (fetch.py packs them from
+      # w3c/epub-tests at a pinned commit in about 10 s, faster than a cache
+      # restore of the 130 MB). Pass / fail per test ID and engine; fails
+      # only when a test recorded as passing in expected.json stops passing.
+      - name: W3C EPUB tests as published (Chromium, WebKit and Firefox)
+        working-directory: packages/fumi-reader
+        run: |
+          python3 test/w3c/fetch.py
+          status=0
+          for engine in chromium webkit firefox; do node test/w3c/run.mjs "$engine" || status=1; done
+          node test/w3c/report.mjs >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - name: Phone tests (Chromium and WebKit, touch)
         working-directory: packages/fumi-reader
         run: |
