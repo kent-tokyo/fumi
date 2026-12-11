@@ -19,8 +19,22 @@ crate is at `0.0.1` in the repository.
   space. The core module grows by about 5 KB gzipped.
 - PDF fonts named SimSun or *MyeongJo / Gungsuh count as serif (mincho).
 
+### Fixed
+
+- Books read in parts check every `206` answer against its `Content-Range`
+  and the bytes received: a short answer is completed by asking for the
+  rest, and an answer for other bytes or another file size fails instead of
+  being read as the bytes asked for. Dropped connections, bodies cut short
+  and `408` / `429` / `5xx` answers are asked again (up to four tries, from
+  where they stopped) instead of failing the open or the page.
+
 ### Added
 
+- `test/partial.mjs`: regression tests for reading in parts, resumed from
+  the middle of a vertical Japanese EPUB, a right-to-left manga and a PDF,
+  under short answers, cut bodies, dropped connections, 503s and wrong
+  `Content-Range`s. The range benchmark also opens each book from the
+  middle and reports the bytes fetched until the reader is idle.
 - Ground-truth tests with three real public-domain PDFs whose CJK fonts are
   not embedded: a Japanese court judgment (Shift_JIS, MS-Mincho), a vertical
   Traditional Chinese law on a rotated page and a Korean decree
