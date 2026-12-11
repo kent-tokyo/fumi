@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod compat_ideographs;
 mod fingerprint;
 pub mod image;
 mod natural;

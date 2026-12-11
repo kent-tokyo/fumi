@@ -184,16 +184,28 @@ const THEMES = /** @type {Record<string, { color: string, link: string }>} */ ({
 /** The system's dark-mode preference, for `theme="auto"`. */
 const DARK_QUERY = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 
+/** Ordinary characters of the vertical presentation forms U+FE10–FE19 and U+FE30–FE48 (as in the Rust search). */
+const VERTICAL_FORMS = new Map([
+  ..."，、。：；！？〖〗…".split("").map((c, i) => [0xfe10 + i, c]),
+  ..."‥—–＿＿（）｛｝〔〕【】《》〈〉「」『』".split("").map((c, i) => [0xfe30 + i, c]),
+  [0xfe47, "［"],
+  [0xfe48, "］"],
+]);
+
 /**
- * Folds a character the way the Rust search does: full-width ASCII to
- * half-width, ideographic space to space, then lower case when that keeps
- * one character.
+ * Folds a character the way the Rust search does: vertical punctuation to
+ * its ordinary form, CJK compatibility ideographs to unified ones, full-width
+ * ASCII to half-width, every space to a space, then lower case when that
+ * keeps one character.
  * @param {string} c
  */
 function fold(c) {
+  const cp = c.codePointAt(0) ?? 0;
+  c = VERTICAL_FORMS.get(cp) ?? c;
+  if ((cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0x2f800 && cp <= 0x2fa1f)) c = c.normalize("NFC");
   const code = c.codePointAt(0) ?? 0;
   if (code >= 0xff01 && code <= 0xff5e) c = String.fromCodePoint(code - 0xfee0);
-  else if (code === 0x3000) c = " ";
+  else if (code === 0x3000 || code === 0xa0 || (code >= 0x2000 && code <= 0x200a)) c = " ";
   const lower = c.toLowerCase();
   return [...lower].length === 1 ? lower : c;
 }

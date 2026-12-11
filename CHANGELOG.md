@@ -10,6 +10,15 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Search is more forgiving with CJK text: the vertical presentation forms of
+  punctuation (︵︶﹁﹂︑… as vertical PDFs give them) match the ordinary
+  ones, CJK compatibility ideographs (U+F900…, U+2F800…) match the unified
+  ideographs, and every kind of space (em space, no-break space…) matches a
+  space. The core module grows by about 5 KB gzipped.
+- PDF fonts named SimSun or *MyeongJo / Gungsuh count as serif (mincho).
+
 ### Fixed
 
 - Books read in parts check every `206` answer against its `Content-Range`
@@ -26,6 +35,12 @@ crate is at `0.0.1` in the repository.
   under short answers, cut bodies, dropped connections, 503s and wrong
   `Content-Range`s. The range benchmark also opens each book from the
   middle and reports the bytes fetched until the reader is idle.
+- Ground-truth tests with three real public-domain PDFs whose CJK fonts are
+  not embedded: a Japanese court judgment (Shift_JIS, MS-Mincho), a vertical
+  Traditional Chinese law on a rotated page and a Korean decree
+  (`UniKS-UCS2-H`). They check text, search hits, copied text and selection
+  rectangles; what harumi still gets wrong is recorded as ignored tests
+  (harumi #189–#193).
 
 ## [fumi-reader 0.1.6] - 2026-12-11
 
