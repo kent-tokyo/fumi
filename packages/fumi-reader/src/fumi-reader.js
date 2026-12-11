@@ -928,6 +928,10 @@ export class FumiReader extends HTMLElement {
     if (this.hasAttribute("controls")) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
+    // The page area can change without the element resizing (controls and
+    // the status line shown or hidden): pages sized to the display area
+    // (device-width / device-height) follow it.
+    this.#resize.observe(this.spreadBox);
     DARK_QUERY?.addEventListener("change", this.#applyTheme);
     this.#applyTheme();
     // Save a pending position while the page (and the book's iframe) still exists.
