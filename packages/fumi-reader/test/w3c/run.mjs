@@ -88,6 +88,8 @@ const goTo = async (target) => {
 async function spreads(n) {
   const out = [];
   for (let i = 0; i < n; i++) {
+    // Let resize observers settle (the page area shrinks once the status line shows).
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))));
     out.push(
       await reader(async (r) => {
         const kids = [...r.shadowRoot.querySelector(".spread").children].filter((e) => !e.classList.contains("pending"));
