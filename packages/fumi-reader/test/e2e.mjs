@@ -1510,6 +1510,7 @@ const settle = () => page.waitForTimeout(600);
   await page.waitForTimeout(300);
   d = await doc();
   check("GBK paragraphs, zh-Hans", d.lang === "zh-Hans" && d.p?.startsWith("话说天下大势"), JSON.stringify({ lang: d.lang, p: d.p?.slice(0, 10) }));
+  check("Chinese text is vertical, right to left", gbk.meta.direction === "rtl", JSON.stringify({ direction: gbk.meta.direction }));
   const big5 = await open("sanguo-big5.txt");
   check("Big5 novel decoded", big5.meta.language === "zh-Hant" && big5.meta.toc[0]?.label.replace(/\s/g, "") === "第一回宴桃園豪傑三結義", JSON.stringify({ language: big5.meta.language, toc: big5.meta.toc }));
   const hits = await reader(() => document.querySelector("fumi-reader").search("張翼德"));

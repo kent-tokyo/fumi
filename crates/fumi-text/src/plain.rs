@@ -13,6 +13,7 @@ const MAX_SECTION: usize = 96 * 1024;
 
 const CSS_WESTERN: &str = "body{margin:0 1em}p{margin:0;text-indent:1.5em;text-align:justify;hyphens:auto;-webkit-hyphens:auto}h1,h2{text-align:center;margin:2em 0 1em;hyphens:manual}h1+p,h2+p,hr+p,.verse+p{text-indent:0}p.verse{text-indent:0;margin:1em 0 1em 2em;white-space:pre-wrap;text-align:start}hr{border:0;text-align:center;margin:1em 0}hr::after{content:'*\\2003*\\2003*'}";
 const CSS_JAPANESE: &str = "html{writing-mode:vertical-rl;-epub-writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl}body{margin:1em 0}p{margin:0;text-indent:1em;text-align:justify}h1,h2{margin:0 1em 0 2em}p.verse{text-indent:0;margin:0 1em;white-space:pre-wrap}hr{border:0;margin:0 1em}hr::after{content:'\\FF0A\\3000\\FF0A\\3000\\FF0A'}";
+const CSS_CHINESE: &str = "html{writing-mode:vertical-rl;-epub-writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl}body{margin:1em 0}p{margin:0;text-indent:2em;text-align:justify}h1,h2{margin:0 1em 0 2em}p.verse{text-indent:0;margin:0 1em;white-space:pre-wrap}hr{border:0;margin:0 1em}hr::after{content:'\\FF0A\\3000\\FF0A\\3000\\FF0A'}";
 const CSS_CJK: &str = "body{margin:0 1em}p{margin:0;text-indent:2em;text-align:justify}h1,h2{text-align:center;margin:1.5em 0 1em}p.verse{text-indent:0;margin:1em 0 1em 2em;white-space:pre-wrap}hr{border:0;text-align:center;margin:1em 0}hr::after{content:'\\FF0A\\3000\\FF0A\\3000\\FF0A'}";
 
 /// A block of the body.
@@ -406,10 +407,17 @@ impl PlainBook {
     /// The book as an EPUB package.
     #[must_use]
     pub fn to_package(&self) -> Package {
-        // Japanese reads vertically, right to left, as Aozora Bunko texts do.
+        // Japanese and Chinese read vertically, right to left, as Aozora
+        // Bunko texts and printed Chinese novels do. Korean stays horizontal.
         let japanese = self.language == "ja" || self.language.starts_with("ja-");
+        let chinese = is_cjk_language(&self.language)
+            && !japanese
+            && !self.language.to_ascii_lowercase().starts_with("ko");
+        let vertical = japanese || chinese;
         let css = if japanese {
             CSS_JAPANESE
+        } else if chinese {
+            CSS_CHINESE
         } else if is_cjk_language(&self.language) {
             CSS_CJK
         } else {
@@ -450,7 +458,7 @@ impl PlainBook {
             sections,
             toc: Package::toc_tree(&flat),
             resources: Vec::new(),
-            page_progression: if japanese {
+            page_progression: if vertical {
                 "rtl".into()
             } else {
                 String::new()
