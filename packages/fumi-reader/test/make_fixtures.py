@@ -182,6 +182,30 @@ with zipfile.ZipFile(out / "big.epub", "w", zipfile.ZIP_STORED) as z:
             body += '<p><img src="pic.png" alt="pic"/></p>'
         z.writestr(f"OEBPS/c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c{i}</title></head><body>{body}</body></html>')
 
+# CJK books for reading in parts (test/partial.mjs): a right-to-left manga
+# whose pages differ in colour, and a vertical Japanese EPUB (right-to-left
+# page progression) with an image in every chapter.
+with zipfile.ZipFile(out / "big-rtl.cbz", "w", zipfile.ZIP_STORED) as z:
+    z.writestr("ComicInfo.xml", '<?xml version="1.0"?><ComicInfo><Title>右綴じ</Title><LanguageISO>ja</LanguageISO><Manga>YesAndRightToLeft</Manga></ComicInfo>')
+    for i in range(1, 25):
+        z.writestr(f"manga/{i:03}.png", png(300, 450, (10 * i, 255 - 10 * i, 100)) + b"\0" * 150000)
+ja_items = "".join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/><item id="p{i}" href="p{i}.png" media-type="image/png"/>' for i in range(1, 13))
+ja_spine = "".join(f'<itemref idref="c{i}"/>' for i in range(1, 13))
+ja_opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="ja"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">big-ja</dc:identifier><dc:title>大きな縦書きの本</dc:title><dc:language>ja</dc:language></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="book.css" media-type="text/css"/>{ja_items}</manifest><spine page-progression-direction="rtl">{ja_spine}</spine></package>"""
+ja_para = "<ruby>吾輩<rt>わがはい</rt></ruby>は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。"
+with zipfile.ZipFile(out / "big-ja.epub", "w", zipfile.ZIP_STORED) as z:
+    z.writestr("mimetype", "application/epub+zip")
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>')
+    z.writestr("OEBPS/book.opf", ja_opf)
+    z.writestr("OEBPS/book.css", "html { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; }")
+    z.writestr("OEBPS/nav.xhtml", '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>' + "".join(f'<li><a href="c{i}.xhtml">第{i}章</a></li>' for i in range(1, 13)) + "</ol></nav></body></html>")
+    for i in range(1, 13):
+        z.writestr(f"OEBPS/p{i}.png", png(40, 40, (20 * i, 100, 0)) + b"\0" * 60000)
+        body = f"<h1>第{i}章</h1>" + ("<p>" + ja_para * 60 + "</p>") * 8 + f'<p><img src="p{i}.png" alt="挿絵{i}"/></p>'
+        z.writestr(f"OEBPS/c{i}.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ja"><head><title>{i}</title><link rel="stylesheet" type="text/css" href="book.css"/></head><body>{body}</body></html>')
+
 # Narrated EPUB (Media Overlays): three sentences, each half a second of a
 # 2-second WAV of silence.
 import io, wave
