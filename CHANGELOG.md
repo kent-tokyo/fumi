@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.6] - 2026-12-11
+
 ### Added
 
 - PDF stand-in fonts per script: `pdfFonts` takes `"song-sc"`, `"hei-sc"`
@@ -27,7 +29,6 @@ crate is at `0.0.1` in the repository.
   `GBK-EUC`, `ETen-B5`, `KSCms-UHC`…; harumi #181, #182), and the CMap `V`
   is drawn vertically (#183). The PDF module grows by about 58 KB gzipped;
   release builds now strip symbols, which more than offsets it.
-
 - A PDF read in parts opens after reading only the first page's boxes: the
   other pages take its size until theirs are read, in the background after
   the first page is shown (or when the page is shown), and the book is laid
@@ -370,7 +371,8 @@ First release of `fumi-reader` on npm, with everything below.
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.5...HEAD
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.6...HEAD
+[fumi-reader 0.1.6]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.5...fumi-reader-v0.1.6
 [fumi-reader 0.1.5]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.4...fumi-reader-v0.1.5
 [fumi-reader 0.1.4]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.3...fumi-reader-v0.1.4
 [fumi-reader 0.1.3]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.2...fumi-reader-v0.1.3
