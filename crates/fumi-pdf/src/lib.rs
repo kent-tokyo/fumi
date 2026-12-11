@@ -140,19 +140,39 @@ pub enum Family {
     Serif,
     /// Monospaced (Courier…).
     Mono,
-    /// CJK sans-serif (Gothic, Hei, Gulim…).
+    /// Japanese sans-serif (Gothic), and the sans-serif of any CJK script
+    /// whose own family has no font.
     Gothic,
-    /// CJK serif (Mincho, Song, Ming, Batang…).
+    /// Japanese serif (Mincho), and the serif of any CJK script whose own
+    /// family has no font.
     Mincho,
+    /// Simplified Chinese serif (Song, e.g. SimSun).
+    SongSc,
+    /// Simplified Chinese sans-serif (Hei, e.g. SimHei).
+    HeiSc,
+    /// Traditional Chinese serif (Ming, e.g. MingLiU).
+    MingTc,
+    /// Traditional Chinese sans-serif (Hei, e.g. Microsoft JhengHei).
+    HeiTc,
+    /// Korean serif (Batang, Myeongjo).
+    BatangKr,
+    /// Korean sans-serif (Gulim, Dotum, Gothic).
+    GothicKr,
 }
 
 impl Family {
-    pub const ALL: [Family; 5] = [
+    pub const ALL: [Family; 11] = [
         Family::Sans,
         Family::Serif,
         Family::Mono,
         Family::Gothic,
         Family::Mincho,
+        Family::SongSc,
+        Family::HeiSc,
+        Family::MingTc,
+        Family::HeiTc,
+        Family::BatangKr,
+        Family::GothicKr,
     ];
 
     pub fn name(self) -> &'static str {
@@ -162,6 +182,23 @@ impl Family {
             Family::Mono => "mono",
             Family::Gothic => "gothic",
             Family::Mincho => "mincho",
+            Family::SongSc => "song-sc",
+            Family::HeiSc => "hei-sc",
+            Family::MingTc => "ming-tc",
+            Family::HeiTc => "hei-tc",
+            Family::BatangKr => "batang-kr",
+            Family::GothicKr => "gothic-kr",
+        }
+    }
+
+    /// The family drawn in place of this one when it has no font: Chinese
+    /// and Korean serif families map to [`Family::Mincho`], their
+    /// sans-serif families to [`Family::Gothic`], the rest to themselves.
+    pub fn generic(self) -> Self {
+        match self {
+            Family::SongSc | Family::MingTc | Family::BatangKr => Family::Mincho,
+            Family::HeiSc | Family::HeiTc | Family::GothicKr => Family::Gothic,
+            other => other,
         }
     }
 
@@ -176,6 +213,12 @@ impl Family {
             FallbackFamily::Monospace => Family::Mono,
             FallbackFamily::Gothic => Family::Gothic,
             FallbackFamily::Mincho => Family::Mincho,
+            FallbackFamily::SongSC => Family::SongSc,
+            FallbackFamily::HeiSC => Family::HeiSc,
+            FallbackFamily::MingTC => Family::MingTc,
+            FallbackFamily::HeiTC => Family::HeiTc,
+            FallbackFamily::BatangKR => Family::BatangKr,
+            FallbackFamily::GothicKR => Family::GothicKr,
             _ => return None,
         })
     }
@@ -187,10 +230,19 @@ impl Family {
             Family::Mono => FallbackFamily::Monospace,
             Family::Gothic => FallbackFamily::Gothic,
             Family::Mincho => FallbackFamily::Mincho,
+            Family::SongSc => FallbackFamily::SongSC,
+            Family::HeiSc => FallbackFamily::HeiSC,
+            Family::MingTc => FallbackFamily::MingTC,
+            Family::HeiTc => FallbackFamily::HeiTC,
+            Family::BatangKr => FallbackFamily::BatangKR,
+            Family::GothicKr => FallbackFamily::GothicKR,
         }
     }
 
-    /// The family a PDF font name calls for (as harumi would choose it).
+    /// The generic family a PDF font name calls for (as harumi would choose
+    /// it when only the generic families have fonts). The script-specific
+    /// family of a CID font depends on more than its name: see
+    /// [`Pdf::needed_fonts`].
     pub fn for_font(base_font: &str) -> Self {
         // Strip a subset tag ("ABCDEF+") and decode #xx escapes.
         let name = base_font.split_once('+').map_or(base_font, |(_, n)| n);
@@ -591,18 +643,18 @@ impl Pdf {
             return Err(Error::new("missing bytes of the page"));
         }
         let r = self.doc().render_page(page_number(page)?, &opts)?;
-        let mut missing = Vec::new();
-        for w in &r.warnings {
-            // "font NAME is not embedded and no fallback font is configured; …"
-            if let Some(rest) = w.message.strip_prefix("font ")
-                && let Some((name, _)) = rest.split_once(" is not embedded and no fallback")
-            {
-                let f = Family::for_font(name);
-                if !missing.contains(&f) {
-                    missing.push(f);
-                }
-            }
-        }
+        // "font NAME is not embedded and no fallback font is configured; …"
+        // The renderer draws with any font that is set, so this only
+        // happens with none: then every family the page needs is missing.
+        let skipped = r
+            .warnings
+            .iter()
+            .any(|w| w.message.contains(" is not embedded and no fallback"));
+        let missing = if skipped {
+            self.needed_fonts(page)
+        } else {
+            Vec::new()
+        };
         Ok(Raster {
             width: r.width,
             height: r.height,

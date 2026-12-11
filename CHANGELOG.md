@@ -10,7 +10,23 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- PDF stand-in fonts per script: `pdfFonts` takes `"song-sc"`, `"hei-sc"`
+  (Simplified Chinese), `"ming-tc"`, `"hei-tc"` (Traditional Chinese),
+  `"batang-kr"` and `"gothic-kr"` (Korean), chosen from the font's character
+  collection, CMap and name (harumi #184). Without one, such text uses
+  `mincho` or `gothic` as before; `fumi-missing-fonts` names the script's
+  family.
+
 ### Changed
+
+- harumi 1.29.0 with its Adobe-GB1, CNS1 and Korea1 CID tables: text in
+  non-embedded Chinese and Korean CID fonts without `/ToUnicode` is drawn
+  and can be searched, selected and copied (Identity-H/V, `Uni…-UCS2`,
+  `GBK-EUC`, `ETen-B5`, `KSCms-UHC`…; harumi #181, #182), and the CMap `V`
+  is drawn vertically (#183). The PDF module grows by about 58 KB gzipped;
+  release builds now strip symbols, which more than offsets it.
 
 - A PDF read in parts opens after reading only the first page's boxes: the
   other pages take its size until theirs are read, in the background after

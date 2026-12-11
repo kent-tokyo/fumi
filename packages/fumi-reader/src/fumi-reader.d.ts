@@ -331,10 +331,22 @@ export interface ReaderStorage {
 
 /** Stand-in fonts for PDF text in fonts the file does not embed: URLs of TrueType/OpenType files. */
 export interface PdfFonts {
-  /** CJK sans-serif (Gothic, Hei…). */
+  /** Japanese sans-serif (Gothic); also Chinese and Korean sans-serif without a font of their own. */
   gothic?: string;
-  /** CJK serif (Mincho, Song, Ming…). */
+  /** Japanese serif (Mincho); also Chinese and Korean serif without a font of their own. */
   mincho?: string;
+  /** Simplified Chinese serif (Song, e.g. SimSun). */
+  "song-sc"?: string;
+  /** Simplified Chinese sans-serif (Hei, e.g. SimHei). */
+  "hei-sc"?: string;
+  /** Traditional Chinese serif (Ming, e.g. MingLiU). */
+  "ming-tc"?: string;
+  /** Traditional Chinese sans-serif (Hei, e.g. Microsoft JhengHei). */
+  "hei-tc"?: string;
+  /** Korean serif (Batang, Myeongjo). */
+  "batang-kr"?: string;
+  /** Korean sans-serif (Gulim, Dotum, Gothic). */
+  "gothic-kr"?: string;
   sans?: string;
   serif?: string;
   mono?: string;

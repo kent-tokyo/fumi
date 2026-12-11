@@ -510,6 +510,15 @@ const FONT_STACKS = /** @type {Record<string, string>} */ ({
   serif: '"Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif", "Songti SC", "Noto Serif CJK SC", "Noto Serif KR", serif',
   "sans-serif": '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", YuGothic, Meiryo, "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans", "PingFang SC", "Noto Sans CJK SC", "Noto Sans KR", sans-serif',
 });
+/** Chinese and Korean PDF font families, and the Japanese one drawn in their place without a font of their own. */
+const GENERIC_PDF_FONT = /** @type {Record<string, string>} */ ({
+  "song-sc": "mincho",
+  "ming-tc": "mincho",
+  "batang-kr": "mincho",
+  "hei-sc": "gothic",
+  "hei-tc": "gothic",
+  "gothic-kr": "gothic",
+});
 /** Page margins for the `margin` presets. */
 const MARGINS = /** @type {Record<string, string>} */ ({ narrow: "16px 20px", normal: "", wide: "48px 72px" });
 /** Elements whose font the reader's font choice must not replace. */
@@ -961,10 +970,13 @@ export class FumiReader extends HTMLElement {
 
   /**
    * Fonts for text in fonts a PDF names but does not embed, by family:
-   * `{ gothic, mincho, sans, serif, mono }` (URLs of TrueType/OpenType
-   * fonts). A font is downloaded only when a page needs it; a font of any
-   * family also stands in for families without one. The `pdf-font`
-   * attribute sets one font for all.
+   * `{ gothic, mincho, sans, serif, mono }` and, for Chinese and Korean,
+   * `"song-sc"`, `"hei-sc"`, `"ming-tc"`, `"hei-tc"`, `"batang-kr"` and
+   * `"gothic-kr"` (URLs of TrueType/OpenType fonts). A font is downloaded
+   * only when a page needs it. A Chinese or Korean family without a font
+   * uses `mincho` (serif) or `gothic` (sans-serif); a font of any family
+   * also stands in for families without one. The `pdf-font` attribute
+   * sets one font for all.
    * @param {Record<string, string>} fonts
    */
   set pdfFonts(fonts) {
@@ -2786,8 +2798,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       this.#neededFonts.set(index, needed);
     }
     const loads = [];
-    for (const family of await needed) {
-      const url = this.#pdfFonts[family] || this.getAttribute("pdf-font") || Object.values(this.#pdfFonts)[0];
+    for (const wanted of await needed) {
+      const [family, url] = this.#fontFor(wanted);
       if (!url) continue;
       const key = `${family}\n${url}`;
       let load = this.#fontLoads.get(key);
@@ -3133,6 +3145,20 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   /**
+   * The family to load a stand-in font into, and its URL, for a family a
+   * PDF page needs: its own font, else (for a Chinese or Korean family)
+   * the Japanese serif / sans-serif one, which harumi uses in its place,
+   * else the `pdf-font` attribute or any font set.
+   * @param {string} family
+   * @returns {[string, string | undefined]}
+   */
+  #fontFor(family) {
+    if (this.#pdfFonts[family]) return [family, this.#pdfFonts[family]];
+    const generic = GENERIC_PDF_FONT[family] ?? family;
+    return [generic, this.#pdfFonts[generic] || this.getAttribute("pdf-font") || Object.values(this.#pdfFonts).find(Boolean)];
+  }
+
+  /**
    * Fetches stand-in fonts for families a PDF page could not draw, then
    * renders the shown pages again.
    * @param {string[]} families
@@ -3141,10 +3167,10 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const book = this.#book;
     const loads = [];
     const unset = [];
-    for (const family of families) {
-      const url = this.#pdfFonts[family] || this.getAttribute("pdf-font") || Object.values(this.#pdfFonts)[0];
+    for (const needed of families) {
+      const [family, url] = this.#fontFor(needed);
       if (!url) {
-        unset.push(family);
+        unset.push(needed);
         continue;
       }
       const key = `${family}\n${url}`;

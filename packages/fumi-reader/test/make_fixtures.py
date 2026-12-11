@@ -147,6 +147,9 @@ content = b"BT /F1 20 Tf 50 500 Td (Read the cat book) Tj ET BT /F1 20 Tf 50 400
     b"<< /Type /Annot /Subtype /Link /Rect [200 100 300 120] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert(1)) >> >>",
 ]))
 
+# Chinese, Korean and Japanese text in CID fonts the PDF does not embed.
+shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/cjk.pdf", out / "cjk.pdf")
+
 # A larger PDF for reading in parts: 20 pages, each with 150 KB of content.
 n = 20
 font = 3 + 2 * n

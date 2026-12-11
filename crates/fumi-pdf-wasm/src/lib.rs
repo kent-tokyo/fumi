@@ -119,7 +119,8 @@ impl PdfBook {
     }
 
     /// Sets the stand-in font for `family` ("sans", "serif", "mono",
-    /// "gothic" or "mincho"), for fonts the PDF does not embed.
+    /// "gothic", "mincho", "song-sc", "hei-sc", "ming-tc", "hei-tc",
+    /// "batang-kr" or "gothic-kr"), for fonts the PDF does not embed.
     #[wasm_bindgen(js_name = setFont)]
     pub fn set_font(&mut self, family: &str, data: Box<[u8]>) -> Result<(), JsError> {
         let f = Family::from_name(family).ok_or_else(|| JsError::new("unknown font family"))?;

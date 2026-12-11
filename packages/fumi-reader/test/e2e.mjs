@@ -848,6 +848,62 @@ const settle = () => page.waitForTimeout(600);
   check("PDF text drawn with a stand-in font", after > before + 500 && fontRequests === 1, `${before} → ${after}, ${fontRequests} request(s)`);
 }
 
+// 11b. Chinese, Korean and Japanese PDF text in CID fonts the file does not
+// embed, without /ToUnicode (harumi #181-#184): each script reports its own
+// font family, its text is found, and with only the Japanese fonts set it
+// is drawn with them, vertical CMaps down the page.
+{
+  await page.goto(`${base}/demo/index.html`);
+  // Bounding box of a page's dark pixels (null while it is not drawn).
+  const inkOf = (index) => reader((index) => {
+    const wrap = document.querySelector("fumi-reader").shadowRoot.querySelector(`.spread > .pdf-page[data-index="${index}"]:not(.pending)`);
+    const c = wrap?.querySelector("canvas");
+    if (!c || !c.width) return null;
+    const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -1, -1];
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i] >= 100) continue;
+      const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    return x1 < 0 ? { w: 0, h: 0 } : { w: x1 - x0, h: y1 - y0 };
+  }, index);
+  const families = await reader(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    const seen = new Set();
+    r.addEventListener("fumi-missing-fonts", (e) => e.detail.families.forEach((f) => seen.add(f)));
+    await r.open(src);
+    for (let i = 0; i < 5; i++) {
+      await r.goTo({ section: i });
+      await new Promise((res) => setTimeout(res, 300));
+    }
+    return [...seen].sort();
+  }, `${base}/test/fixtures/cjk.pdf`);
+  check("cjk pdf: a font family per script", JSON.stringify(families) === '["batang-kr","gothic-kr","hei-tc","mincho","song-sc"]', JSON.stringify(families));
+  const hits = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const at = async (q) => (await r.search(q)).map((h) => h.section ?? h.index);
+    return { zh: await at("中文"), ko: await at("한글"), ja: await at("日本") };
+  });
+  check("cjk pdf: text extracted without /ToUnicode", JSON.stringify(hits) === '{"zh":[0,1],"ko":[2,3],"ja":[4]}', JSON.stringify(hits));
+  await reader((url) => {
+    document.querySelector("fumi-reader").pdfFonts = { mincho: url, gothic: url };
+  }, `${base}/test/fixtures/box.ttf`);
+  const shapes = [];
+  for (let i = 0; i < 5; i++) {
+    await reader((i) => document.querySelector("fumi-reader").goTo({ section: i }), i);
+    let ink = null;
+    for (let t = 0; t < 50 && !(ink?.w > 0); t++) {
+      await page.waitForTimeout(100);
+      ink = await inkOf(i);
+    }
+    shapes.push(!ink?.w ? "none" : ink.h > ink.w ? "vertical" : "horizontal");
+  }
+  check("cjk pdf: drawn with the Japanese fonts, vertical CMaps down the page", JSON.stringify(shapes) === '["horizontal","horizontal","horizontal","vertical","vertical"]', JSON.stringify(shapes));
+  if (shots) await page.screenshot({ path: `${shots}/pdf-cjk.png` });
+}
+
 // 12. Zooming fixed-layout pages: API, Ctrl+wheel, double-click, drag to pan.
 {
   await open("sample.pdf");
