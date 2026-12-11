@@ -1,0 +1,13 @@
+{
+  "commit": "41a08f90ec71ae3d57bce69f1c69949f884bdca5",
+  "large": [
+    "lay-pp-embedded-images",
+    "lay-pp-embedded-images-svg",
+    "lay-pp-images-in-spine",
+    "lay-pp-images-mixed",
+    "lay-roll-embedded-images",
+    "lay-roll-embedded-images-svg",
+    "lay-roll-images-in-spine",
+    "lay-roll-images-mixed"
+  ]
+}

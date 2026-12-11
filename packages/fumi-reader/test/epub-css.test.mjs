@@ -18,6 +18,7 @@ test("tate-chu-yoko, emphasis dots, orientation and ruby", () => {
   assert.equal(epubCss(".s { -epub-text-orientation: sideways-right; }"), ".s { -epub-text-orientation: sideways-right; text-orientation: sideways; }");
   assert.equal(epubCss("ruby { -webkit-ruby-position: after; }"), "ruby { -webkit-ruby-position: after; ruby-position: under; }");
   assert.equal(epubCss("p { -epub-line-break: strict; -epub-word-break: keep-all; }"), "p { -epub-line-break: strict; line-break: strict; -epub-word-break: keep-all; word-break: keep-all; }");
+  assert.equal(epubCss("p { -epub-text-align-last: center; }"), "p { -epub-text-align-last: center; text-align-last: center; }");
   assert.equal(epubCss(".fw { text-transform: -epub-fullwidth; }"), ".fw { text-transform: full-width; }");
 });
 

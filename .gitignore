@@ -4,3 +4,4 @@
 /packages/*/pkg
 /packages/*/test/fixtures
 /packages/*/LICENSE-*
+/packages/*/test/w3c/results

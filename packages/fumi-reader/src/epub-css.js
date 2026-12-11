@@ -4,7 +4,7 @@
 // `-epub-text-emphasis` (boten) and `-webkit-` forms that only some engines
 // know. Each such declaration is kept and followed by its standard form.
 const EPUB_PREFIXED =
-  /(^|[{;\s])(-(?:epub|webkit)-(writing-mode|text-orientation|text-combine(?:-horizontal|-upright)?|text-emphasis(?:-style|-color|-position)?|hyphens|line-break|word-break|text-underline-position|ruby-position)\s*:\s*([^;{}]*?))\s*(?=;|}|$)/gi;
+  /(^|[{;\s])(-(?:epub|webkit)-(writing-mode|text-orientation|text-combine(?:-horizontal|-upright)?|text-emphasis(?:-style|-color|-position)?|text-align-last|hyphens|line-break|word-break|text-underline-position|ruby-position)\s*:\s*([^;{}]*?))\s*(?=;|}|$)/gi;
 const EPUB_FULLWIDTH = /(text-transform\s*:[^;{}]*?)-epub-fullwidth/gi;
 /** @type {Record<string, string>} */
 const OLD_WRITING_MODES = { "tb-rl": "vertical-rl", tb: "vertical-rl", "tb-lr": "vertical-lr", "lr-tb": "horizontal-tb", "rl-tb": "horizontal-tb", lr: "horizontal-tb", rl: "horizontal-tb" };
