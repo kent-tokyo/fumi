@@ -222,18 +222,30 @@ CJK):
 
 ```js
 reader.pdfFonts = {
-  gothic: "/fonts/ipaexg.ttf",   // CJK sans-serif (Gothic, Hei…)
-  mincho: "/fonts/ipaexm.ttf",   // CJK serif (Mincho, Song, Ming…)
+  gothic: "/fonts/ipaexg.ttf",   // Japanese sans-serif (Gothic)
+  mincho: "/fonts/ipaexm.ttf",   // Japanese serif (Mincho)
+  "song-sc": "/fonts/NotoSerifSC-Regular.otf", // Simplified Chinese serif
   sans: "/fonts/sans.ttf",       // also: serif, mono
 };
 ```
+
+Chinese and Korean text has families of its own, chosen from the font's
+character collection (Adobe-GB1, CNS1, Korea1), its CMap and its name:
+`"song-sc"` / `"hei-sc"` (Simplified Chinese), `"ming-tc"` / `"hei-tc"`
+(Traditional Chinese) and `"batang-kr"` / `"gothic-kr"` (Korean), serif /
+sans-serif. Without a font of its own, such text uses `mincho` (serif) or
+`gothic` (sans-serif), so Chinese PDFs are not drawn with Japanese glyph
+shapes once you set a Chinese font. Text in non-embedded Chinese and Korean
+CID fonts without a `/ToUnicode` map is also extracted (search, selection,
+copy, reading aloud), and vertical CMaps are drawn vertically.
 
 or one font for everything with `<fumi-reader pdf-font="/fonts/ipaexg.ttf">`.
 A font is downloaded only when a page needs it, before the page is drawn
 (the page's fonts are found without rendering it). A font of any family stands in for families that have none, so a
 single CJK font (which also covers Latin) is usually enough. Without fonts,
 the reader fires `fumi-missing-fonts` with `{ families }` (`"gothic"`,
-`"mincho"`, `"sans"`, `"serif"`, `"mono"`) so you can offer them.
+`"mincho"`, `"sans"`, `"serif"`, `"mono"` or one of the Chinese and Korean
+families above) so you can offer them.
 
 ## Themes
 

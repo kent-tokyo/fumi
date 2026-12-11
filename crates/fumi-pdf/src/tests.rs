@@ -98,6 +98,13 @@ fn font_families() {
     assert_eq!(Family::for_font("MS-Mincho"), Family::Mincho);
     assert_eq!(Family::from_name("mincho"), Some(Family::Mincho));
     assert_eq!(Family::from_name("x"), None);
+    assert_eq!(Family::from_name("song-sc"), Some(Family::SongSc));
+    for f in Family::ALL {
+        assert_eq!(Family::from_name(f.name()), Some(f));
+    }
+    assert_eq!(Family::HeiTc.generic(), Family::Gothic);
+    assert_eq!(Family::BatangKr.generic(), Family::Mincho);
+    assert_eq!(Family::Sans.generic(), Family::Sans);
 }
 
 #[test]
@@ -262,4 +269,51 @@ fn read_in_parts() {
     assert_eq!(r, full.render(0, 100, 100).unwrap().data);
     assert_eq!(complete(&pdf, bytes, |p| p.needed_fonts(0)), [Family::Sans]);
     assert!(full.take_missing().is_empty());
+}
+
+#[test]
+fn cjk_cid_fonts_without_tounicode() {
+    let bytes = include_bytes!("../tests/data/cjk.pdf");
+    let mut pdf = Pdf::open(bytes.to_vec().into()).unwrap();
+    // Text, the family each page needs, and whether it is vertical.
+    let pages = [
+        ("中文", Family::SongSc, false),
+        ("中文", Family::HeiTc, false),
+        ("한글", Family::GothicKr, false),
+        ("한글", Family::BatangKr, true),
+        ("日本", Family::Mincho, true),
+    ];
+    for (i, (text, family, vertical)) in pages.into_iter().enumerate() {
+        assert_eq!(pdf.text(i).trim(), text, "page {i}");
+        assert_eq!(pdf.needed_fonts(i), [family], "page {i}");
+        let g = pdf.glyphs(i);
+        assert!(g.iter().all(|g| g.vertical == vertical), "page {i}: {g:?}");
+        assert_eq!(pdf.render(i, 300, 300).unwrap().missing, [family]);
+    }
+    // Only the Japanese families are set: Chinese and Korean text is drawn
+    // with them, upright or down the page as its CMap says.
+    pdf.set_font(
+        Family::Mincho,
+        include_bytes!("../tests/data/box.ttf").to_vec(),
+    );
+    pdf.set_font(
+        Family::Gothic,
+        include_bytes!("../tests/data/box.ttf").to_vec(),
+    );
+    for (i, (_, _, vertical)) in pages.into_iter().enumerate() {
+        let r = pdf.render(i, 300, 300).unwrap();
+        assert!(r.missing.is_empty(), "page {i}: {:?}", r.missing);
+        // Bounding box of the dark pixels: wider than tall for horizontal
+        // text, taller than wide for vertical text.
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for (n, p) in r.data.chunks(4).enumerate() {
+            if p[0] < 128 {
+                let (x, y) = (n as u32 % r.width, n as u32 / r.width);
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+        assert!(x1 > x0 && y1 > y0, "page {i}: nothing drawn");
+        let (w, h) = (x1 - x0, y1 - y0);
+        assert_eq!(h > w, vertical, "page {i}: {w} x {h}");
+    }
 }

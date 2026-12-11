@@ -1,9 +1,10 @@
-"""Builds box.ttf: a tiny test font whose printable ASCII glyphs are solid
+"""Builds box.ttf: a tiny test font whose printable ASCII glyphs (and a few
+CJK ones: 中文日本한글) are solid
 boxes, used to check that fallback fonts are drawn. Needs fonttools."""
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-chars = [chr(c) for c in range(0x21, 0x7F)]
+chars = [chr(c) for c in range(0x21, 0x7F)] + list("中文日本한글")
 names = [".notdef", "space"] + [f"g{ord(c):02x}" for c in chars]
 fb = FontBuilder(1000, isTTF=True)
 fb.setupGlyphOrder(names)
