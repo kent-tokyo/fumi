@@ -441,6 +441,33 @@ fn japanese_text_is_vertical() {
     assert!(s0.contains("writing-mode:vertical-rl"));
 }
 
+/// Chinese plain text reads vertically, right to left; Korean does not.
+#[test]
+fn chinese_text_is_vertical() {
+    let zh = "第一回　甄士隱夢幻識通靈\n\n　　此開卷第一回也。作者自云：因曾歷過一番夢幻之後，故將真事隱去。\n\n第二回　賈夫人仙逝揚州城\n\n　　卻說封肅因聽見公差傳喚，忙出來陪笑啟問。\n";
+    let epub = fumi_epub::Epub::open(plain_to_epub(zh, "")).unwrap();
+    assert!(
+        epub.package.metadata.language.starts_with("zh"),
+        "{}",
+        epub.package.metadata.language
+    );
+    assert_eq!(
+        epub.package.page_progression,
+        Some(fumi_core::PageProgression::Rtl)
+    );
+    let s0 = String::from_utf8(epub.read_spine(0).unwrap().into_owned()).unwrap();
+    assert!(s0.contains("writing-mode:vertical-rl"));
+
+    let ko = "제1장\n\n옛날 옛적에 한 마을에 착한 농부가 살았습니다. 그는 매일 밭을 갈았습니다.\n";
+    let epub = fumi_epub::Epub::open(plain_to_epub(ko, "")).unwrap();
+    assert_ne!(
+        epub.package.page_progression,
+        Some(fumi_core::PageProgression::Rtl)
+    );
+    let s0 = String::from_utf8(epub.read_spine(0).unwrap().into_owned()).unwrap();
+    assert!(!s0.contains("vertical-rl"));
+}
+
 /// A Wikibooks page saved from the browser: the article alone, its title
 /// without the site's name, MathML shown, links and images absolute.
 #[test]

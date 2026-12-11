@@ -38,7 +38,8 @@ Chinese EPUB 3/EPUB 2, plain text, HTML), Wikibooks and Wikisource
   prose starting with a chapter number (`第四回中…`) stays prose, and two
   chapter lines in a row (a contents list) are no heading. Gutenberg's 紅樓夢
   lists 120 chapters instead of 40.
-- Japanese plain text (Gutenberg's 羅生門) is set vertically, right to left.
+- Japanese and Chinese plain text (Gutenberg's 羅生門, 紅樓夢) is set
+  vertically, right to left; Korean stays horizontal.
   Gutenberg texts in Aozora notation (刺靑) lose the licence header and
   footer and take their title and author from it.
 - Gutenberg EPUBs made from plain text, whose contents list only the
