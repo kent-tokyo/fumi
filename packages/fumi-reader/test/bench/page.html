@@ -27,16 +27,21 @@ async function shown(r) {
   return false;
 }
 
-window.measure = async (src, partial) => {
+window.measure = async (src, partial, section) => {
   const r = document.createElement("fumi-reader");
   r.setAttribute("no-persist", "");
   document.body.append(r);
   const t0 = performance.now();
-  await r.open(src, { partial });
+  await r.open(src, { partial, ...(section && { position: { section } }) });
   const ok = await shown(r);
   await frame();
   const ms = performance.now() - t0;
   return { ms, shown: ok, partial: Boolean(r.book.partial), sections: r.book.sections.length, direction: r.book.direction };
+};
+/** Whether the reader shows `section` (after background fetching, which may lay a PDF out again). */
+window.showing = (section) => {
+  const loc = document.querySelector("fumi-reader").location;
+  return loc.section === section || Boolean(loc.shown?.includes(section));
 };
 window.ready = customElements.whenDefined("fumi-reader");
 </script>

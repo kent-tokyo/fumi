@@ -122,10 +122,16 @@ server answers range requests: the start and end of the file (with the ZIP
 directory) first, then the package documents, then each section, image and
 comic page as it is shown, searched or prefetched. Comics also fetch the
 first 64 KiB of every page when they open, for the page sizes that decide
-spreads. A PDF reads its cross-reference tables and every page's
-dictionary (for the page sizes) when it opens, then each page's content,
-fonts and images as the page is shown or searched. Servers without range
-support simply send the whole file.
+spreads. A PDF reads its cross-reference tables and the first page's
+dictionary when it opens, the other pages' sizes in the background, and
+each page's content, fonts and images as the page is shown or searched.
+Servers without range support simply send the whole file.
+Every `206` answer is checked against its `Content-Range`: a server may
+send less than was asked (the rest is asked for next), but an answer that
+starts elsewhere or gives another file size fails the read rather than
+show the wrong bytes. A dropped connection, a body cut short or a `408`,
+`429` or `5xx` answer is asked again, from where it stopped, up to four
+times.
 Cross-origin servers must allow the `Range` request header and expose
 `Content-Range`. `partial: true` reads in parts whatever the size,
 `partial: false` never.

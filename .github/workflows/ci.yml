@@ -100,6 +100,9 @@ jobs:
           python3 test/make_fixtures.py
           cargo run -p fumi-archive --example fixtures -- test/fixtures
           node test/e2e.mjs
+      - name: Books in parts, resumed from the middle, under server faults (Chromium)
+        working-directory: packages/fumi-reader
+        run: node test/partial.mjs --latency 20
       - name: EPUB rendering after the W3C tests (Chromium, WebKit and Firefox)
         working-directory: packages/fumi-reader
         run: |

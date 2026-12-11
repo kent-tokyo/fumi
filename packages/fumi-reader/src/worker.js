@@ -310,14 +310,92 @@ function hasZipEnd(bytes) {
 /** The URL of the book being read in parts, if any. @type {string | null} */
 let remote = null;
 
-/** @param {string} url @param {number} a @param {number} b end, exclusive */
+/** Statuses worth asking again for: timeouts, overload and server errors. */
+const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504]);
+/** Tries per request after a network error or a transient status. */
+const TRIES = 4;
+
+const pause = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A failure that asking again may fix. */
+class Transient extends Error {}
+
+/**
+ * fetch(), asked again (up to TRIES times, waiting longer each time) after
+ * a network error or a transient status.
+ * @param {string} url @param {RequestInit} [init]
+ */
+async function fetchRetry(url, init) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (!TRANSIENT.has(res.status) || i >= TRIES) return res;
+      await res.body?.cancel().catch(() => {});
+    } catch (err) {
+      // A network error (TypeError); an abort is not asked again.
+      if (i >= TRIES || (err instanceof DOMException && err.name === "AbortError")) throw err;
+    }
+    await pause(50 * 2 ** i);
+  }
+}
+
+/** `bytes a-b/size` as [a, b, size] (size NaN for `*`). @param {string | null} header */
+function contentRange(header) {
+  const m = /^\s*bytes\s+(\d+)-(\d+)\/(\d+|\*)\s*$/i.exec(header ?? "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** The size of the book being read in parts, to check answers against. */
+let remoteSize = NaN;
+
+/**
+ * Bytes a to b (exclusive) of `url`. Each 206 answer must say, in
+ * Content-Range, that it starts where it was asked to and fits the file,
+ * and bring the bytes it says: a server may send less than was asked (the
+ * rest is asked for next), but never other bytes. A connection that drops,
+ * a short body or a transient status is asked again, from where it stopped.
+ * @param {string} url @param {number} a @param {number} b end, exclusive
+ */
 async function fetchRange(url, a, b) {
-  // Past the HTTP cache: Chromium lets one request at a time read or write
-  // a URL's cache entry, which would make the parallel range requests take
-  // turns. The worker keeps what it fetched.
-  const res = await fetch(url, { headers: { Range: `bytes=${a}-${b - 1}` }, cache: "no-store" });
-  if (res.status !== 206) throw new Error(`range request for ${url}: ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+  const out = new Uint8Array(b - a);
+  let at = a;
+  let failures = 0;
+  while (at < b) {
+    try {
+      // Past the HTTP cache: Chromium lets one request at a time read or
+      // write a URL's cache entry, which would make the parallel range
+      // requests take turns. The worker keeps what it fetched.
+      const res = await fetch(url, { headers: { Range: `bytes=${at}-${b - 1}` }, cache: "no-store" });
+      if (TRANSIENT.has(res.status)) {
+        await res.body?.cancel().catch(() => {});
+        throw new Transient(`range request for ${url}: ${res.status}`);
+      }
+      if (res.status !== 206) throw new Error(`range request for ${url}: ${res.status}`);
+      const cr = contentRange(res.headers.get("Content-Range"));
+      if (!cr || cr[0] !== at || cr[1] < cr[0] || cr[1] >= b || (Number.isFinite(cr[2]) && cr[2] !== remoteSize)) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`range request for ${url}: asked for bytes ${at}-${b - 1} of ${remoteSize}, got ${res.headers.get("Content-Range") ?? "no Content-Range"}`);
+      }
+      let body;
+      try {
+        body = new Uint8Array(await res.arrayBuffer());
+      } catch (err) {
+        throw new Transient(String(err));
+      }
+      const want = cr[1] - cr[0] + 1;
+      if (body.length > want) throw new Error(`range request for ${url}: ${body.length} bytes for ${res.headers.get("Content-Range")}`);
+      out.set(body, at - a);
+      at += body.length;
+      // A body cut short: the rest is asked for next; only one with nothing in it counts as a failure.
+      if (!body.length) throw new Transient(`range request for ${url}: 0 of ${want} bytes`);
+      failures = 0;
+    } catch (err) {
+      // fetch() rejects with a TypeError when the connection fails.
+      if (!(err instanceof Transient || err instanceof TypeError) || ++failures >= TRIES) throw err;
+      await pause(50 * 2 ** failures);
+    }
+  }
+  return out;
 }
 
 /**
@@ -470,17 +548,26 @@ const handlers = {
   async openUrl({ url, format, partial = "auto" }) {
     const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
     const whole = async () => {
-      const res = await fetch(url);
+      const res = await fetchRetry(url);
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       return handlers.open({ bytes: await res.arrayBuffer(), format, name });
     };
     const zipKind = !format || format === "epub" || format === "comic" || format === "cbz";
     if (partial === false || !(zipKind || format === "pdf")) return whole();
-    const head = await fetch(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
+    const head = await fetchRetry(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
     if (!head.ok) throw new Error(`${head.status} ${head.statusText}`);
     if (head.status !== 206) return handlers.open({ bytes: await head.arrayBuffer(), format, name });
-    const size = Number(/\/(\d+)\s*$/.exec(head.headers.get("Content-Range") ?? "")?.[1]);
-    const first = new Uint8Array(await head.arrayBuffer());
+    const cr = contentRange(head.headers.get("Content-Range"));
+    // Not the start of the file after all: read it whole.
+    if (!cr || cr[0] !== 0) {
+      await head.body?.cancel().catch(() => {});
+      return whole();
+    }
+    const size = cr[2];
+    let first = new Uint8Array(await head.arrayBuffer());
+    // Only the bytes Content-Range vouches for (a short body is fine: the rest is fetched later).
+    if (first.length > cr[1] + 1) first = first.subarray(0, cr[1] + 1);
+    remoteSize = size;
     const isZip = first[0] === 0x50 && first[1] === 0x4b && first[2] === 3 && first[3] === 4;
     const isPdf = (!format || format === "pdf") && new TextDecoder("latin1").decode(first.subarray(0, 1024)).includes("%PDF-");
     if (!(size > 0)) return whole();

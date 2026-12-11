@@ -5,8 +5,15 @@
 //
 // Usage: node test/bench/range.mjs [--runs 20] [--latency 0] [--json out.json] [--only name]
 //
+// Each book is read in parts from the start, in parts from the middle (as
+// when a reader comes back to it: the position is passed to open()), and
+// whole.
 // - bytes: bytes of the book sent before the first page was shown (the
 //   same on every run; requests: how many requests that took).
+// - until idle: bytes (and requests) sent by the time the reader stops
+//   fetching (no request for 500 ms after the first page), background
+//   fetching included: PDF page sizes, neighbouring pages. Measured on the
+//   last run; a run that left the resumed page fails.
 // - p50 / p95: time from open() to the first page shown (text laid out,
 //   comic images decoded, PDF page drawn), over the runs after one warm-up.
 //   --latency adds a delay to every response of the book, like a network.
@@ -37,12 +44,13 @@ const ONLY = opt("only", "");
 
 // CJK first: vertical Japanese with ruby, vertical Traditional Chinese,
 // right-to-left manga; then PDF and horizontal English for comparison.
+// middle: the section a resumed reader opens at.
 const BOOKS = [
-  { file: "vertical-ja.epub", label: "EPUB, vertical Japanese (ruby, rtl)" },
-  { file: "vertical-zh-hant.epub", label: "EPUB, vertical Traditional Chinese (rtl)" },
-  { file: "manga-rtl.cbz", label: "CBZ, right-to-left manga" },
-  { file: "pages.pdf", label: "PDF, 200 pages" },
-  { file: "horizontal-en.epub", label: "EPUB, horizontal English" },
+  { file: "vertical-ja.epub", label: "EPUB, vertical Japanese (ruby, rtl)", middle: 60 },
+  { file: "vertical-zh-hant.epub", label: "EPUB, vertical Traditional Chinese (rtl)", middle: 60 },
+  { file: "manga-rtl.cbz", label: "CBZ, right-to-left manga", middle: 20 },
+  { file: "pages.pdf", label: "PDF, 200 pages", middle: 100 },
+  { file: "horizontal-en.epub", label: "EPUB, horizontal English", middle: 60 },
 ].filter((b) => !ONLY || b.file.includes(ONLY));
 
 const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".cbz": "application/zip", ".pdf": "application/pdf" };
@@ -128,8 +136,25 @@ const browser = await chromium.connect(browserServer.wsEndpoint());
 const context = await browser.newContext({ viewport: { width: 960, height: 720 } });
 const errors = [];
 
-/** One open of `file` in a fresh page; returns bytes, requests, ms and memory. */
-async function run(file, partial) {
+/** Waits until no book request has come for 500 ms (at most 20 s). */
+async function idle() {
+  const t0 = Date.now();
+  let seen = -1;
+  let since = Date.now();
+  while (Date.now() - t0 < 20000) {
+    if (requests !== seen) {
+      seen = requests;
+      since = Date.now();
+    } else if (Date.now() - since >= 500) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/**
+ * One open of `file` in a fresh page, at `section` if given; returns bytes,
+ * requests, ms and memory, and with `settle` what was fetched until idle.
+ */
+async function run(file, partial, section = 0, settle = false) {
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`${file}: ${e.message}`));
   await page.goto(`${base}/test/bench/page.html`);
@@ -140,13 +165,18 @@ async function run(file, partial) {
   const timer = hasProc ? setInterval(() => (peak = Math.max(peak, rss(pids))), 5) : null;
   sent = 0;
   requests = 0;
-  const result = await page.evaluate(([src, partial]) => window.measure(src, partial), [`${base}/test/fixtures/large/${file}`, partial]);
+  const result = await page.evaluate(([src, partial, section]) => window.measure(src, partial, section), [`${base}/test/fixtures/large/${file}`, partial, section]);
   const bytes = sent;
   const reqs = requests;
   if (timer) clearInterval(timer);
   peak = Math.max(peak, rss(pids));
+  let after = {};
+  if (settle) {
+    await idle();
+    after = { idleBytes: sent, idleRequests: requests, stays: await page.evaluate((s) => window.showing(s), section) };
+  }
   await page.close();
-  return { ...result, bytes, requests: reqs, peak, grown: peak - before };
+  return { ...result, bytes, requests: reqs, peak, grown: peak - before, ...after };
 }
 
 const quantile = (xs, q) => {
@@ -159,21 +189,24 @@ const MiB = (n) => `${(n / 2 ** 20).toFixed(1)} MiB`;
 const results = [];
 let failed = false;
 for (const book of BOOKS) {
-  for (const partial of [true, false]) {
-    await run(book.file, partial); // warm-up: the WASM modules are cached after this
+  for (const [partial, section] of [[true, 0], [true, book.middle], [false, 0]]) {
+    await run(book.file, partial, section); // warm-up: the WASM modules are cached after this
     const runs = [];
-    for (let i = 0; i < RUNS; i++) runs.push(await run(book.file, partial));
-    const ok = runs.every((r) => r.shown && r.partial === partial);
+    for (let i = 0; i < RUNS; i++) runs.push(await run(book.file, partial, section, i === RUNS - 1));
+    const last = runs[runs.length - 1];
+    const ok = runs.every((r) => r.shown && r.partial === partial) && last.stays;
     if (!ok) failed = true;
     const ms = runs.map((r) => r.ms);
     const r = {
       file: book.file,
       label: book.label,
       size: sizes[book.file],
-      mode: partial ? "parts" : "whole",
+      mode: partial ? (section ? `parts, from ${section + 1}` : "parts") : "whole",
       ok,
       bytes: median(runs.map((x) => x.bytes)),
       requests: median(runs.map((x) => x.requests)),
+      idleBytes: last.idleBytes,
+      idleRequests: last.idleRequests,
       p50: median(ms),
       p95: quantile(ms, 0.95),
       peakRss: hasProc ? median(runs.map((x) => x.peak)) : null,
@@ -182,16 +215,16 @@ for (const book of BOOKS) {
       latency: LATENCY,
     };
     results.push(r);
-    console.error(`${r.ok ? "ok  " : "FAIL"} ${r.file} ${r.mode}: ${MiB(r.bytes)} in ${r.requests} requests, p50 ${r.p50.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms${hasProc ? `, peak ${MiB(r.peakRss)} (+${MiB(r.rssGrowth)})` : ""}`);
+    console.error(`${r.ok ? "ok  " : "FAIL"} ${r.file} ${r.mode}: ${MiB(r.bytes)} in ${r.requests} requests (${MiB(r.idleBytes)} in ${r.idleRequests} until idle), p50 ${r.p50.toFixed(1)} ms, p95 ${r.p95.toFixed(1)} ms${hasProc ? `, peak ${MiB(r.peakRss)} (+${MiB(r.rssGrowth)})` : ""}`);
   }
 }
 
 const lines = [
   `### Large books from a URL (${RUNS} runs after a warm-up, ${LATENCY} ms added latency, Chromium ${browser.version()})`,
   "",
-  "| Book | Size | Read | Fetched before the first page | Requests | p50 | p95 | Peak memory |",
-  "|---|---:|---|---:|---:|---:|---:|---:|",
-  ...results.map((r) => `| ${r.label} | ${MiB(r.size)} | ${r.mode} | ${MiB(r.bytes)} (${((100 * r.bytes) / r.size).toFixed(1)}%) | ${r.requests} | ${r.p50.toFixed(1)} ms | ${r.p95.toFixed(1)} ms | ${r.peakRss === null ? "—" : `${MiB(r.peakRss)} (+${MiB(r.rssGrowth)})`} |`),
+  "| Book | Size | Read | Fetched before the first page | Requests | Fetched until idle | Requests | p50 | p95 | Peak memory |",
+  "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|",
+  ...results.map((r) => `| ${r.label} | ${MiB(r.size)} | ${r.mode} | ${MiB(r.bytes)} (${((100 * r.bytes) / r.size).toFixed(1)}%) | ${r.requests} | ${MiB(r.idleBytes)} (${((100 * r.idleBytes) / r.size).toFixed(1)}%) | ${r.idleRequests} | ${r.p50.toFixed(1)} ms | ${r.p95.toFixed(1)} ms | ${r.peakRss === null ? "—" : `${MiB(r.peakRss)} (+${MiB(r.rssGrowth)})`} |`),
   "",
 ];
 console.log(lines.join("\n"));
