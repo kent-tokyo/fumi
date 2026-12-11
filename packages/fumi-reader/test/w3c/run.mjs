@@ -1,4 +1,5 @@
 // Runs fumi against the W3C EPUB Reading Systems tests
+// Results are recorded in expected.json and listed in RESULTS.md (node test/w3c/report.mjs --expected).
 // (https://w3c.github.io/epub-tests/) as published: the books that
 // fetch.py packs from w3c/epub-tests, unchanged. Each test ID gets
 // true (pass), false (fail) or null (not applicable or not checked by a
@@ -342,7 +343,7 @@ const CHECKS = {
   },
   "lay-fxl-page-spread-left": async (m) => ok(side(await spreads(m.sections.length), 1) === "left", "page 2"),
   "lay-pp-page-spread-left": async (m) => ok(side(await spreads(m.sections.length), 1) === "left", "page 2"),
-  "lay-fxl-page-spread-right": async (m) => { const ss = await spreads(m.sections.length); return ok(side(ss, 0) === "right", ss); },
+  "lay-fxl-page-spread-right": async (m) => ok(side(await spreads(m.sections.length), 0) === "right", "page 1"),
   "lay-pp-page-spread-right": async (m) => ok(side(await spreads(m.sections.length), 0) === "right", "page 1"),
   "lay-fxl-page-spread-combined": async (m) => {
     const ss = await spreads(m.sections.length);

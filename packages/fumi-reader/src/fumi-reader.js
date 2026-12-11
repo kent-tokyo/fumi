@@ -2693,6 +2693,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       const [w, h] = viewportOf(doc, this.spreadBox.clientWidth, this.spreadBox.clientHeight);
       wrap.dataset.w = String(w);
       wrap.dataset.h = String(h);
+      // device-width / device-height follow the display area as it resizes.
+      const meta = doc.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+      wrap.dataset.device = (/width\s*=\s*device-width/i.test(meta) ? "w" : "") + (/height\s*=\s*device-height/i.test(meta) ? "h" : "");
     }
     return wrap;
   }
@@ -3231,6 +3234,11 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (!pages.length) return;
     const W = box.clientWidth;
     const H = box.clientHeight;
+    for (const p of pages) {
+      const d = p.dataset.device || "";
+      if (d.includes("w")) p.dataset.w = String(Math.max(1, Math.floor(W / pages.length)));
+      if (d.includes("h")) p.dataset.h = String(Math.max(1, H));
+    }
     // A page alone in two-page view that asks for one side of the spread
     // (page-spread-left / -right) keeps that half, the other left empty
     // (W3C test lay-fxl-page-spread-right).
