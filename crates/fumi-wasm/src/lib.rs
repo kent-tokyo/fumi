@@ -536,11 +536,7 @@ impl Book {
     /// The XHTML document of section `index`.
     pub fn section(&self, index: usize) -> Result<String, JsError> {
         match &self.inner {
-            Inner::Epub(e) => {
-                let bytes = e.read_spine(index).map_err(js)?;
-                let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-                Ok(String::from_utf8_lossy(bytes).into_owned())
-            }
+            Inner::Epub(e) => e.read_spine_text(index).map_err(js),
             Inner::Aozora { book, .. } => Ok(fumi_aozora::section_document(book, index, None)),
             Inner::Comic(_) => Err(JsError::new("comic pages are images")),
         }

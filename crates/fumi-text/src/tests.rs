@@ -357,3 +357,134 @@ fn single_line_files_and_empty_input() {
     let _ = html_to_epub("<p>no body", "");
     let _ = html_to_epub("", "");
 }
+
+/// Project Gutenberg's 紅樓夢 (#24264): hard-wrapped, chapter lines without
+/// blank lines around them, underlined by hyphens, titles on a later line.
+#[test]
+fn chinese_chapters_inside_wrapped_text() {
+    let line = "此開卷第一回也．作者自云：因曾歷過一番夢幻之后，故將真事隱去，而借通靈之說，撰此";
+    let mut text = String::from(
+        "Title: 紅樓夢\nLanguage: Chinese\n\n*** START OF THE PROJECT GUTENBERG EBOOK 紅樓夢 ***\n\n\n\n",
+    );
+    text.push_str("第一回　甄士隱夢幻識通靈　賈雨村風塵怀閨秀\n");
+    text.push_str("-----------------------------------------------------------------\n");
+    for _ in 0..6 {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text.push_str(
+        "第四回\n\n-----------------------------------------------------------------\n\n\n\n",
+    );
+    text.push_str("　　　　　　　　　 薄命女偏逢薄命郎　葫蘆僧亂判葫蘆案\n\n");
+    for _ in 0..4 {
+        text.push_str(line);
+        text.push('\n');
+    }
+    // Prose that merely starts with a chapter number stays prose.
+    text.push_str(
+        "\n第四回中既將薛家母子在榮府內寄居等事略已表明，此回則暫不能寫矣．如今且說林黛玉\n",
+    );
+    for _ in 0..3 {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text.push_str("*** END OF THE PROJECT GUTENBERG EBOOK 紅樓夢 ***\n");
+    let book = parse_plain(&text, "");
+    let labels: Vec<&str> = book.toc.iter().map(|t| t.1.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "第一回　甄士隱夢幻識通靈　賈雨村風塵怀閨秀",
+            "第四回　薄命女偏逢薄命郎　葫蘆僧亂判葫蘆案"
+        ]
+    );
+    assert!(book.sections.concat().contains("<p>第四回中既將"));
+}
+
+/// 論語 (#23839): chapters named 學而第一, 為政第二…
+#[test]
+fn classical_chapter_names() {
+    let text = "學而第一\n\n子曰：「學而時習之，不亦說乎？」\n\n為政第二\n\n子曰：「為政以德。」\n";
+    let book = parse_plain(text, "lunyu.txt");
+    let labels: Vec<&str> = book.toc.iter().map(|t| t.1.as_str()).collect();
+    assert_eq!(labels, ["學而第一", "為政第二"]);
+}
+
+/// A contents list of two chapter lines is no two-line heading.
+#[test]
+fn contents_lines_are_not_one_heading() {
+    let mut text =
+        String::from("Chapitre I Monsieur Myriel\nChapitre II Monseigneur Bienvenu\n\n\n\n");
+    let para = "Il y avait dans la ville un homme qui vivait seul depuis de longues années, et\n";
+    text.push_str("Chapitre I\n\n");
+    for _ in 0..5 {
+        text.push_str(para);
+    }
+    let book = parse_plain(&text, "");
+    assert!(
+        book.toc.iter().all(|t| !t.1.contains("Chapitre II")),
+        "{:?}",
+        book.toc
+    );
+}
+
+/// Japanese plain text (Gutenberg's 羅生門) reads vertically, right to left.
+#[test]
+fn japanese_text_is_vertical() {
+    let text = "Title: 羅生門\nLanguage: Japanese\n\n*** START OF THE PROJECT GUTENBERG EBOOK 羅生門 ***\n\n羅生門\n\n　或日の暮方の事である。一人の下人が、羅生門の下で雨やみを待っていた。\n*** END OF THE PROJECT GUTENBERG EBOOK 羅生門 ***\n";
+    let epub = fumi_epub::Epub::open(plain_to_epub(text, "")).unwrap();
+    assert_eq!(
+        epub.package.page_progression,
+        Some(fumi_core::PageProgression::Rtl)
+    );
+    let s0 = String::from_utf8(epub.read_spine(0).unwrap().into_owned()).unwrap();
+    assert!(s0.contains("writing-mode:vertical-rl"));
+}
+
+/// A Wikibooks page saved from the browser: the article alone, its title
+/// without the site's name, MathML shown, links and images absolute.
+#[test]
+fn mediawiki_page() {
+    let page = r##"<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>LaTeX/Mathematics - Wikibooks, open books for an open world</title>
+<script>var x = 1;</script><link rel="stylesheet" href="/w/load.php?modules=site"><link rel="canonical" href="https://en.wikibooks.org/wiki/LaTeX/Mathematics"><meta name="generator" content="MediaWiki 1.48"></head>
+<body class="mediawiki"><a class="mw-jump-link" href="#content">Jump to content</a><nav>Main menu Navigation Random book</nav>
+<h1 id="firstHeading" class="firstHeading"><span class="mw-page-title-main">LaTeX/Mathematics</span></h1>
+<div id="mw-content-text"><div class="mw-content-ltr mw-parser-output" lang="en">
+<p>Intro text that is long enough to stand on its own as the first chapter of the page here.</p>
+<div class="mw-heading mw-heading2"><h2 id="Symbols">Symbols</h2><span class="mw-editsection">[edit]</span></div>
+<p>A sum: <span class="mwe-math-mathml-a11y" style="display: none;"><math><mi>x</mi></math></span><mjx-container>SVG</mjx-container> and <a href="/wiki/LaTeX/Fractions">fractions</a>.</p>
+<p><img src="//upload.wikimedia.org/a.png" loading="lazy"></p>
+<table class="navbox"><tr><td>Book navigation</td></tr></table>
+<div class="mw-heading mw-heading2"><h2 id="Greek">Greek letters</h2></div><p>Alpha, beta and gamma are written with a backslash before their names.</p>
+</div></div><div class="printfooter">Retrieved from</div><div id="catlinks" class="catlinks">Categories</div><footer>Privacy policy</footer></body></html>"##;
+    let epub = fumi_epub::Epub::open(html_to_epub(page, "LaTeX.html")).unwrap();
+    assert_eq!(epub.package.metadata.title, "LaTeX/Mathematics");
+    let all: String = (0..epub.package.spine.len())
+        .map(|i| String::from_utf8(epub.read_spine(i).unwrap().into_owned()).unwrap())
+        .collect();
+    for gone in [
+        "Jump to content",
+        "Main menu",
+        "[edit]",
+        "Book navigation",
+        "Retrieved from",
+        "Categories",
+        "Privacy policy",
+        "<script",
+        "load.php",
+        "mjx-container",
+    ] {
+        assert!(!all.contains(gone), "{gone}");
+    }
+    assert!(all.contains("<span class=\"mwe-math-mathml-a11y\"><math>"));
+    assert!(all.contains("href=\"https://en.wikibooks.org/wiki/LaTeX/Fractions\""));
+    assert!(all.contains("src=\"https://upload.wikimedia.org/a.png\""));
+    let labels: Vec<&str> = epub.package.toc[0]
+        .children
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect();
+    assert_eq!(epub.package.toc[0].label, "LaTeX/Mathematics");
+    assert_eq!(labels, ["Symbols", "Greek letters"]);
+    assert!(epub.package.spine.len() >= 3);
+}

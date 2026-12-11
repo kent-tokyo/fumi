@@ -4,12 +4,15 @@
 use crate::epub::{DOCUMENT_TAIL, Package, Section, document_head};
 use crate::lang::{guess_language, is_cjk_language};
 use crate::{escape, stem};
+use fumi_core::gutenberg::{header_fields, split as gutenberg};
+use fumi_core::heading::{heading_level, is_standalone_heading, width};
 
 /// Sections longer than this (in bytes of text) are split at a paragraph
 /// boundary even without a heading, to keep page layout fast.
 const MAX_SECTION: usize = 96 * 1024;
 
 const CSS_WESTERN: &str = "body{margin:0 1em}p{margin:0;text-indent:1.5em;text-align:justify;hyphens:auto;-webkit-hyphens:auto}h1,h2{text-align:center;margin:2em 0 1em;hyphens:manual}h1+p,h2+p,hr+p,.verse+p{text-indent:0}p.verse{text-indent:0;margin:1em 0 1em 2em;white-space:pre-wrap;text-align:start}hr{border:0;text-align:center;margin:1em 0}hr::after{content:'*\\2003*\\2003*'}";
+const CSS_JAPANESE: &str = "html{writing-mode:vertical-rl;-epub-writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl}body{margin:1em 0}p{margin:0;text-indent:1em;text-align:justify}h1,h2{margin:0 1em 0 2em}p.verse{text-indent:0;margin:0 1em;white-space:pre-wrap}hr{border:0;margin:0 1em}hr::after{content:'\\FF0A\\3000\\FF0A\\3000\\FF0A'}";
 const CSS_CJK: &str = "body{margin:0 1em}p{margin:0;text-indent:2em;text-align:justify}h1,h2{text-align:center;margin:1.5em 0 1em}p.verse{text-indent:0;margin:1em 0 1em 2em;white-space:pre-wrap}hr{border:0;text-align:center;margin:1em 0}hr::after{content:'\\FF0A\\3000\\FF0A\\3000\\FF0A'}";
 
 /// A block of the body.
@@ -37,233 +40,8 @@ pub struct PlainBook {
     pub toc: Vec<(u8, String, usize, String)>,
 }
 
-/// Language names used in Project Gutenberg headers.
-fn language_code(name: &str) -> Option<&'static str> {
-    let name = name
-        .split([',', ';', '('])
-        .next()?
-        .trim()
-        .to_ascii_lowercase();
-    Some(match name.as_str() {
-        "english" => "en",
-        "chinese" => "zh",
-        "japanese" => "ja",
-        "korean" => "ko",
-        "french" => "fr",
-        "german" => "de",
-        "spanish" => "es",
-        "italian" => "it",
-        "portuguese" => "pt",
-        "dutch" => "nl",
-        "russian" => "ru",
-        "latin" => "la",
-        "finnish" => "fi",
-        "swedish" => "sv",
-        "danish" => "da",
-        "norwegian" => "no",
-        "greek" => "el",
-        "polish" => "pl",
-        "hungarian" => "hu",
-        "czech" => "cs",
-        "esperanto" => "eo",
-        "tagalog" => "tl",
-        "catalan" => "ca",
-        "welsh" => "cy",
-        "hebrew" => "he",
-        "arabic" => "ar",
-        "sanskrit" => "sa",
-        _ => return None,
-    })
-}
-
-/// The licence header and footer of a Project Gutenberg text: the body
-/// between the `*** START OF …` and `*** END OF …` lines, and the header.
-fn gutenberg(text: &str) -> Option<(&str, &str)> {
-    let marker = |line: &str, word: &str| {
-        let l = line.trim_start_matches('*').trim_start();
-        let upper: String = l.chars().take(40).collect::<String>().to_ascii_uppercase();
-        line.starts_with("***")
-            && (upper.starts_with(&format!("{word} OF THE PROJECT GUTENBERG"))
-                || upper.starts_with(&format!("{word} OF THIS PROJECT GUTENBERG")))
-    };
-    let mut start = None;
-    let mut end = text.len();
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let next = at + line.len();
-        if start.is_none() && marker(line, "START") {
-            start = Some((at, next));
-        } else if start.is_some() && marker(line, "END") {
-            end = at;
-            break;
-        }
-        at = next;
-    }
-    let (header_end, body_start) = start?;
-    Some((&text[..header_end], &text[body_start..end]))
-}
-
-/// `Title:`, `Author:` and `Language:` fields of a Project Gutenberg header.
-fn header_fields(header: &str) -> (String, String, String) {
-    let (mut title, mut author, mut lang) = (String::new(), String::new(), String::new());
-    let mut last: Option<&mut String> = None;
-    for line in header.lines() {
-        if let Some((key, value)) = line.split_once(':') {
-            let value = value.trim();
-            match key.trim() {
-                "Title" => {
-                    title = value.to_owned();
-                    last = Some(&mut title);
-                    continue;
-                }
-                "Author" => {
-                    author = value.to_owned();
-                    last = Some(&mut author);
-                    continue;
-                }
-                "Language" => {
-                    if let Some(code) = language_code(value) {
-                        code.clone_into(&mut lang);
-                    }
-                    last = None;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        // Continuation lines of a long title are indented.
-        match last.as_deref_mut() {
-            Some(field) if line.starts_with(' ') && !line.trim().is_empty() => {
-                field.push(' ');
-                field.push_str(line.trim());
-            }
-            _ => last = None,
-        }
-    }
-    (title, author, lang)
-}
-
-/// Display width: CJK characters count as two columns.
-fn width(s: &str) -> usize {
-    s.chars()
-        .map(|c| match c {
-            '\u{1100}'..='\u{115F}'
-            | '\u{2E80}'..='\u{A4CF}'
-            | '\u{AC00}'..='\u{D7A3}'
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FE30}'..='\u{FE4F}'
-            | '\u{FF00}'..='\u{FF60}'
-            | '\u{FFE0}'..='\u{FFE6}'
-            | '\u{20000}'..='\u{3FFFD}' => 2,
-            _ => 1,
-        })
-        .sum()
-}
-
 fn is_indented(line: &str) -> bool {
     line.starts_with('\u{3000}') || line.starts_with("  ") || line.starts_with('\t')
-}
-
-const CJK_NUMERALS: &str = "〇一二三四五六七八九十百千万萬零两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟廿卅0123456789０１２３４５６７８９";
-
-/// Heading level of a line that looks like a chapter heading, if it does.
-fn heading_level(line: &str) -> Option<u8> {
-    let t = line.trim().trim_start_matches('\u{3000}');
-    if t.is_empty() || width(t) > 70 {
-        return None;
-    }
-    // 第十二回, 第三章, 第一卷, 卷一, 第2节…
-    let mut chars = t.chars();
-    let first = chars.next()?;
-    if first == '第' || first == '卷' || first == '巻' {
-        let rest: String = chars.collect();
-        let numeral_len = rest
-            .chars()
-            .take_while(|c| CJK_NUMERALS.contains(*c) || c.is_ascii_digit())
-            .count();
-        if numeral_len > 0 && numeral_len <= 8 {
-            if first != '第' {
-                return Some(1);
-            }
-            let unit = rest.chars().nth(numeral_len)?;
-            return match unit {
-                '卷' | '巻' | '部' | '篇' | '冊' | '册' | '集' => Some(1),
-                '回' | '章' | '节' | '節' | '话' | '話' | '幕' | '折' | '出' | '则' | '則' => {
-                    Some(2)
-                }
-                _ => None,
-            };
-        }
-        return None;
-    }
-    if matches!(
-        t,
-        "序" | "序言"
-            | "序章"
-            | "自序"
-            | "前言"
-            | "楔子"
-            | "引子"
-            | "尾声"
-            | "尾聲"
-            | "后记"
-            | "後記"
-            | "跋"
-            | "终章"
-            | "終章"
-    ) {
-        return Some(2);
-    }
-    // CHAPTER IV, Chapter 12., BOOK ONE, PART II: THE…, STAVE I, LETTER 3
-    let mut words = t.split_whitespace();
-    let word = words
-        .next()?
-        .trim_end_matches(['.', ':'])
-        .to_ascii_lowercase();
-    let level = match word.as_str() {
-        "book" | "part" | "volume" | "livre" | "buch" | "libro" | "tome" => 1,
-        "chapter" | "chap" | "stave" | "letter" | "canto" | "act" | "chapitre" | "kapitel"
-        | "capítulo" | "capitulo" | "capitolo" | "hoofdstuk" | "глава" => 2,
-        "prologue" | "epilogue" | "preface" | "introduction" | "foreword" | "afterword"
-        | "conclusion" | "appendix" | "postscript" | "prelude" | "interlude" => {
-            // Only when the line is just that word, maybe with a title.
-            return (t.len() <= 60 && !t.ends_with([',', ';'])).then_some(2);
-        }
-        _ => return None,
-    };
-    let number = words.next()?;
-    let number = number.trim_end_matches(['.', ':', ',', '—', '-']);
-    let is_roman = !number.is_empty()
-        && number.chars().all(|c| {
-            matches!(
-                c.to_ascii_uppercase(),
-                'I' | 'V' | 'X' | 'L' | 'C' | 'D' | 'M'
-            )
-        });
-    let is_digit = !number.is_empty() && number.chars().all(|c| c.is_ascii_digit());
-    let is_word = matches!(
-        number.to_ascii_lowercase().as_str(),
-        "one"
-            | "two"
-            | "three"
-            | "four"
-            | "five"
-            | "six"
-            | "seven"
-            | "eight"
-            | "nine"
-            | "ten"
-            | "eleven"
-            | "twelve"
-            | "the"
-            | "first"
-            | "second"
-            | "third"
-            | "fourth"
-            | "fifth"
-            | "last"
-    );
-    (is_roman || is_digit || is_word).then_some(level)
 }
 
 /// Writes inline text: `_italics_` become `<i>`.
@@ -304,6 +82,44 @@ fn blocks(body: &str, cjk: bool) -> Vec<Block> {
         .unwrap_or(0);
     let full = widths.iter().filter(|&&w| w * 10 >= wrap * 8).count();
     let wrapped = (20..=110).contains(&wrap) && full * 10 >= widths.len() * 3;
+    // A CJK chapter line inside wrapped text without blank lines around it
+    // ("…之\n第四回\n----\n…"): set it apart, unless its neighbours are
+    // headings too (a contents list). A rule of hyphens right after a
+    // chapter line only underlines it.
+    let lines: Vec<&str> = if wrapped && cjk {
+        let is_head = |k: usize| lines.get(k).is_some_and(|l| heading_level(l).is_some());
+        let is_rule = |l: &str| {
+            let t = l.trim();
+            t.chars().count() >= 5
+                && t.chars()
+                    .all(|c| matches!(c, '-' | '—' | '=' | '_' | '－' | '＝'))
+        };
+        let mut out: Vec<&str> = Vec::with_capacity(lines.len() + 16);
+        let mut after_heading = false;
+        for (k, l) in lines.iter().enumerate() {
+            if after_heading && is_rule(l) {
+                out.push("");
+                continue;
+            }
+            if !l.trim().is_empty() {
+                after_heading = false;
+            }
+            let apart = is_standalone_heading(l) && !is_head(k.wrapping_sub(1)) && !is_head(k + 1);
+            if apart {
+                if out.last().is_some_and(|p| !p.trim().is_empty()) {
+                    out.push("");
+                }
+                out.push(l);
+                out.push("");
+                after_heading = true;
+            } else {
+                out.push(l);
+            }
+        }
+        out
+    } else {
+        lines
+    };
 
     // Blank lines before each run of text.
     let mut out = Vec::new();
@@ -341,7 +157,10 @@ fn blocks(body: &str, cjk: bool) -> Vec<Block> {
         // Headings: a short line that reads like one, possibly with its title
         // on the next line ("CHAPTER I.\nDown the Rabbit-Hole").
         if let Some(level) = heading_level(run[0]) {
-            let short = run.len() <= 2 && run.iter().all(|l| width(l.trim()) <= 70);
+            // Two chapter lines in a row are a contents list, not a heading.
+            let short = run.len() <= 2
+                && run.iter().all(|l| width(l.trim()) <= 70)
+                && !(run.len() == 2 && heading_level(run[1]).is_some());
             if short {
                 out.push(Block::Heading {
                     level,
@@ -375,7 +194,37 @@ fn blocks(body: &str, cjk: bool) -> Vec<Block> {
         }
         push_lines(&mut out, run, cjk, wrapped, wrap);
     }
+    if cjk {
+        merge_chapter_titles(&mut out);
+    }
     out
+}
+
+/// A bare chapter number (`第四回`) followed by a short line of its own is
+/// that chapter's title: one heading of two lines.
+fn merge_chapter_titles(blocks: &mut Vec<Block>) {
+    let mut k = 0;
+    while k + 1 < blocks.len() {
+        let bare = matches!(&blocks[k], Block::Heading { lines, .. }
+            if lines.len() == 1 && lines[0].starts_with('第') && width(&lines[0]) <= 12);
+        let title = match &blocks[k + 1] {
+            Block::Para(p) => Some(p.clone()),
+            Block::Heading { lines, .. } if lines.len() == 1 => Some(lines[0].clone()),
+            _ => None,
+        }
+        .filter(|t| {
+            heading_level(t).is_none()
+                && width(t) <= 50
+                && !t.contains(['。', '．', '，', '、', '「', '“', '.', ','])
+        });
+        if bare && let Some(t) = title {
+            if let Block::Heading { lines, .. } = &mut blocks[k] {
+                lines.push(t.trim().trim_start_matches('\u{3000}').to_owned());
+            }
+            blocks.remove(k + 1);
+        }
+        k += 1;
+    }
 }
 
 /// Turns a run of non-blank lines into paragraphs or verse.
@@ -557,7 +406,11 @@ impl PlainBook {
     /// The book as an EPUB package.
     #[must_use]
     pub fn to_package(&self) -> Package {
-        let css = if is_cjk_language(&self.language) {
+        // Japanese reads vertically, right to left, as Aozora Bunko texts do.
+        let japanese = self.language == "ja" || self.language.starts_with("ja-");
+        let css = if japanese {
+            CSS_JAPANESE
+        } else if is_cjk_language(&self.language) {
             CSS_CJK
         } else {
             CSS_WESTERN
@@ -597,7 +450,11 @@ impl PlainBook {
             sections,
             toc: Package::toc_tree(&flat),
             resources: Vec::new(),
-            page_progression: String::new(),
+            page_progression: if japanese {
+                "rtl".into()
+            } else {
+                String::new()
+            },
         }
     }
 }

@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+mod chapters;
 mod nav;
 mod obfuscation;
 mod opf;
@@ -199,6 +200,9 @@ pub struct Epub<D> {
     pub package: Package,
     /// Obfuscated fonts (from `META-INF/encryption.xml`) with their keys.
     obfuscated: Vec<(String, Obfuscation, Vec<u8>)>,
+    /// Chapter anchors to insert into content documents, per path, for a
+    /// table of contents found in the text (see [`Epub::read_spine_text`]).
+    anchors: Vec<(String, chapters::Anchors)>,
 }
 
 impl<D: AsRef<[u8]>> Epub<D> {
@@ -250,6 +254,19 @@ impl<D: AsRef<[u8]>> Epub<D> {
         {
             package.toc = nav::parse_ncx(&text, &item.path);
         }
+        // No chapters listed (Gutenberg's EPUBs made from plain text): the
+        // chapter lines in the text, when the whole book is at hand.
+        let mut anchors = Vec::new();
+        if !archive.is_sparse() && chapters::is_trivial(&package.toc) {
+            let (found, inserted) = chapters::find(&archive, &package);
+            if !found.is_empty() {
+                // Keep the licence entry at the end.
+                let mut toc = found;
+                toc.append(&mut package.toc);
+                package.toc = toc;
+                anchors = inserted;
+            }
+        }
         let obfuscated = match archive.read_to_string("META-INF/encryption.xml") {
             Ok(xml) => obfuscation::parse(&xml)
                 .into_iter()
@@ -269,6 +286,7 @@ impl<D: AsRef<[u8]>> Epub<D> {
             archive,
             package,
             obfuscated,
+            anchors,
         })
     }
 
@@ -302,6 +320,19 @@ impl<D: AsRef<[u8]>> Epub<D> {
             .iter()
             .find(|(p, ..)| p == path)
             .map(|&(_, alg, _)| alg)
+    }
+
+    /// The content document of spine item `index` as text, with the anchors
+    /// of a table of contents found in the text inserted.
+    pub fn read_spine_text(&self, index: usize) -> Result<String, Error> {
+        let bytes = self.read_spine(index)?;
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        let text = String::from_utf8_lossy(bytes);
+        let path = &self.package.manifest[self.package.spine[index].manifest].path;
+        Ok(match self.anchors.iter().find(|(p, _)| p == path) {
+            Some((_, a)) => chapters::insert(&text, a),
+            None => text.into_owned(),
+        })
     }
 
     /// Reads the content document of spine item `index`.

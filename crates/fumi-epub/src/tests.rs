@@ -284,3 +284,51 @@ fn obfuscated_fonts() {
     assert_eq!(book.obfuscation("g.ttf"), None);
     assert_eq!(&*book.read("g.ttf").unwrap(), &font[..]);
 }
+
+/// Project Gutenberg's EPUBs made from plain text list only the licence:
+/// the chapter lines in the text make the contents, with anchors inserted
+/// for those inside a paragraph.
+#[test]
+fn chapters_found_in_the_text() {
+    let opf = r#"<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>紅樓夢</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="t" href="t.xhtml" media-type="application/xhtml+xml"/><item id="f" href="f.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="t"/><itemref idref="f"/></spine></package>"#;
+    let nav = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="f.xhtml#pg-footer-heading">THE FULL PROJECT GUTENBERG™ LICENSE</a></li></ol></nav></body></html>"#;
+    let text = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p id=\"id00000\">第一回　甄士隱夢幻識通靈</p>\n<p id=\"id00001\">此開卷第一回也．作者自云．\n家內的人來告訴這邊，意欲喚取進京之\n第四回</p>\n<p id=\"id00002\">----------------------\n\n薄命女偏逢薄命郎　葫蘆僧亂判葫蘆案\n卻說黛玉同姊妹們至王夫人處．</p></body></html>";
+    let footer = "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2 id=\"pg-footer-heading\">THE FULL PROJECT GUTENBERG™ LICENSE</h2></body></html>";
+    let zip = fumi_core::zip::write_stored(&[
+        ("mimetype", b"application/epub+zip".as_slice()),
+        ("META-INF/container.xml", CONTAINER),
+        ("item/standard.opf", opf.as_bytes()),
+        ("item/toc.xhtml", nav.as_bytes()),
+        ("item/t.xhtml", text.as_bytes()),
+        ("item/f.xhtml", footer.as_bytes()),
+    ])
+    .unwrap();
+    let epub = Epub::open(zip).unwrap();
+    let toc: Vec<(&str, &str)> = epub
+        .package
+        .toc
+        .iter()
+        .map(|p| (p.label.as_str(), p.href.as_str()))
+        .collect();
+    assert_eq!(
+        toc,
+        [
+            ("第一回 甄士隱夢幻識通靈", "item/t.xhtml#id00000"),
+            (
+                "第四回\u{3000}薄命女偏逢薄命郎　葫蘆僧亂判葫蘆案",
+                "item/t.xhtml#fumi-ch-2"
+            ),
+            (
+                "THE FULL PROJECT GUTENBERG™ LICENSE",
+                "item/f.xhtml#pg-footer-heading"
+            ),
+        ]
+    );
+    let doc = epub.read_spine_text(0).unwrap();
+    assert!(
+        doc.contains("進京之\n<span id=\"fumi-ch-2\"></span>第四回</p>"),
+        "{doc}"
+    );
+    // A book with a real contents list is left alone.
+    assert_eq!(epub.read_spine_text(1).unwrap(), footer);
+}

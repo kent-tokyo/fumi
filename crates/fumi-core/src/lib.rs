@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 
 mod fingerprint;
+pub mod gutenberg;
+pub mod heading;
 pub mod image;
 mod natural;
 pub mod panels;

@@ -260,3 +260,23 @@ fn colophon_text() {
     );
     assert_eq!(AozoraBook::default().colophon_text(), "");
 }
+
+/// Aozora notation inside a Project Gutenberg text (#31617, 刺靑).
+#[test]
+fn gutenberg_wrapped_aozora_text() {
+    let text = "The Project Gutenberg eBook of 刺靑\n\nTitle: 刺靑\n\nAuthor: Jun'ichiro Tanizaki\n\nLanguage: Japanese\n\n*** START OF THE PROJECT GUTENBERG EBOOK 刺靑 ***\n\n\nProduced by Kaoru Tanaka\n\nTitle: 刺靑 (Shisei)\nAuthor: 谷崎潤一郞 (Junichiro Tanizaki)\n\n-------------------------------------------------------\n《...》 shows ruby.\n-------------------------------------------------------\n\n　刺靑　谷崎潤一郞\n\n　其《そ》れはまだ人々が「愚《おろか》」と云ふ貴い德を持つて居て、\n\n*** END OF THE PROJECT GUTENBERG EBOOK 刺靑 ***\n\nSection 1. General Terms of Use\n";
+    let book = parse_text(text);
+    assert_eq!(book.title, "刺靑");
+    assert_eq!(book.author, "谷崎潤一郞");
+    let body: String = book.sections.iter().map(|s| s.xhtml.as_str()).collect();
+    assert!(body.contains("<rt>そ</rt>"), "{body}");
+    for gone in [
+        "Project Gutenberg",
+        "PROJECT GUTENBERG",
+        "Produced by",
+        "shows ruby",
+        "General Terms",
+    ] {
+        assert!(!body.contains(gone), "{gone}");
+    }
+}
