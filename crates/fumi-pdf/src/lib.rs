@@ -273,6 +273,9 @@ impl Family {
                 "yumincho",
                 "simsun",
                 "simhei",
+                "myeongjo",
+                "myungjo",
+                "gungsuh",
                 "mingliu",
                 "heisei",
                 "sourcehan",
@@ -285,7 +288,8 @@ impl Family {
             ]);
         if cjk {
             if has(&[
-                "mincho", "ming", "song", "batang", "ryumin", "kozmin", "serif",
+                "mincho", "ming", "song", "simsun", "batang", "myeongjo", "myungjo", "gungsuh",
+                "ryumin", "kozmin", "serif",
             ]) {
                 Family::Mincho
             } else {
@@ -976,3 +980,5 @@ fn convert_outline(items: &[harumi::OutlineItem]) -> Vec<OutlineItem> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_real;

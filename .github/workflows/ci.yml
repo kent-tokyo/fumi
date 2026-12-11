@@ -100,12 +100,27 @@ jobs:
           python3 test/make_fixtures.py
           cargo run -p fumi-archive --example fixtures -- test/fixtures
           node test/e2e.mjs
+      - name: Books in parts, resumed from the middle, under server faults (Chromium)
+        working-directory: packages/fumi-reader
+        run: node test/partial.mjs --latency 20
       - name: EPUB rendering after the W3C tests (Chromium, WebKit and Firefox)
         working-directory: packages/fumi-reader
         run: |
           node test/epub-tests.mjs chromium
           node test/epub-tests.mjs webkit
           node test/epub-tests.mjs firefox
+      # The W3C's published test books, unchanged (fetch.py packs them from
+      # w3c/epub-tests at a pinned commit in about 10 s, faster than a cache
+      # restore of the 130 MB). Pass / fail per test ID and engine; fails
+      # only when a test recorded as passing in expected.json stops passing.
+      - name: W3C EPUB tests as published (Chromium, WebKit and Firefox)
+        working-directory: packages/fumi-reader
+        run: |
+          python3 test/w3c/fetch.py
+          status=0
+          for engine in chromium webkit firefox; do node test/w3c/run.mjs "$engine" || status=1; done
+          node test/w3c/report.mjs >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - name: Phone tests (Chromium and WebKit, touch)
         working-directory: packages/fumi-reader
         run: |

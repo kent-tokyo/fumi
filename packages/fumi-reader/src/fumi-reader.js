@@ -184,16 +184,28 @@ const THEMES = /** @type {Record<string, { color: string, link: string }>} */ ({
 /** The system's dark-mode preference, for `theme="auto"`. */
 const DARK_QUERY = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
 
+/** Ordinary characters of the vertical presentation forms U+FE10–FE19 and U+FE30–FE48 (as in the Rust search). */
+const VERTICAL_FORMS = new Map([
+  ..."，、。：；！？〖〗…".split("").map((c, i) => [0xfe10 + i, c]),
+  ..."‥—–＿＿（）｛｝〔〕【】《》〈〉「」『』".split("").map((c, i) => [0xfe30 + i, c]),
+  [0xfe47, "［"],
+  [0xfe48, "］"],
+]);
+
 /**
- * Folds a character the way the Rust search does: full-width ASCII to
- * half-width, ideographic space to space, then lower case when that keeps
- * one character.
+ * Folds a character the way the Rust search does: vertical punctuation to
+ * its ordinary form, CJK compatibility ideographs to unified ones, full-width
+ * ASCII to half-width, every space to a space, then lower case when that
+ * keeps one character.
  * @param {string} c
  */
 function fold(c) {
+  const cp = c.codePointAt(0) ?? 0;
+  c = VERTICAL_FORMS.get(cp) ?? c;
+  if ((cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0x2f800 && cp <= 0x2fa1f)) c = c.normalize("NFC");
   const code = c.codePointAt(0) ?? 0;
   if (code >= 0xff01 && code <= 0xff5e) c = String.fromCodePoint(code - 0xfee0);
-  else if (code === 0x3000) c = " ";
+  else if (code === 0x3000 || code === 0xa0 || (code >= 0x2000 && code <= 0x200a)) c = " ";
   const lower = c.toLowerCase();
   return [...lower].length === 1 ? lower : c;
 }
@@ -928,6 +940,10 @@ export class FumiReader extends HTMLElement {
     if (this.hasAttribute("controls")) this.#controls ??= new Controls(this, /** @type {ShadowRoot} */ (this.shadowRoot));
     this.#resize = new ResizeObserver(() => this.#relayout());
     this.#resize.observe(this);
+    // The page area can change without the element resizing (controls and
+    // the status line shown or hidden): pages sized to the display area
+    // (device-width / device-height) follow it.
+    this.#resize.observe(this.spreadBox);
     DARK_QUERY?.addEventListener("change", this.#applyTheme);
     this.#applyTheme();
     // Save a pending position while the page (and the book's iframe) still exists.
@@ -1770,10 +1786,16 @@ export class FumiReader extends HTMLElement {
 
     // The book's language, where the document does not give its own: it
     // picks CJK glyph variants (Chinese, Japanese, Korean), hyphenation
-    // dictionaries and quotation marks.
+    // dictionaries and quotation marks. EPUB Reading Systems must not
+    // assume a content document's language from the package (W3C test
+    // pkg-lang_but_not_content), so for EPUB only Chinese, Japanese and
+    // Korean are applied: without it Han characters take the wrong
+    // country's glyphs, and older CJK books rarely mark their documents.
+    // Books converted from other formats are fumi's own documents.
     const root = doc.documentElement;
     const lang = this.#book?.language;
-    if (lang && lang !== "und" && !root.getAttribute("lang") && !root.getAttributeNS(XML_NS, "lang")) {
+    const cjkOrOwn = this.#book?.format !== "epub" || /^(?:ja|zh|ko)\b/i.test(lang || "");
+    if (lang && lang !== "und" && cjkOrOwn && !root.getAttribute("lang") && !root.getAttributeNS(XML_NS, "lang")) {
       root.setAttribute("lang", lang);
       if (type !== "text/html") root.setAttributeNS(XML_NS, "xml:lang", lang);
     }
@@ -2687,9 +2709,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const doc = frame.contentDocument;
     if (doc) {
       await imagesReady(doc);
-      const [w, h] = viewportOf(doc);
+      const [w, h] = viewportOf(doc, this.spreadBox.clientWidth, this.spreadBox.clientHeight);
       wrap.dataset.w = String(w);
       wrap.dataset.h = String(h);
+      // device-width / device-height follow the display area as it resizes.
+      const meta = doc.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+      wrap.dataset.device = (/width\s*=\s*device-width/i.test(meta) ? "w" : "") + (/height\s*=\s*device-height/i.test(meta) ? "h" : "");
     }
     return wrap;
   }
@@ -3228,7 +3253,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     if (!pages.length) return;
     const W = box.clientWidth;
     const H = box.clientHeight;
-    const totalW = pages.reduce((sum, p) => sum + Number(p.dataset.w), 0);
+    for (const p of pages) {
+      const d = p.dataset.device || "";
+      if (d.includes("w")) p.dataset.w = String(Math.max(1, Math.floor(W / pages.length)));
+      if (d.includes("h")) p.dataset.h = String(Math.max(1, H));
+    }
+    // A page alone in two-page view that asks for one side of the spread
+    // (page-spread-left / -right) keeps that half, the other left empty
+    // (W3C test lay-fxl-page-spread-right).
+    const shown = this.#spreads[this.#spread] || [];
+    const slot = this.#double && pages.length === 1 && shown.length === 1 ? this.#book?.slots?.[shown[0]] : 0;
+    const sided = slot === 1 || slot === 2;
+    const totalW = pages.reduce((sum, p) => sum + Number(p.dataset.w), 0) * (sided ? 2 : 1);
     const maxH = Math.max(...pages.map((p) => Number(p.dataset.h)));
     const scale = Math.min(W / totalW, H / maxH);
     for (const p of pages) {
@@ -3236,6 +3272,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       const h = Number(p.dataset.h);
       p.style.width = `${Math.floor(w * scale)}px`;
       p.style.height = `${Math.floor(h * scale)}px`;
+      p.style.marginLeft = slot === 2 ? `${Math.floor(w * scale)}px` : "";
+      p.style.marginRight = slot === 1 ? `${Math.floor(w * scale)}px` : "";
       if (p.tagName === "IMG") continue;
       if (p.classList.contains("pdf-page")) {
         // Sharper pages when the reader grew noticeably since rendering.
@@ -3991,14 +4029,22 @@ function imagesReady(doc) {
 
 /**
  * The layout size of a fixed-layout page: from `<meta name="viewport">`,
- * an SVG root, or the first image.
+ * an SVG root, or the first image. `device-width` / `device-height` take
+ * the display area's size (W3C test lay-fxl-xhtml-icb_device_sizes); the
+ * first declaration of each wins and units are ignored.
  * @param {Document} doc
+ * @param {number} [deviceWidth]
+ * @param {number} [deviceHeight]
  * @returns {[number, number]}
  */
-function viewportOf(doc) {
+function viewportOf(doc, deviceWidth = 0, deviceHeight = 0) {
   const meta = doc.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
-  const w = Number(/width\s*=\s*([\d.]+)/.exec(meta)?.[1]);
-  const h = Number(/height\s*=\s*([\d.]+)/.exec(meta)?.[1]);
+  const dim = (/** @type {string} */ name, /** @type {number} */ device) => {
+    const v = new RegExp(`(?:^|[\\s,;])${name}\\s*=\\s*([\\w.-]+)`, "i").exec(meta)?.[1] || "";
+    return v.toLowerCase() === `device-${name}` ? device : parseFloat(v);
+  };
+  const w = dim("width", deviceWidth);
+  const h = dim("height", deviceHeight);
   if (w > 0 && h > 0) return [w, h];
   const svg = doc.querySelector("svg");
   const box = svg?.getAttribute("viewBox")?.trim().split(/[\s,]+/).map(Number);

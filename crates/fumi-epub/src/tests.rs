@@ -332,3 +332,97 @@ fn chapters_found_in_the_text() {
     // A book with a real contents list is left alone.
     assert_eq!(epub.read_spine_text(1).unwrap(), footer);
 }
+
+fn with_opf(manifest: &str, spine: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
+    let opf = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>t</dc:title></metadata>
+<manifest>{manifest}</manifest><spine>{spine}</spine></package>"#
+    );
+    let container =
+        br#"<container><rootfiles><rootfile full-path="o.opf"/></rootfiles></container>"#;
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("META-INF/container.xml", container),
+        ("o.opf", opf.as_bytes()),
+    ];
+    files.extend_from_slice(extra);
+    build(&files, true)
+}
+
+// W3C epub-tests pub-foreign_json-spine, pub-foreign_bad-fallback.
+#[test]
+fn foreign_spine_items_use_their_fallback() {
+    let data = with_opf(
+        r#"<item id="j" href="moby.json" media-type="application/json" fallback="x"/>
+<item id="x" href="c.xhtml" media-type="application/xhtml+xml"/>
+<item id="d" href="foo.dmg" media-type="application/octet-stream" fallback="p"/>
+<item id="p" href="bar.psd" media-type="image/psd"/>
+<item id="old" href="old.html" media-type="text/x-oeb1-document"/>
+<item id="img" href="i.png" media-type="image/png"/>"#,
+        r#"<itemref idref="j"/><itemref idref="d"/><itemref idref="old"/><itemref idref="img"/>"#,
+        &[("c.xhtml", b"<html/>")],
+    );
+    let epub = Epub::open(&data).unwrap();
+    let paths: Vec<_> = (0..epub.package.spine.len())
+        .map(|i| epub.spine_item(i).unwrap().path.as_str())
+        .collect();
+    // The DMG's chain ends at a PSD: nothing to show, so it is left out.
+    assert_eq!(paths, ["c.xhtml", "old.html", "i.png"]);
+    assert_eq!(epub.package.spine[1].cfi_step, 6);
+
+    let only_foreign = with_opf(
+        r#"<item id="d" href="foo.dmg" media-type="application/octet-stream" fallback="p"/>
+<item id="p" href="bar.psd" media-type="image/psd" fallback="d"/>"#,
+        r#"<itemref idref="d"/>"#,
+        &[],
+    );
+    assert!(Epub::open(&only_foreign).is_err());
+}
+
+// W3C epub-tests nav-non-text_img.
+#[test]
+fn image_links_in_the_toc_use_the_alt_text() {
+    let nav = br#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+<nav epub:type="toc"><ol>
+<li><a href="c.xhtml">Start page</a></li>
+<li><a href="c.xhtml#s"><img src="s.jpg" alt="Description of the Abbey" title="Image"/></a></li>
+</ol></nav></body></html>"#;
+    let data = with_opf(
+        r#"<item id="x" href="c.xhtml" media-type="application/xhtml+xml"/>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#,
+        r#"<itemref idref="x"/>"#,
+        &[("c.xhtml", b"<html/>"), ("nav.xhtml", nav)],
+    );
+    let toc = Epub::open(&data).unwrap().package.toc;
+    assert_eq!(toc[1].label, "Description of the Abbey");
+}
+
+// W3C epub-tests pub-foreign_image.
+#[test]
+fn foreign_images_use_their_fallback() {
+    let data = with_opf(
+        r#"<item id="x" href="c.xhtml" media-type="application/xhtml+xml"/>
+<item id="psd" href="star.psd" media-type="image/vnd.adobe.photoshop" fallback="png"/>
+<item id="png" href="star.png" media-type="image/png"/>
+<item id="jpg" href="a.jpg" media-type="image/jpeg" fallback="png"/>"#,
+        r#"<itemref idref="x"/>"#,
+        &[("c.xhtml", b"<html/>")],
+    );
+    let epub = Epub::open(&data).unwrap();
+    assert_eq!(epub.resource_path("star.psd"), "star.png");
+    assert_eq!(epub.resource_path("a.jpg"), "a.jpg");
+    assert_eq!(epub.resource_path("not/listed.png"), "not/listed.png");
+}
+
+#[test]
+fn metadata_whitespace_is_collapsed() {
+    let data = minimal(
+        "<dc:title>  A \n  title </dc:title><dc:creator>\n Dave    Cramer </dc:creator>",
+        &[],
+    );
+    let m = Epub::open(&data).unwrap().package.metadata;
+    assert_eq!(
+        (m.title.as_str(), m.creators[0].as_str()),
+        ("A title", "Dave Cramer")
+    );
+}

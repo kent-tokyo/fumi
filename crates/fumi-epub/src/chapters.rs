@@ -3,10 +3,52 @@
 //! books) carry a navigation document with only the licence in it, while the
 //! chapter lines (`第一回　…`, `學而第一`, `CHAPTER I.`) are paragraphs.
 
-use fumi_core::heading::{heading_level, is_standalone_heading, width};
 use fumi_core::zip::ZipArchive;
 
 use crate::{NavPoint, Package};
+
+/// CJK numerals in chapter numbers.
+const NUMERALS: &str = "〇一二三四五六七八九十百千万萬零两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟廿卅0123456789０１２３４５６７８９";
+
+/// Whether a line is a CJK chapter heading (`第十二回　…`, `第三章`,
+/// `學而第一`); `alone` also requires the chapter number to stand apart
+/// from what follows (`第四回` but not the prose `第四回中既將…`). Kept small:
+/// this module is in the core WASM, and other books list their chapters.
+fn is_chapter(line: &str, alone: bool) -> bool {
+    let t = line.trim().trim_start_matches('\u{3000}');
+    if t.is_empty() || t.chars().count() > 35 {
+        return false;
+    }
+    if let Some(rest) = t.strip_prefix('第') {
+        let mut c = rest.chars();
+        let mut n = 0;
+        let mut unit = None;
+        for ch in c.by_ref() {
+            if NUMERALS.contains(ch) {
+                n += 1;
+            } else {
+                unit = Some(ch);
+                break;
+            }
+        }
+        let unit_ok = unit.is_some_and(|u| "回章节節卷巻部篇冊册集话話幕折则則".contains(u));
+        return (1..=8).contains(&n)
+            && unit_ok
+            && (!alone
+                || c.next()
+                    .is_none_or(|x| x.is_whitespace() || "：:・·".contains(x)));
+    }
+    // 學而第一: a short name of ideographs, then 第 and a number.
+    if let Some((name, number)) = t.rsplit_once('第') {
+        let k = name.chars().count();
+        return (1..=6).contains(&k)
+            && name.chars().all(|c| ('\u{3400}'..='\u{9FFF}').contains(&c))
+            && !number.is_empty()
+            && number.chars().count() <= 4
+            && number.chars().all(|c| NUMERALS.contains(c));
+    }
+    false
+}
 
 /// At most this many chapters are listed.
 const MAX: usize = 2000;
@@ -122,7 +164,7 @@ fn scan(doc: &str, path: &str, out: &mut Vec<NavPoint>, anchors: &mut Anchors) {
         {
             let label = text_of(inner);
             let label = label.trim();
-            if !label.is_empty() && width(label) <= 70 && heading_level(label).is_some() {
+            if !label.is_empty() && is_chapter(label, false) {
                 out.push(NavPoint {
                     label: label.to_owned(),
                     href: format!("{path}#{id}"),
@@ -144,13 +186,13 @@ fn scan(doc: &str, path: &str, out: &mut Vec<NavPoint>, anchors: &mut Anchors) {
             let start = line_at;
             line_at += line.len() + 1;
             let text = text_of(line);
-            if text.is_empty() || !is_standalone_heading(&text) || line.contains('<') {
+            if text.is_empty() || !is_chapter(&text, true) || line.contains('<') {
                 continue;
             }
             // Not a contents list: the lines around are no headings.
             let neighbour = |j: Option<usize>| {
                 j.and_then(|j| lines.get(j))
-                    .is_some_and(|l| heading_level(&text_of(l)).is_some())
+                    .is_some_and(|l| is_chapter(&text_of(l), false))
             };
             if neighbour(k.checked_sub(1)) || neighbour(Some(k + 1)) {
                 continue;
@@ -159,7 +201,7 @@ fn scan(doc: &str, path: &str, out: &mut Vec<NavPoint>, anchors: &mut Anchors) {
             let id = format!("fumi-ch-{}", out.len() + 1);
             anchors.push((inner_at + start + lead, id.clone()));
             let mut label = text.clone();
-            if width(&label) <= 12
+            if label.chars().count() <= 6
                 && let Some(title) = title_after(&doc[inner_at + start + line.len()..])
             {
                 label.push('\u{3000}');
@@ -198,8 +240,8 @@ fn title_after(rest: &str) -> Option<String> {
         {
             continue;
         }
-        let ok = width(t) <= 50
-            && heading_level(t).is_none()
+        let ok = t.chars().count() <= 25
+            && !is_chapter(t, false)
             && !t.contains(['。', '．', '，', '、', '「', '“', '.', ',']);
         return ok.then(|| t.to_owned());
     }

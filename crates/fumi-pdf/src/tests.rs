@@ -96,6 +96,9 @@ fn font_families() {
     assert_eq!(Family::for_font("GothicBBB-Medium"), Family::Gothic);
     assert_eq!(Family::for_font("#82l#82r#83S#83V#83b#83N"), Family::Gothic);
     assert_eq!(Family::for_font("MS-Mincho"), Family::Mincho);
+    assert_eq!(Family::for_font("SimSun"), Family::Mincho);
+    assert_eq!(Family::for_font("HYSMyeongJo-Medium"), Family::Mincho);
+    assert_eq!(Family::for_font("HYGoThic-Medium"), Family::Gothic);
     assert_eq!(Family::from_name("mincho"), Some(Family::Mincho));
     assert_eq!(Family::from_name("x"), None);
     assert_eq!(Family::from_name("song-sc"), Some(Family::SongSc));

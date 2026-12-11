@@ -122,6 +122,9 @@ pub struct ManifestItem {
     pub properties: Vec<String>,
     /// `media-overlay` attribute: the id of the SMIL item that narrates it.
     pub media_overlay: Option<String>,
+    /// `fallback` attribute: the id of the item to use where this one's
+    /// media type is not supported (foreign spine items).
+    pub fallback: Option<String>,
 }
 
 /// Which side of a spread a page belongs on.
@@ -333,6 +336,46 @@ impl<D: AsRef<[u8]>> Epub<D> {
             Some((_, a)) => chapters::insert(&text, a),
             None => text.into_owned(),
         })
+    }
+
+    /// The path to load for a resource: a foreign image (one browsers do not
+    /// decode, such as PSD) is replaced by the first item of its manifest
+    /// `fallback` chain that is a core image type. Other paths are returned
+    /// as they are.
+    pub fn resource_path<'a>(&'a self, path: &'a str) -> &'a str {
+        const CORE: [&str; 6] = [
+            "image/gif",
+            "image/jpeg",
+            "image/png",
+            "image/svg+xml",
+            "image/webp",
+            "image/avif",
+        ];
+        let manifest = &self.package.manifest;
+        let Some(mut at) = manifest.iter().position(|m| m.path == path) else {
+            return path;
+        };
+        let foreign = |m: &ManifestItem| {
+            let t = m.media_type.trim().to_ascii_lowercase();
+            !CORE.contains(&t.as_str())
+                && (t.starts_with("image/") || t == "application/octet-stream")
+        };
+        if !foreign(&manifest[at]) {
+            return path;
+        }
+        for _ in 0..manifest.len() {
+            let Some(next) = manifest[at].fallback.as_deref() else {
+                break;
+            };
+            let Some(i) = manifest.iter().position(|m| m.id == next) else {
+                break;
+            };
+            at = i;
+            if !foreign(&manifest[at]) {
+                return &manifest[at].path;
+            }
+        }
+        path
     }
 
     /// Reads the content document of spine item `index`.

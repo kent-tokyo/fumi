@@ -624,7 +624,7 @@ impl Book {
     pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
         let path = path.split('#').next().unwrap_or(path);
         match &self.inner {
-            Inner::Epub(e) => e.read(path).ok().map(|c| c.into_owned()),
+            Inner::Epub(e) => e.read(e.resource_path(path)).ok().map(|c| c.into_owned()),
             Inner::Aozora {
                 archive: Some(a), ..
             } => a.read(path).ok().map(|c| c.into_owned()),
@@ -639,6 +639,7 @@ impl Book {
         let path = path.split('#').next().unwrap_or(path);
         match &self.inner {
             Inner::Epub(e) => {
+                let path = e.resource_path(path);
                 if let Some(m) = e.package.manifest.iter().find(|m| m.path == path) {
                     return m.media_type.clone();
                 }

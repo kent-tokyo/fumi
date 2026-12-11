@@ -116,6 +116,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                             media_type: attr(e, "media-type").unwrap_or_default(),
                             properties: split(attr(e, "properties")),
                             media_overlay: attr(e, "media-overlay").filter(|v| !v.is_empty()),
+                            fallback: attr(e, "fallback").filter(|v| !v.is_empty()),
                         });
                     }
                     b"spine" => {
@@ -146,7 +147,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
                 if name == b"spine" {
                     in_spine = false;
                 }
-                let value = text.trim().to_owned();
+                let value = text.split_whitespace().collect::<Vec<_>>().join(" ");
                 match field {
                     Field::Title if meta.title.is_empty() => meta.title = value,
                     Field::Creator => meta.creators.push(value),
@@ -182,7 +183,7 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
         .or_else(|| cover_id.and_then(|id| pkg.manifest.iter().position(|m| m.id == id)));
 
     for it in itemrefs {
-        let Some(manifest) = pkg.manifest.iter().position(|m| m.id == it.idref) else {
+        let Some(manifest) = spine_target(&pkg.manifest, &it.idref) else {
             continue;
         };
         let has = |p: &str| it.properties.iter().any(|x| x == p);
@@ -215,6 +216,38 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
         return Err(Error::Missing("spine"));
     }
     Ok(pkg)
+}
+
+/// Whether a spine item of this media type can be shown: content documents
+/// and images.
+fn showable(media_type: &str) -> bool {
+    let t = media_type.trim().to_ascii_lowercase();
+    matches!(
+        t.as_str(),
+        "application/xhtml+xml" | "image/svg+xml" | "text/html" | "text/x-oeb1-document"
+    ) || (t.starts_with("image/") && t != "image/psd" && t != "image/vnd.adobe.photoshop")
+}
+
+/// The manifest item to show for spine entry `idref`. A foreign item (one
+/// whose media type is not a content document) is replaced by the first
+/// item of its `fallback` chain that can be shown. A foreign item with a
+/// fallback chain that ends without one is left out of the reading order;
+/// one without any fallback is kept as before (older books mislabel their
+/// documents).
+fn spine_target(manifest: &[ManifestItem], idref: &str) -> Option<usize> {
+    let first = manifest.iter().position(|m| m.id == idref)?;
+    if showable(&manifest[first].media_type) || manifest[first].fallback.is_none() {
+        return Some(first);
+    }
+    let mut at = first;
+    for _ in 0..manifest.len() {
+        let next = manifest[at].fallback.as_deref()?;
+        at = manifest.iter().position(|m| m.id == next)?;
+        if showable(&manifest[at].media_type) {
+            return Some(at);
+        }
+    }
+    None
 }
 
 fn split(v: Option<String>) -> Vec<String> {
