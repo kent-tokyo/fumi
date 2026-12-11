@@ -2,8 +2,8 @@
 
 | | Chromium | WebKit | Firefox |
 |---|---:|---:|---:|
-| passed | 106 | 106 | 106 |
-| failed | 14 | 14 | 14 |
+| passed | 106 | 106 | 107 |
+| failed | 14 | 14 | 13 |
 | not checked by machine | 86 | 86 | 86 |
 
 ✅ pass · ❌ fail · — not applicable or not checked by machine (reason in the last column)
@@ -65,7 +65,7 @@
 | [lay-fxl-spread-none](https://w3c.github.io/epub-tests/#lay-fxl-spread-none) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-svg-icb_multi](https://w3c.github.io/epub-tests/#lay-fxl-svg-icb_multi) | — | — | — | optional rendering hint, or judged by eye |
 | [lay-fxl-xhtml-icb](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb) | ✅ | ✅ | ✅ |  |
-| [lay-fxl-xhtml-icb_device_sizes](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_device_sizes) | ✅ | ❌ | ❌ | {"inner":[[984,517]],"box":[984,494]} |
+| [lay-fxl-xhtml-icb_device_sizes](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_device_sizes) | ✅ | ❌ | ✅ | {"inner":[[984,517]],"box":[984,494]} |
 | [lay-fxl-xhtml-icb_invalid_meta](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_invalid_meta) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-xhtml-icb_multi](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_multi) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-xhtml-icb_multi_declarations](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_multi_declarations) | ✅ | ✅ | ✅ |  |
