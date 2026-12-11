@@ -28,6 +28,32 @@ crate is at `0.0.1` in the repository.
   and `408` / `429` / `5xx` answers are asked again (up to four tries, from
   where they stopped) instead of failing the open or the page.
 
+Checked against real books from Project Gutenberg (English, Japanese and
+Chinese EPUB 3/EPUB 2, plain text, HTML), Wikibooks and Wikisource
+(saved pages, REST HTML, PDF and ws-export EPUB) and archive.org comics:
+
+- Plain text: Chinese chapter lines inside wrapped text, without blank lines
+  around them or underlined by hyphens, are chapters (`第四回`, with its
+  title from the next line), as are classical chapter names (`學而第一`);
+  prose starting with a chapter number (`第四回中…`) stays prose, and two
+  chapter lines in a row (a contents list) are no heading. Gutenberg's 紅樓夢
+  lists 120 chapters instead of 40.
+- Japanese plain text (Gutenberg's 羅生門) is set vertically, right to left.
+  Gutenberg texts in Aozora notation (刺靑) lose the licence header and
+  footer and take their title and author from it.
+- Gutenberg EPUBs made from plain text, whose contents list only the
+  licence, get their chapters from the text (anchors inserted where a
+  chapter line sits inside a paragraph), when the whole book is at hand.
+- MediaWiki pages (Wikibooks saved from the browser, printable, or the REST
+  API's HTML): the article alone without menus, edit links, navigation
+  boxes and the site's scripts; the page name as the title; MathML shown;
+  images and links made absolute; chapters at the article's headings.
+- Lazy images (`loading="lazy"`) no longer stop a section from opening, and
+  waiting for images is capped at 3 seconds.
+- HTML written without the XHTML namespace that parses as XML is read as
+  HTML (its head was shown as text).
+- Comics without `ComicInfo.xml` are titled by their file name.
+
 ### Added
 
 - `test/partial.mjs`: regression tests for reading in parts, resumed from

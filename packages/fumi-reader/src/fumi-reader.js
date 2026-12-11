@@ -1698,9 +1698,7 @@ export class FumiReader extends HTMLElement {
 
     const doc = /** @type {Document} */ (this.iframe.contentDocument);
     await Promise.race([doc.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
-    await Promise.all(
-      [...doc.images].map((img) => (img.complete ? null : img.decode().catch(() => {}))),
-    );
+    await imagesReady(doc);
     this.#section = index;
     this.#layout();
     this.#wire(doc);
@@ -1734,7 +1732,10 @@ export class FumiReader extends HTMLElement {
   async #prepare(html, path) {
     let type = "application/xhtml+xml";
     let doc = new DOMParser().parseFromString(html, type);
-    if (doc.getElementsByTagName("parsererror").length) {
+    // Not XML, or an <html> root in no namespace (HTML written without
+    // xmlns, which would show as bare text): read as HTML. SVG documents stay.
+    const bare = doc.documentElement.namespaceURI === null && doc.documentElement.localName.toLowerCase() === "html";
+    if (doc.getElementsByTagName("parsererror").length || bare) {
       type = "text/html";
       doc = new DOMParser().parseFromString(html, type);
     }
@@ -1748,6 +1749,9 @@ export class FumiReader extends HTMLElement {
     for (const el of doc.querySelectorAll("*")) {
       for (const a of [...el.attributes]) if (/^on/i.test(a.localName)) el.removeAttributeNode(a);
     }
+    // Lazy images (saved web pages) would load only once scrolled into view,
+    // which pages never are: their size is needed for the layout.
+    for (const img of doc.querySelectorAll("img[loading], iframe[loading]")) img.removeAttribute("loading");
 
     /** @type {Promise<void>[]} */
     const jobs = [];
@@ -2705,7 +2709,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     });
     const doc = frame.contentDocument;
     if (doc) {
-      await Promise.all([...doc.images].map((img) => (img.complete ? null : img.decode().catch(() => {}))));
+      await imagesReady(doc);
       const [w, h] = viewportOf(doc, this.spreadBox.clientWidth, this.spreadBox.clientHeight);
       wrap.dataset.w = String(w);
       wrap.dataset.h = String(h);
@@ -4010,6 +4014,18 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u), () => {});
     this.#urls.clear();
   }
+}
+
+
+/**
+ * Waits for a document's images to load, up to a few seconds: an image from
+ * a slow or unreachable server must not hold the page back.
+ * @param {Document} doc
+ */
+function imagesReady(doc) {
+  const pending = [...doc.images].filter((img) => !img.complete).map((img) => img.decode().catch(() => {}));
+  if (!pending.length) return Promise.resolve();
+  return Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, 3000))]);
 }
 
 /**

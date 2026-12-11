@@ -215,6 +215,9 @@ pub fn parse_zip(data: &[u8]) -> Result<AozoraBook, Error> {
 
 /// Converts Aozora Bunko text (already decoded) into XHTML sections.
 pub fn parse_text(text: &str) -> AozoraBook {
+    if let Some(book) = parse_gutenberg(text) {
+        return book;
+    }
     let lines: Vec<&str> = text.lines().collect();
     let mut book = AozoraBook::default();
 
@@ -311,6 +314,57 @@ pub fn section_document(book: &AozoraBook, index: usize, stylesheet_href: Option
     }
     out.push_str("</body>\n</html>\n");
     out
+}
+
+/// Aozora Bunko notation inside a Project Gutenberg text (Gutenberg's
+/// Japanese books prepared by Kaoru Tanaka and others): the licence header
+/// and footer go, and its `Title:` / `Author:` lines head the book.
+fn parse_gutenberg(text: &str) -> Option<AozoraBook> {
+    let (header, body) = fumi_core::gutenberg::split(text)?;
+    let (mut title, mut author, _) = fumi_core::gutenberg::header_fields(header);
+    let lines: Vec<&str> = body.lines().collect();
+    // "Produced by …", "Title: 刺靑 (Shisei)", "Author: 谷崎潤一郞 (…)", then
+    // the notation notes between two rules.
+    let mut start = 0;
+    if let Some(open) = lines.iter().take(60).position(|l| is_rule(l)) {
+        let native = |v: &str| v.split(" (").next().unwrap_or(v).trim().to_owned();
+        for l in &lines[..open] {
+            if let Some(v) = l.strip_prefix("Title:") {
+                title = native(v);
+            } else if let Some(v) = l.strip_prefix("Author:") {
+                author = native(v);
+            }
+        }
+        start = lines[open + 1..]
+            .iter()
+            .position(|l| is_rule(l))
+            .map_or(open + 1, |close| open + close + 2);
+    }
+    let mut rest = &lines[start..];
+    while rest.first().is_some_and(|l| l.trim().is_empty()) {
+        rest = &rest[1..];
+    }
+    // The book's own title line ("　刺靑　谷崎潤一郞") repeats the header.
+    if rest
+        .first()
+        .is_some_and(|l| !title.is_empty() && l.contains(title.as_str()) && l.chars().count() < 40)
+    {
+        rest = &rest[1..];
+    }
+    let mut synthesized = String::with_capacity(body.len() + 64);
+    synthesized.push_str(title.trim());
+    synthesized.push('\n');
+    if !author.trim().is_empty() {
+        synthesized.push_str(author.trim());
+        synthesized.push('\n');
+    }
+    synthesized.push('\n');
+    for l in rest {
+        synthesized.push_str(l);
+        synthesized.push('\n');
+    }
+    // No START marker in the synthesized text: no recursion.
+    Some(parse_text(&synthesized))
 }
 
 fn is_rule(line: &str) -> bool {

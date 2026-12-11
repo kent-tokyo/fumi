@@ -254,7 +254,15 @@ function decodeText(bytes, declared) {
 
 /** Whether decoded text is Japanese (opened as Aozora Bunko text). @param {string} text */
 function isJapanese(text) {
-  return text.includes("［＃") || textLanguage(text.slice(0, 65536)) === "ja";
+  if (text.includes("［＃")) return true;
+  // A Project Gutenberg text: Aozora notation (ruby in 《》) takes the Aozora
+  // path; hard-wrapped Japanese without it reads better as plain text, whose
+  // converter joins the lines (and sets Japanese vertically).
+  const head = text.slice(0, 32768);
+  if (/^\*{3} ?START OF (THE|THIS) PROJECT GUTENBERG/im.test(head)) {
+    return /^Language:\s*Japanese/im.test(head) && /[\u3041-\u30ff\u4e00-\u9fff]《[\u3041-\u30ff]{1,20}》/.test(text);
+  }
+  return textLanguage(text.slice(0, 65536)) === "ja";
 }
 
 const MARKDOWN_NAME = /\.(md|markdown|mkd|mdown|mdwn)$/i;
@@ -902,6 +910,11 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
   try {
     await ready;
     const value = await /** @type {any} */ (handlers)[type](msg);
+    // A book without a title (most comics): its file name, less the extension.
+    if ((type === "open" || type === "openUrl") && value && !value.title) {
+      const file = type === "open" ? msg.name : decodeURIComponent(new URL(msg.url).pathname.split("/").pop() || "");
+      value.title = String(file ?? "").split(/[?#]/)[0].split(/[\\/]/).pop().replace(/\.[a-z0-9]{1,5}$/i, "").replace(/_/g, " ").trim();
+    }
     const transfer = value?.bytes instanceof ArrayBuffer ? [value.bytes] : value?.bitmap ? [value.bitmap] : [];
     self.postMessage({ id, ok: true, value }, { transfer });
   } catch (err) {

@@ -482,6 +482,65 @@ pg_html = """<?xml version="1.0" encoding="utf-8"?>
 with zipfile.ZipFile(out / "carol-h.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("46-h/46-h.htm", pg_html)
     z.writestr("46-h/images/ill.png", png(60, 40, (40, 120, 40)))
+# Real-world shapes (Project Gutenberg, Wikibooks, archive.org comics).
+# A Wikibooks page saved from the browser: HTML without xmlns, the wiki's
+# menus and edit links around the article, MathML hidden for a script, and a
+# lazy image that would never load in a paginated frame.
+wiki_para = "<p>Mathematics is typeset in math mode, between dollar signs or in a display environment.</p>" * 12
+wiki_page = (f"""<!DOCTYPE html>
+<html class="client-nojs" lang="en" dir="ltr"><head><meta charset="UTF-8"><title>LaTeX/Mathematics - Wikibooks, open books for an open world</title>
+<script>document.documentElement.className = "client-js";</script><link rel="stylesheet" href="/w/load.php?modules=site.styles">
+<meta name="generator" content="MediaWiki 1.48.0-wmf.7"><link rel="canonical" href="https://en.wikibooks.org/wiki/LaTeX/Mathematics"></head>
+<body class="mediawiki ltr"><a class="mw-jump-link" href="#bodyContent">Jump to content</a><nav id="mw-panel">Main menu Random book</nav>
+<h1 id="firstHeading" class="firstHeading mw-first-heading"><span class="mw-page-title-main">LaTeX/Mathematics</span></h1>
+<div id="mw-content-text" class="mw-body-content"><div class="mw-content-ltr mw-parser-output" lang="en" dir="ltr">
+{wiki_para}
+<div class="mw-heading mw-heading2"><h2 id="Symbols">Symbols</h2><span class="mw-editsection">[edit]</span></div>
+<p>The sum <span class="mwe-math-mathml-a11y" style="display: none;"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>2</mn></msup></math></span><mjx-container>SVG</mjx-container> and a <a href="/wiki/LaTeX/Fractions">fraction</a>.</p>
+<p><img src="LaTeX_Mathematics_files/lazy.png" loading="lazy" width="40" height="20" alt="lazy"></p>
+{wiki_para}
+<div class="mw-heading mw-heading2"><h2 id="Greek">Greek letters</h2><span class="mw-editsection">[edit]</span></div>
+{wiki_para}
+<table class="navbox"><tr><td>Book navigation box</td></tr></table>
+</div></div><div class="printfooter">Retrieved from wikibooks</div><div id="catlinks" class="catlinks">Categories: Book:LaTeX</div>
+</body></html>""")
+# Saved as "Web page, complete" and zipped: the page and a folder of images.
+with zipfile.ZipFile(out / "wiki-page.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("LaTeX_Mathematics.html", wiki_page)
+    z.writestr("LaTeX_Mathematics_files/lazy.png", png(40, 20, (20, 20, 160)))
+# Project Gutenberg's Japanese plain text (#1982 羅生門): hard-wrapped, no
+# Aozora notation.
+rashomon = "　或日の暮方の事である。一人の下人が、羅生門の下で雨やみを待っていた。広い門の下には、この男の外に誰もいない。"
+rashomon_wrapped = "\n".join(rashomon[k:k + 40] for k in range(0, len(rashomon), 40))
+(out / "rashomon-pg.txt").write_text(
+    "The Project Gutenberg eBook of 羅生門\n\nTitle: 羅生門\n\nAuthor: Ryūnosuke Akutagawa\n\nLanguage: Japanese\n\n"
+    "*** START OF THE PROJECT GUTENBERG EBOOK 羅生門 ***\n\n\n\n\n羅生門\n\n芥川龍之介\n\n"
+    + "\n".join([rashomon_wrapped] * 30) + "\n\n*** END OF THE PROJECT GUTENBERG EBOOK 羅生門 ***\n\nSection 1. General Terms of Use\n",
+    encoding="utf-8")
+# Project Gutenberg's EPUB of a Chinese text (#24264 紅樓夢): the nav lists only
+# the licence; chapter lines sit at the end of long wrapped paragraphs.
+hlm_line = "此開卷第一回也．作者自云：因曾歷過一番夢幻之后，故將真事隱去，"
+hlm_text = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="zh"><head><title>紅樓夢</title></head><body>'
+            '<p id="id00000">第一回　甄士隱夢幻識通靈　賈雨村風塵怀閨秀</p>\n'
+            '<p id="id00001">' + "\n".join([hlm_line] * 60) + '\n第二回</p>\n'
+            '<p id="id00002">-----------------------------------------\n\n賈夫人仙逝揚州城　冷子興演說榮國府\n' + "\n".join([hlm_line] * 60) + '</p></body></html>')
+hlm_footer = '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>licence</title></head><body><h2 id="pg-footer-heading">THE FULL PROJECT GUTENBERG™ LICENSE</h2><p>Licence.</p></body></html>'
+hlm_opf = """<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">http://www.gutenberg.org/24264</dc:identifier><dc:title>紅樓夢</dc:title><dc:creator>Xueqin Cao</dc:creator><dc:language>zh</dc:language></metadata>
+<manifest><item id="t" href="24264-0-0.txt.xhtml" media-type="application/xhtml+xml"/><item id="f" href="pg-footer.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="toc.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>
+<spine><itemref idref="t"/><itemref idref="f"/></spine></package>"""
+hlm_nav = '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>toc</title></head><body><nav epub:type="toc"><ol><li><a href="pg-footer.xhtml#pg-footer-heading">THE FULL PROJECT GUTENBERG™ LICENSE</a></li></ol></nav></body></html>'
+with zipfile.ZipFile(out / "hongloumeng-pg.epub", "w") as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>', compress_type=zipfile.ZIP_DEFLATED)
+    z.writestr("OEBPS/content.opf", hlm_opf, compress_type=zipfile.ZIP_DEFLATED)
+    z.writestr("OEBPS/toc.xhtml", hlm_nav, compress_type=zipfile.ZIP_DEFLATED)
+    z.writestr("OEBPS/24264-0-0.txt.xhtml", hlm_text, compress_type=zipfile.ZIP_DEFLATED)
+    z.writestr("OEBPS/pg-footer.xhtml", hlm_footer, compress_type=zipfile.ZIP_DEFLATED)
+# A comic without ComicInfo.xml (archive.org's scans): titled by its file name.
+with zipfile.ZipFile(out / "Restless_Gun_1045.cbz", "w", zipfile.ZIP_STORED) as z:
+    for n in (1, 2):
+        z.writestr(f"Four_Color_1045_{n:02}.jpg".replace(".jpg", ".png"), png(30, 40, (200, 80, 40)))
 (out / "notes.md").write_text("---\ntitle: Field Notes\nauthor: A. Writer\nlang: en\n---\n\n# Spring\n\nThe *first* entry.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n# Summer\n\nThe second entry.\n", encoding="utf-8")
 
 # Word, OpenDocument and RTF documents.

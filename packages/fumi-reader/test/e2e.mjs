@@ -1533,6 +1533,51 @@ const settle = () => page.waitForTimeout(600);
   check("markdown table", table);
 }
 
+// 22b2b. Real-world shapes: a Wikibooks page saved from the browser, Project
+// Gutenberg's Japanese text and Chinese EPUB, a comic without ComicInfo.xml.
+{
+  const iframeDoc = () => reader(() => {
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const math = d.querySelector("math");
+    const img = d.querySelector("img");
+    return { wm: getComputedStyle(d.body).writingMode, text: d.body.textContent, math: math ? math.getBoundingClientRect().width : -1, lazy: d.querySelectorAll("img[loading]").length, img: img ? img.complete && img.naturalWidth > 0 : null };
+  });
+  const wiki = await open("wiki-page.zip");
+  check("wiki page opens despite a lazy image", wiki.meta.format === "html" && wiki.ms < 6000, `${wiki.ms} ms`);
+  check("wiki page titled without the site name", wiki.meta.title === "LaTeX/Mathematics", wiki.meta.title);
+  check("wiki page chapters", wiki.meta.toc[0]?.label === "LaTeX/Mathematics" && wiki.meta.toc[0].children.map((t) => t.label).join("|") === "Symbols|Greek letters", JSON.stringify(wiki.meta.toc));
+  const chrome = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    const n = async (q) => (await r.search(q)).length;
+    return { jump: await n("Jump to content"), edit: await n("[edit]"), nav: await n("Book navigation"), cats: await n("Categories"), retrieved: await n("Retrieved from") };
+  });
+  check("wiki menus, edit links and boxes removed", Object.values(chrome).every((v) => v === 0), JSON.stringify(chrome));
+  await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
+  await page.waitForTimeout(300);
+  let d = await iframeDoc();
+  check("wiki maths shown as MathML, the lazy image loaded", d.math > 0 && d.lazy === 0 && d.img === true && !d.text.includes("SVG"), JSON.stringify({ math: d.math, lazy: d.lazy, img: d.img }));
+
+  const ja = await open("rashomon-pg.txt");
+  check("gutenberg Japanese text: vertical, right to left", ja.meta.format === "text" && ja.meta.title === "羅生門" && ja.meta.language === "ja" && ja.meta.direction === "rtl", JSON.stringify({ format: ja.meta.format, title: ja.meta.title, language: ja.meta.language, direction: ja.meta.direction }));
+  d = await iframeDoc();
+  check("gutenberg Japanese lines joined", d.wm === "vertical-rl" && d.text.includes("待っていた。広い門") && !/START OF|General Terms/.test(d.text), d.wm);
+
+  const hlm = await open("hongloumeng-pg.epub");
+  const labels = hlm.meta.toc.map((t) => t.label);
+  check("gutenberg Chinese epub: chapters found in the text", labels.length === 3 && labels[0].startsWith("第一回") && labels[1] === "第二回\u3000賈夫人仙逝揚州城　冷子興演說榮國府" && /LICENSE/.test(labels[2]), JSON.stringify(labels));
+  await reader((h) => document.querySelector("fumi-reader").goTo(h), hlm.meta.toc[1].href);
+  await page.waitForTimeout(300);
+  const at = await reader(() => {
+    const r = document.querySelector("fumi-reader");
+    const d = r.shadowRoot.querySelector("iframe").contentDocument;
+    return { page: r.location.page, anchor: Boolean(d.getElementById("fumi-ch-2")) };
+  });
+  check("chapter inside a paragraph is reachable", at.anchor && at.page > 0, JSON.stringify(at));
+
+  const comic = await open("Restless_Gun_1045.cbz");
+  check("comic without ComicInfo titled by its file name", comic.meta.format === "comic" && comic.meta.title === "Restless Gun 1045", comic.meta.title);
+}
+
 // 22b3. Word, OpenDocument and RTF documents, converted to EPUB.
 {
   const docx = await open("leaves.docx");

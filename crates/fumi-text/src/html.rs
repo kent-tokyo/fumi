@@ -445,17 +445,27 @@ fn split_body(body: &str) -> Split {
 
 /// Removes Project Gutenberg's licence header and footer elements.
 fn strip_boilerplate(body: &str) -> String {
+    strip_elements(body, |_, tag| is_boilerplate(tag))
+}
+
+/// Removes the elements (with their contents) whose start tag `drop(name,
+/// tag)` picks.
+fn strip_elements(body: &str, drop: impl Fn(&str, &str) -> bool) -> String {
     let t = tags(body);
     let mut cut: Vec<(usize, usize)> = Vec::new();
     let mut k = 0;
     while k < t.len() {
-        if !t[k].closing
-            && is_boilerplate(&body[t[k].start..t[k].end])
-            && let Some(e) = matching_end(&t, k)
-        {
-            cut.push((t[k].start, t[e].end));
-            k = e + 1;
-            continue;
+        if !t[k].closing && drop(&t[k].name, &body[t[k].start..t[k].end]) {
+            let end = if t[k].self_closing || VOID.contains(&t[k].name.as_str()) {
+                Some(k)
+            } else {
+                matching_end(&t, k)
+            };
+            if let Some(e) = end {
+                cut.push((t[k].start, t[e].end));
+                k = e + 1;
+                continue;
+            }
         }
         k += 1;
     }
@@ -472,6 +482,138 @@ fn strip_boilerplate(body: &str) -> String {
     out
 }
 
+/// Styles for a MediaWiki article without the wiki's own.
+const MEDIAWIKI_CSS: &str = "img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}.wikitable td,.wikitable th{border:1px solid #a2a9b1;padding:.2em .4em}.wikitable th{background:rgba(128,128,128,.12)}figure{margin:1em 0;text-align:center}figcaption,.thumbcaption{font-size:.9em}pre{white-space:pre-wrap;overflow-wrap:anywhere}sup.reference{font-size:.75em}.mw-heading{margin:1em 0 .5em}math[display=block]{margin:.5em 0}";
+
+/// Whether a document is a MediaWiki page (Wikibooks, Wikisource,
+/// Wikipedia: saved from the browser, the printable version, or the REST
+/// API's Parsoid HTML).
+fn is_mediawiki(doc: &str) -> bool {
+    doc.contains("mw-parser-output")
+        || doc.contains("content=\"MediaWiki")
+        || doc.contains("typeof=\"mw:")
+        || doc.contains("parsoid-body")
+}
+
+/// The article of a MediaWiki page without the wiki around it (menus, edit
+/// links, navigation boxes), with its maths and images made to work offline
+/// or from the book: `(body, page title)`.
+fn mediawiki(doc: &str, body: &str) -> (String, String) {
+    let t = tags(body);
+    let class_of = |k: usize| {
+        attr(&body[t[k].start..t[k].end], "class")
+            .unwrap_or("")
+            .to_owned()
+    };
+    let has_class = |c: &str, name: &str| c.split_whitespace().any(|x| x == name);
+    // The page heading, then the article (`.mw-parser-output`).
+    let heading = t
+        .iter()
+        .enumerate()
+        .find(|(_, x)| {
+            !x.closing
+                && x.name == "h1"
+                && attr(&body[x.start..x.end], "id") == Some("firstHeading")
+        })
+        .and_then(|(k, _)| matching_end(&t, k).map(|e| (k, e)));
+    let mut title = heading.map_or_else(String::new, |(k, e)| text_of(&body[t[k].end..t[e].start]));
+    let mut out = String::new();
+    if let Some(k) =
+        (0..t.len()).find(|&k| !t[k].closing && has_class(&class_of(k), "mw-parser-output"))
+        && let Some(e) = matching_end(&t, k)
+    {
+        // The heading goes inside the article, so that chapters split at
+        // the article's own headings.
+        out.push_str(&body[t[k].start..t[k].end]);
+        if let Some((hk, he)) = heading {
+            out.push_str(&body[t[hk].start..t[he].end]);
+        }
+        out.push_str(&body[t[k].end..t[e].end]);
+    } else {
+        out.push_str(body);
+    }
+    let out = strip_elements(&out, |name, tag| {
+        let class = attr(tag, "class").unwrap_or("");
+        let id = attr(tag, "id").unwrap_or("");
+        matches!(
+            name,
+            "script" | "noscript" | "mjx-container" | "link" | "meta"
+        ) || id == "toc"
+            || class.split_whitespace().any(|c| {
+                matches!(
+                    c,
+                    "mw-editsection"
+                        | "navbox"
+                        | "navbox-styles"
+                        | "noprint"
+                        | "mw-jump-link"
+                        | "catlinks"
+                        | "printfooter"
+                        | "toc"
+                        | "mw-empty-elt"
+                        | "mwe-math-fallback-image-inline"
+                        | "mwe-math-fallback-image-display"
+                )
+            })
+    });
+    // MathML hidden for a script that is not here; scheme-relative links.
+    let host = mediawiki_host(doc);
+    let mut out = out
+        .replace(
+            "class=\"mwe-math-mathml-a11y\" style=\"display: none;\"",
+            "class=\"mwe-math-mathml-a11y\"",
+        )
+        .replace(" style=\"display: none;\"><math", "><math")
+        .replace("src=\"//", "src=\"https://")
+        .replace("srcset=\"//", "srcset=\"https://")
+        .replace(", //upload.", ", https://upload.");
+    if let Some(host) = host {
+        out = out
+            .replace("href=\"/wiki/", &format!("href=\"https://{host}/wiki/"))
+            .replace("href=\"./", &format!("href=\"https://{host}/wiki/"))
+            .replace("href=\"/w/", &format!("href=\"https://{host}/w/"));
+    }
+    if title.is_empty() {
+        title = meta(doc, &tags(doc)).title;
+        // "LaTeX/Mathematics - Wikibooks, open books for an open world"
+        if doc.contains("mw-parser-output")
+            && let Some((page, _site)) = title.rsplit_once(" - ")
+        {
+            title = page.to_owned();
+        }
+    }
+    (out, title)
+}
+
+/// The wiki's host name, from the canonical link or Parsoid's `<base>`.
+fn mediawiki_host(doc: &str) -> Option<String> {
+    for t in tags(doc) {
+        if t.closing || !matches!(t.name.as_str(), "link" | "base") {
+            continue;
+        }
+        let tag = &doc[t.start..t.end];
+        if t.name == "link" && attr(tag, "rel") != Some("canonical") {
+            continue;
+        }
+        let Some(href) = attr(tag, "href") else {
+            continue;
+        };
+        let rest = href
+            .strip_prefix("https:")
+            .or_else(|| href.strip_prefix("http:"))
+            .unwrap_or(href);
+        let host = rest.strip_prefix("//")?.split('/').next()?;
+        if !host.is_empty()
+            && host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-')
+        {
+            return Some(host.to_owned());
+        }
+    }
+    None
+}
+
 /// Converts an HTML document into an EPUB package. `dir` is the directory
 /// (with a trailing `/`, or empty) of the document inside the EPUB, so that
 /// its relative links to images and styles keep working; `file` its file
@@ -484,7 +626,7 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
         .iter()
         .find(|t| !t.closing && t.name == "html")
         .map(|t| &doc[t.start..t.end]);
-    let head = match (
+    let mut head = match (
         all.iter().find(|t| !t.closing && t.name == "head"),
         all.iter().find(|t| t.closing && t.name == "head"),
     ) {
@@ -506,7 +648,26 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
         }
     };
     let body = strip_boilerplate(body);
+    let wiki = is_mediawiki(doc);
+    let (body, wiki_title) = if wiki {
+        // The wiki's scripts and site styles stay behind: a few rules for
+        // its tables and figures instead.
+        let mut h = String::from("<meta charset=\"utf-8\"/><title>");
+        escape(&mut h, &m.title);
+        h.push_str("</title><style>");
+        h.push_str(MEDIAWIKI_CSS);
+        h.push_str("</style>");
+        head = h;
+        mediawiki(doc, &body)
+    } else {
+        (body, String::new())
+    };
     let mut language = m.language;
+    if language.is_empty()
+        && let Some(l) = attr(body_tag, "lang").or_else(|| attr(body_tag, "xml:lang"))
+    {
+        l.trim().clone_into(&mut language);
+    }
     if language.is_empty() {
         guess_language(&text_of(&body)).clone_into(&mut language);
     }
@@ -640,7 +801,11 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
             }
         })
         .collect();
-    let mut title = m.title;
+    let mut title = if wiki_title.is_empty() {
+        m.title
+    } else {
+        wiki_title
+    };
     if title.is_empty() {
         title = stem(name);
     }
