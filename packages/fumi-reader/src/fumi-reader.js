@@ -1732,9 +1732,10 @@ export class FumiReader extends HTMLElement {
   async #prepare(html, path) {
     let type = "application/xhtml+xml";
     let doc = new DOMParser().parseFromString(html, type);
-    // Not XML, or XML outside the XHTML namespace (HTML written without
-    // xmlns, which would show as bare text): read as HTML.
-    if (doc.getElementsByTagName("parsererror").length || doc.documentElement.namespaceURI !== XHTML_NS) {
+    // Not XML, or an <html> root in no namespace (HTML written without
+    // xmlns, which would show as bare text): read as HTML. SVG documents stay.
+    const bare = doc.documentElement.namespaceURI === null && doc.documentElement.localName.toLowerCase() === "html";
+    if (doc.getElementsByTagName("parsererror").length || bare) {
       type = "text/html";
       doc = new DOMParser().parseFromString(html, type);
     }
