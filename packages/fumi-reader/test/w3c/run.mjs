@@ -46,7 +46,12 @@ const context = await browser.newContext({ viewport: { width: 1000, height: 640 
 await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
 const page = await context.newPage();
 let errors = [];
-page.on("pageerror", (e) => errors.push(e.message));
+// "ResizeObserver loop completed with undelivered notifications" is the
+// browser's benign notice that a relayout resized the page again within one
+// frame; WebKit reports it now and then. It is no error of the book or fumi.
+page.on("pageerror", (e) => {
+  if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.message);
+});
 
 const LANDSCAPE = { width: 1000, height: 640 };
 const PORTRAIT = { width: 640, height: 900 };
