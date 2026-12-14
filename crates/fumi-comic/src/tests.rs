@@ -84,3 +84,35 @@ fn errors() {
     assert!(matches!(Comic::open(&zip[..]), Err(Error::NoPages)));
     assert!(matches!(Comic::open(&b"nope"[..]), Err(Error::Zip(_))));
 }
+
+#[test]
+fn panel_sidecar_is_read_unparsed() {
+    let p = png(800, 1200);
+    let json = br#"{"fumiPanels":1,"pages":[{"page":0,"panels":[{"x":0,"y":0,"w":1,"h":0.5}]}]}"#;
+    let zip = build(
+        &[("p1.png", &p), ("p2.png", &p), ("fumi-panels.json", json)],
+        true,
+    );
+    let c = Comic::open(&zip[..]).unwrap();
+    assert_eq!(c.pages.len(), 2, "the sidecar is no page");
+    assert_eq!(c.panel_data.as_deref().map(str::as_bytes), Some(&json[..]));
+
+    // The shallowest sidecar wins; none at all is None.
+    let zip = build(
+        &[
+            ("a/b/fumi-panels.json", b"deep"),
+            ("a/fumi-panels.json", b"top"),
+            ("a/p1.png", &p),
+        ],
+        false,
+    );
+    assert_eq!(
+        Comic::open(&zip[..]).unwrap().panel_data.as_deref(),
+        Some("top")
+    );
+    let zip = build(&[("p1.png", &p)], true);
+    assert_eq!(Comic::open(&zip[..]).unwrap().panel_data, None);
+    // Not UTF-8: ignored.
+    let zip = build(&[("p1.png", &p), ("fumi-panels.json", b"\xff\xfe")], true);
+    assert_eq!(Comic::open(&zip[..]).unwrap().panel_data, None);
+}

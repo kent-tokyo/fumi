@@ -1,6 +1,6 @@
 //! RAR (`.cbr`) and 7z (`.cb7`) comic archives.
 //!
-//! Page images and `ComicInfo.xml` are extracted in a single pass (solid
+//! Page images, `ComicInfo.xml` and the panel sidecar are extracted in a single pass (solid
 //! archives decode front to back) and repacked as an uncompressed ZIP, which
 //! [`fumi_comic::Comic`] opens like any CBZ.
 
@@ -59,7 +59,11 @@ pub fn detect(data: &[u8]) -> Option<Kind> {
 
 /// Whether a member is worth keeping: a page image or the comic metadata.
 fn wanted(name: &str) -> bool {
-    fumi_comic::is_page_image(name) || name.rsplit('/').next() == Some("ComicInfo.xml")
+    fumi_comic::is_page_image(name)
+        || matches!(
+            name.rsplit('/').next(),
+            Some("ComicInfo.xml" | fumi_comic::PANELS_FILE)
+        )
 }
 
 /// Archive member paths use `/`; old RAR versions stored `\`.
@@ -67,7 +71,8 @@ fn normalize(name: &str) -> String {
     name.replace('\\', "/").trim_start_matches('/').to_string()
 }
 
-/// Repacks a RAR or 7z archive as a ZIP of its pages and `ComicInfo.xml`.
+/// Repacks a RAR or 7z archive as a ZIP of its pages, `ComicInfo.xml` and
+/// `fumi-panels.json`.
 pub fn to_zip(data: &[u8]) -> Result<Vec<u8>, Error> {
     let files = match detect(data).ok_or(Error::Unsupported)? {
         Kind::Rar => rar(data)?,
@@ -184,7 +189,10 @@ mod tests {
         assert_eq!(names, ["neko/p2.png", "neko/p10.png"]);
         assert_eq!((comic.pages[0].width, comic.pages[1].width), (300, 600));
         assert_eq!(comic.info.series, "Neko");
+        assert_eq!(comic.panel_data.as_deref(), Some(PANELS));
     }
+
+    const PANELS: &str = r#"{"fumiPanels":1,"pages":[]}"#;
 
     #[test]
     fn rar_family() {
@@ -197,6 +205,13 @@ mod tests {
             b.add_bytes(b"ComicInfo.xml".to_vec(), INFO.to_vec(), None, None)
                 .unwrap();
             b.add_directory(b"neko".to_vec(), None, None).unwrap();
+            b.add_bytes(
+                b"neko/fumi-panels.json".to_vec(),
+                PANELS.as_bytes().to_vec(),
+                None,
+                None,
+            )
+            .unwrap();
             b.add_bytes(b"neko/p10.png".to_vec(), png(600, 450), None, None)
                 .unwrap();
             b.add_bytes(b"neko/notes.txt".to_vec(), b"skip".to_vec(), None, None)
@@ -216,6 +231,7 @@ mod tests {
             ("ComicInfo.xml", INFO.to_vec()),
             ("neko/p10.png", png(600, 450)),
             ("neko/notes.txt", b"skip".to_vec()),
+            ("neko/fumi-panels.json", PANELS.as_bytes().to_vec()),
             ("neko/p2.png", png(300, 450)),
         ] {
             let entry = sevenz_rust2::ArchiveEntry::new_file(name);

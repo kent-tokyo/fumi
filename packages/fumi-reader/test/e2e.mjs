@@ -1797,6 +1797,58 @@ const settle = () => page.waitForTimeout(600);
   check("settings offer panel view for comics", ui);
 }
 
+// 22f. Author-defined panels (fumi-panels.json): visited in the declared
+// order, also where detection cannot split them; pages without an entry
+// keep detection; invalid data falls back.
+{
+  await open("panels-author.cbz");
+  const run = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("spread", "single");
+    await new Promise((res) => setTimeout(res, 200));
+    const round = (ps) => ps.map((p) => [p.x, p.y, p.w, p.h].map((v) => Math.round(v * 100)).join(",")).join(" ");
+    const p0 = round(await r.panels(0));
+    const p1 = (await r.panels(1)).length;
+    r.panelView = true;
+    const seen = [];
+    r.addEventListener("fumi-panel", (e) => seen.push(`${e.detail.page}:${e.detail.panel}:${e.detail.source}`));
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      await r.next();
+      await new Promise((res) => setTimeout(res, 450));
+      out.push({ zoom: Math.round(r.zoom * 100) / 100, section: r.location.section });
+    }
+    return { p0, p1, seen, out, book: "panelData" in r.book };
+  });
+  check("author panels: declared order, invalid panel ignored", run.p0 === "55,3,40,33 5,3,40,33 20,27,75,70", run.p0);
+  check("author panels: a page without an entry is detected", run.p1 === 2, String(run.p1));
+  check(
+    "author panels: right-to-left panel view visits them in order, then the next page from its first panel",
+    run.seen.join(" ") === "0:0:author 0:1:author 0:2:author 1:0:detected" && run.out[2].zoom > 1 && run.out[3].section === 1 && run.out[3].zoom === 1 && run.out[4].zoom > 1 && !run.book,
+    JSON.stringify(run),
+  );
+  const swap = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    r.panelView = false;
+    const round = async (i) => (await r.panels(i)).map((p) => Math.round(p.x * 100)).join(",");
+    r.panelData = { fumiPanels: 1, pages: [{ page: 0, panels: [{ x: 0.5, y: 0, w: 0.5, h: 1 }, { x: 0, y: 0, w: 0.5, h: 1 }] }, { page: 1, panels: [] }] };
+    const set = [await round(0), (await r.panels(1)).length];
+    r.panelData = "{not json";
+    const bad = await round(0);
+    r.panelData = null;
+    const back = await round(0);
+    return { set, bad, back };
+  });
+  check("panelData overrides the book's file; unusable data and null fall back to it", swap.set.join() === "50,0,0" && swap.bad === "55,5,20" && swap.back === "55,5,20", JSON.stringify(swap));
+  // A comic without metadata is as before, and open(…, { panels }) applies.
+  await open("panels.cbz");
+  const plain = await reader(async () => {
+    const r = document.querySelector("fumi-reader");
+    return { n: (await r.panels(0)).length, data: r.panelData };
+  });
+  check("a comic without fumi-panels.json is detected as before", plain.n === 3 && plain.data === null, JSON.stringify(plain));
+}
+
 // 23. Accessibility: axe-core finds no violations in the reader and its
 // panels; the panel tabs work from the keyboard; pages have names.
 {

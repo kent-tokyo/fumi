@@ -148,6 +148,11 @@ export interface OpenOptions {
    * range support send the whole file.
    */
   partial?: boolean | "auto";
+  /**
+   * Comics: author-defined panels for panel view, as for `panelData`.
+   * Default: the book's own `fumi-panels.json`, if any.
+   */
+  panels?: PanelData | string | null;
 }
 
 // ---- The open book ----
@@ -362,6 +367,17 @@ export interface Panel {
   h: number;
 }
 
+/**
+ * fumi's panel metadata (version 1), the content of a comic's
+ * `fumi-panels.json` sidecar: author-defined panels in reading order. A
+ * page is named by its zero-based `page` index or its archive `path`.
+ * Invalid entries are ignored; pages without valid ones keep detection.
+ */
+export interface PanelData {
+  fumiPanels: 1;
+  pages: Array<({ page: number; path?: never } | { path: string; page?: never }) & { panels: Panel[] }>;
+}
+
 // ---- Events ----
 
 export interface FootnoteDetail {
@@ -388,7 +404,7 @@ export interface FumiReaderEventMap {
   "fumi-highlight-click": CustomEvent<{ highlight: Highlight; rect: Rect }>;
   "fumi-speech": CustomEvent<{ speaking: boolean }>;
   /** Panel view stepped; `panel` is -1 for the whole page. */
-  "fumi-panel": CustomEvent<{ panel: number; count: number; page: number }>;
+  "fumi-panel": CustomEvent<{ panel: number; count: number; page: number; source: "author" | "detected" | null }>;
   /** A PDF needs fonts it does not embed. */
   "fumi-missing-fonts": CustomEvent<{ families: PdfFontFamily[] }>;
   "fumi-error": CustomEvent<unknown>;
@@ -435,6 +451,11 @@ export class FumiReader extends HTMLElement {
   /** Comics: step through each page's panels. Mirrors the `panel-view` attribute. */
   panelView: boolean;
   readonly canPanelView: boolean;
+  /**
+   * Author-defined panels (object or JSON text) used instead of detected ones
+   * until another book opens; null goes back to the book's `fumi-panels.json`.
+   */
+  panelData: PanelData | string | null;
   panels(index: number): Promise<Panel[]>;
 
   search(query: string, options?: { limit?: number }): Promise<SearchHit[]>;

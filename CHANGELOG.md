@@ -23,6 +23,9 @@ crate is at `0.0.1` in the repository.
 
 ### Fixed
 
+- Panel view stepped through no panels on the last page of a comic.
+- `panels(index)` for a page not shown yet released that page's image, so
+  it failed to show when turned to.
 - Books read in parts check every `206` answer against its `Content-Range`
   and the bytes received: a short answer is completed by asking for the
   rest, and an answer for other bytes or another file size fails instead of
@@ -59,6 +62,14 @@ Chinese EPUB 3/EPUB 2, plain text, HTML), Wikibooks and Wikisource
 
 ### Added
 
+- Author-defined comic panels for panel view (#51): a `fumi-panels.json`
+  in a CBZ / CBR / CB7 (or among loose image files), `open(src, { panels })`
+  or `reader.panelData` lists each page's panels as rectangles in
+  fractions of the page, visited in the order listed, so overlapping,
+  diagonal and gutter-crossing compositions read as the author meant.
+  Invalid entries are ignored, and pages without valid ones keep
+  detection. `fumi-panel` events tell `source: "author" | "detected"`. A
+  fumi extension, documented in the README; not part of ComicInfo.xml.
 - `test/partial.mjs`: regression tests for reading in parts, resumed from
   the middle of a vertical Japanese EPUB, a right-to-left manga and a PDF,
   under short answers, cut bodies, dropped connections, 503s and wrong

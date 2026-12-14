@@ -7,6 +7,9 @@
 //!
 //! Pages are ordered naturally by path (`p2` before `p10`). Reading
 //! direction and per-page hints come from `ComicInfo.xml` when present.
+//! Author-defined panels for guided panel view come from a fumi sidecar,
+//! [`PANELS_FILE`], whose JSON the reader validates (see the reader's
+//! documentation of `panelData`).
 
 #![forbid(unsafe_code)]
 
@@ -74,7 +77,19 @@ pub struct Comic<D> {
     pub pages: Vec<Page>,
     /// Parsed `ComicInfo.xml`, or defaults.
     pub info: ComicInfo,
+    /// The text of the panel sidecar ([`PANELS_FILE`]), unparsed; `None`
+    /// without one or when it is not UTF-8 or larger than
+    /// [`PANELS_MAX_BYTES`].
+    pub panel_data: Option<String>,
 }
+
+/// File name of fumi's panel metadata sidecar: author-defined panel
+/// rectangles and reading order, as JSON. It is a fumi extension, not part
+/// of `ComicInfo.xml`.
+pub const PANELS_FILE: &str = "fumi-panels.json";
+
+/// Larger sidecars are ignored (about 10,000 pages of 30 panels).
+pub const PANELS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 /// How much of a page image is read first for its size: enough for the
 /// header of a PNG, GIF or WebP, or of a JPEG without large metadata.
@@ -108,6 +123,15 @@ impl<D: AsRef<[u8]>> Comic<D> {
             .and_then(|e| archive.read_entry(e).ok())
             .map(|b| info::parse(&String::from_utf8_lossy(&b)))
             .unwrap_or_default();
+        // Like ComicInfo.xml, read up front (and so loaded first in parts).
+        let panel_data = archive
+            .entries()
+            .iter()
+            .filter(|e| !e.is_dir() && e.name.rsplit('/').next() == Some(PANELS_FILE))
+            .min_by_key(|e| e.name.matches('/').count())
+            .filter(|e| e.uncompressed_size <= PANELS_MAX_BYTES)
+            .and_then(|e| archive.read_entry(e).ok())
+            .and_then(|b| String::from_utf8(b.into_owned()).ok());
 
         let mut names: Vec<&str> = archive
             .entries()
@@ -168,6 +192,7 @@ impl<D: AsRef<[u8]>> Comic<D> {
             archive,
             pages,
             info,
+            panel_data,
         })
     }
 

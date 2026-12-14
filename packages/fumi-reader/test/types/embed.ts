@@ -100,6 +100,10 @@ async function main(file: File) {
   reader.zoom = 2;
   reader.spreadShift = true;
   reader.panelView = reader.canPanelView;
+  reader.panelData = { fumiPanels: 1, pages: [{ page: 0, panels: [{ x: 0.5, y: 0, w: 0.5, h: 0.5 }] }, { path: "p2.png", panels: [] }] };
+  reader.panelData = null;
+  // @ts-expect-error a page is named by index or path, not both
+  reader.panelData = { fumiPanels: 1, pages: [{ page: 0, path: "p1.png", panels: [] }] };
   const thumb: string | null = await reader.thumbnail(0);
   void thumb;
   reader.pdfFonts = { gothic: "/fonts/ipaexg.ttf", mincho: "/fonts/ipaexm.ttf" };

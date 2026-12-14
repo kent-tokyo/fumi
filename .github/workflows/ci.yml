@@ -85,7 +85,7 @@ jobs:
           node-version: 22
       - name: Unit tests (JavaScript)
         working-directory: packages/fumi-reader
-        run: node --test test/speech.test.mjs test/epub-css.test.mjs
+        run: node --test test/speech.test.mjs test/epub-css.test.mjs test/panel-data.test.mjs
       - name: Build the web component
         run: packages/fumi-reader/scripts/build.sh
       - name: TypeScript embedding type-checks (TypeScript 5.9 and 7)
