@@ -462,6 +462,16 @@ impl Book {
         }
     }
 
+    /// A comic's author-defined panel sidecar (`fumi-panels.json`) as text,
+    /// unparsed; empty without one.
+    #[wasm_bindgen(getter, js_name = panelData)]
+    pub fn panel_data(&self) -> String {
+        match &self.inner {
+            Inner::Comic(c) => c.panel_data.clone().unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
     /// Page progression: `"ltr"` or `"rtl"`.
     #[wasm_bindgen(getter)]
     pub fn direction(&self) -> String {

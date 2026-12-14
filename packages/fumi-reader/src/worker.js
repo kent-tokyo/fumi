@@ -293,6 +293,9 @@ function metadata(b) {
     sizes: [...b.pageSizes()],
     // Relative section lengths, for whole-book progress.
     weights: [...b.sectionWeights()],
+    // A comic's fumi-panels.json, unparsed ("" without one); the reader
+    // takes it off the book.
+    panelData: b.panelData,
   };
 }
 

@@ -431,6 +431,23 @@ with zipfile.ZipFile(out / "panels.cbz", "w") as z:
     z.writestr("p2.png", paneled(300, 450, [(15, 15, 270, 205, (220, 200, 60)), (15, 235, 270, 200, (60, 200, 220))]))
     z.writestr("ComicInfo.xml", "<ComicInfo><Title>Panels</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>")
 
+# The same with author-defined panels (fumi-panels.json): page 1 has two
+# small panels over an illustration that crosses the gutter and overlaps
+# them, read top right, top left, then the illustration; page 2 has no
+# entry (detected); an invalid entry and an invalid panel are ignored.
+with zipfile.ZipFile(out / "panels-author.cbz", "w") as z:
+    z.writestr("p1.png", paneled(300, 450, [(165, 15, 120, 150, (200, 80, 80)), (15, 15, 120, 150, (80, 200, 80)), (60, 120, 225, 315, (80, 80, 200))]))
+    z.writestr("p2.png", paneled(300, 450, [(15, 15, 270, 205, (220, 200, 60)), (15, 235, 270, 200, (60, 200, 220))]))
+    z.writestr("ComicInfo.xml", "<ComicInfo><Title>Author panels</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>")
+    z.writestr("fumi-panels.json", json.dumps({"fumiPanels": 1, "pages": [
+        {"path": "p1.png", "panels": [
+            {"x": 0.55, "y": 0.0333, "w": 0.4, "h": 0.3333},
+            {"x": 0.05, "y": 0.0333, "w": 0.4, "h": 0.3333},
+            {"x": 0, "y": 0, "w": 0, "h": 1},
+            {"x": 0.2, "y": 0.2667, "w": 0.75, "h": 0.7}]},
+        {"page": 7, "panels": [{"x": 0, "y": 0, "w": 1, "h": 1}]},
+    ]}))
+
 # Free e-books as their sources distribute them: a Project Gutenberg plain
 # text (ISO-8859-1, hard-wrapped, with the licence header and footer), the
 # same zipped, a Chinese novel in GBK and one in Big5 (one paragraph per line),

@@ -40,6 +40,7 @@ import { Controls } from "./ui.js";
 import { stringsOf, translator } from "./i18n.js";
 import { langAt, voiceFor } from "./speech.js";
 import { epubCss } from "./epub-css.js";
+import { parsePanelData } from "./panel-data.js";
 
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -775,6 +776,12 @@ export class FumiReader extends HTMLElement {
   #panels = new Map();
   /** The panel shown in panel view, or -1 for the whole spread. */
   #panel = -1;
+  /** The book's own panel sidecar (fumi-panels.json), as text or null. */
+  #bookPanelData = /** @type {string | null} */ (null);
+  /** Panel metadata set with `panelData` or `open(…, { panels })`. */
+  #userPanelData = /** @type {unknown} */ (null);
+  /** Author-defined panels per page, validated, or null to detect them. */
+  #authorPanels = /** @type {Map<number, {x: number, y: number, w: number, h: number}[]> | null} */ (null);
   /** Active pointers on the spread, for drag and pinch. @type {Map<number, { x: number, y: number }>} */
   #pointers = new Map();
   #gesture = { zoom: 1, dist: 0, moved: false };
@@ -1475,7 +1482,8 @@ export class FumiReader extends HTMLElement {
    * comic from a list of image files (such as a folder picked with
    * `<input type="file" webkitdirectory>`).
    * @param {string | URL | Blob | ArrayBuffer | ArrayBufferView | FileList | File[]} source
-   * @param {{ format?: string, position?: any, partial?: boolean | "auto" }} [options] format: "epub" |
+   * @param {{ format?: string, position?: any, partial?: boolean | "auto", panels?: unknown }} [options] panels: author-defined
+   *   comic panels, as for `panelData` (default: the book's fumi-panels.json, if any); format: "epub" |
    *   "fb2" | "fb2-zip" | "mobi" | "docx" | "odt" | "rtf" | "aozora" | "aozora-zip" | "text" | "markdown" | "html" | "html-zip" | "comic" |
    *   "cbr" | "cb7" | "pdf" (default: detected from the contents and the file name); position: where to start (default: the
    *   saved position, else the beginning); partial: for a URL, read an EPUB or
@@ -1493,10 +1501,14 @@ export class FumiReader extends HTMLElement {
       this.#selRange = null;
       this.#panels = new Map();
       this.#panel = -1;
+      this.#bookPanelData = null;
+      this.#userPanelData = options.panels ?? null;
+      this.#authorPanels = null;
       this.hideFootnote();
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
         this.dataset.format = this.#book.format;
+        this.#takePanelData();
         const saved = await this.#loadSaved();
         await this.#startPaged(this.#position(options.position) ?? saved?.position);
         this.#named();
@@ -1519,6 +1531,7 @@ export class FumiReader extends HTMLElement {
       const name = typeof File !== "undefined" && source instanceof File ? source.name : "";
       if (bytes) this.#book = await this.#rpc.call("open", { bytes, format: options.format, name }, [bytes]);
       this.dataset.format = this.#book.format;
+      this.#takePanelData();
       const saved = await this.#loadSaved();
       const start = this.#position(options.position) ?? saved?.position;
       if (this.#book.fixedLayout) {
@@ -1558,11 +1571,14 @@ export class FumiReader extends HTMLElement {
 
   /** Turns to the next page (or the start of the next section). */
   async next() {
-    if (!this.#book || !this.#canTurn(1)) return;
+    if (!this.#book) return;
+    // Panel view steps through the panels of the last spread too.
+    if (!this.#canTurn(1) && !(this.#paged && this.panelView)) return;
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(1)) return this.#scrollStep(1);
     if (this.#strip) return this.#stripStep(1);
     if (await this.#panelStep(1)) return;
+    if (!this.#canTurn(1)) return;
     await this.#animate(1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread + 1);
       if (!this.#scrolled && this.#page + 1 < this.#pages) return this.#show(this.#page + 1);
@@ -1572,11 +1588,14 @@ export class FumiReader extends HTMLElement {
 
   /** Turns to the previous page (or the end of the previous section). */
   async prev() {
-    if (!this.#book || !this.#canTurn(-1)) return;
+    if (!this.#book) return;
+    // Panel view steps through the panels of the last spread too.
+    if (!this.#canTurn(-1) && !(this.#paged && this.panelView)) return;
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(-1)) return this.#scrollStep(-1);
     if (this.#strip) return this.#stripStep(-1);
     if (await this.#panelStep(-1)) return;
+    if (!this.#canTurn(-1)) return;
     await this.#animate(-1, async () => {
       if (this.#paged) return this.#renderSpread(this.#spread - 1);
       if (!this.#scrolled && this.#page > 0) return this.#show(this.#page - 1);
@@ -2384,6 +2403,42 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.toggleAttribute("panel-view", Boolean(on));
   }
 
+  /**
+   * Author-defined panels for panel view: fumi's panel metadata, as an
+   * object or JSON text (`{ "fumiPanels": 1, "pages": [{ "page": 0,
+   * "panels": [{ "x", "y", "w", "h" }…] }…] }`, see panel-data.js), or null.
+   * Listed panels are visited in their order instead of the detected ones;
+   * pages without valid entries keep detection. Setting it overrides the
+   * book's own `fumi-panels.json` until another book is opened; null goes
+   * back to the book's own. Reading it gives the data set, or null.
+   */
+  get panelData() {
+    return this.#userPanelData;
+  }
+
+  set panelData(data) {
+    this.#userPanelData = data ?? null;
+    this.#applyPanelData();
+  }
+
+  /** Takes the panel sidecar the worker read with the book. */
+  #takePanelData() {
+    const book = this.#book;
+    this.#bookPanelData = book?.panelData || null;
+    if (book) delete book.panelData;
+    this.#applyPanelData();
+  }
+
+  #applyPanelData() {
+    const paths = (this.#book?.sections ?? []).map((/** @type {{ path: string }} */ s) => s.path);
+    // Data the page set that is unusable gives way to the book's own.
+    const user = this.#userPanelData == null ? null : parsePanelData(this.#userPanelData, paths);
+    this.#authorPanels = user ?? (this.#bookPanelData == null ? null : parsePanelData(this.#bookPanelData, paths));
+    this.#panels = new Map();
+    if (this.#panel >= 0) this.#setZoom(1);
+    this.#panel = -1;
+  }
+
   /** Whether panel view applies to the book shown (image pages, not a strip). */
   get canPanelView() {
     return Boolean(this.#book && this.#paged && !this.#strip && (this.#files || this.#book.format === "comic"));
@@ -2391,11 +2446,14 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /**
    * The panels of page `index` in reading order, as fractions of the page
-   * ({ x, y, w, h }); empty when none were found. Detected from the image
+   * ({ x, y, w, h }); empty when none were found. The author's (see
+   * `panelData`) when given for the page, else detected from the image
    * along its gutters, then cached.
    * @param {number} index
    */
   async panels(index) {
+    const authored = this.#authorPanels?.get(index);
+    if (authored) return authored.map((r) => ({ ...r }));
     const known = this.#panels.get(index);
     if (known) return known;
     const img = /** @type {HTMLImageElement | null} */ ([...this.spreadBox.children].find((el) => el instanceof HTMLImageElement && el.dataset.index === String(index)) ?? null);
@@ -2415,7 +2473,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       ctx.drawImage(source, 0, 0, w, h);
       const rgba = ctx.getImageData(0, 0, w, h).data;
       found = await this.#rpc.call("panels", { rgba: rgba.buffer, width: w, height: h, rtl: this.direction === "rtl" }, [rgba.buffer]);
-      if (source !== img && source.src.startsWith("blob:")) URL.revokeObjectURL(source.src);
+      // The URL stays: it is the cached one the page is shown with later.
     } catch {
       found = [];
     }
@@ -2435,7 +2493,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const spread = this.#spread;
     /** @type {{ page: number, rect: {x: number, y: number, w: number, h: number} }[]} */
     const all = [];
-    for (const p of pages) for (const rect of await this.panels(p)) all.push({ page: p, rect });
+    for (const p of pages) for (const rect of await this.panels(p)) all.push({ page: p, rect, author: Boolean(this.#authorPanels?.has(p)) });
     if (spread !== this.#spread || !all.length) return false;
     const next = this.#panel + dir;
     if (next >= all.length || (this.#panel < 0 && dir < 0)) {
@@ -2450,7 +2508,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       const { page, rect } = all[next];
       this.#animateZoom(() => this.#zoomToPanel(page, rect));
     }
-    this.dispatchEvent(new CustomEvent("fumi-panel", { detail: { panel: this.#panel, count: all.length, page: next < 0 ? pages[0] : all[next].page } }));
+    this.dispatchEvent(new CustomEvent("fumi-panel", { detail: { panel: this.#panel, count: all.length, page: next < 0 ? pages[0] : all[next].page, source: next < 0 ? null : all[next].author ? "author" : "detected" } }));
     return true;
   }
 
@@ -3364,6 +3422,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     const name = (/** @type {File} */ f) => f.webkitRelativePath || f.name;
     const files = list.filter((f) => IMAGE_NAME.test(f.name) && !f.name.startsWith("."));
     if (!files.length) throw new Error("no images among the files");
+    const sidecar = list.find((f) => f.name === "fumi-panels.json");
     this.#rpc ??= new Rpc(createWorker());
     const rpc = this.#rpc;
     const names = /** @type {string[]} */ (await rpc.call("sort", { names: files.map(name) }));
@@ -3388,6 +3447,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       toc: [],
       slots: sizes.map((s) => (s && s.width > s.height ? 3 : 0)),
       sizes: sizes.flatMap((s) => (s ? [s.width, s.height] : [0, 0])),
+      panelData: sidecar && sidecar.size <= 8 * 1024 * 1024 ? await sidecar.text().catch(() => "") : "",
     };
   }
 

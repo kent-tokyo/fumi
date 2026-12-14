@@ -356,8 +356,44 @@ are shown whole.
   (`{ x, y, w, h }`), detected once and cached.
 - `canPanelView` says whether the open book has image pages. Panel view is
   off for PDF, EPUB and the scrolled strip.
-- `fumi-panel` fires on each step with `{ panel, count, page }`. `panel`
-  is -1 for the whole page.
+- `fumi-panel` fires on each step with `{ panel, count, page, source }`.
+  `panel` is -1 for the whole page; `source` is `"author"` or `"detected"`.
+
+### Author-defined panels
+
+A comic can give its panels and their reading order itself, for layouts
+detection cannot split (diagonal, overlapping or gutter-crossing panels):
+put a `fumi-panels.json` in the CBZ / CBR / CB7 (next to the images, or
+among loose image files opened together), or pass the same data as
+`open(src, { panels })` or `reader.panelData`. This is a fumi extension,
+not part of ComicInfo.xml.
+
+```json
+{
+  "fumiPanels": 1,
+  "pages": [
+    { "page": 0, "panels": [
+      { "x": 0.52, "y": 0.03, "w": 0.45, "h": 0.40 },
+      { "x": 0.03, "y": 0.03, "w": 0.46, "h": 0.40 },
+      { "x": 0.03, "y": 0.35, "w": 0.94, "h": 0.62 }
+    ] },
+    { "path": "p004.jpg", "panels": [] }
+  ]
+}
+```
+
+- `fumiPanels` is the version, 1. Other versions are ignored.
+- A page is named by `page` (zero-based, in reading order) or `path` (its
+  path in the archive; a bare file name when it is unique).
+- `panels` are visited in the order listed, whatever the page direction.
+  Each is a rectangle in fractions of the page image, from its top left
+  corner. `[]` shows the page whole.
+- Invalid entries (coordinates that are not finite numbers, sizes that are
+  not positive, rectangles outside the page, unknown pages, repeats) are
+  ignored. Pages without valid panels, and books without the file, keep
+  detection. At most 256 panels per page are read.
+- `reader.panelData` set by the page wins over the book's file until
+  another book is opened; `null` goes back to the book's file.
 
 ## OPDS catalogs
 
