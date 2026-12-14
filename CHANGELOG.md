@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.7] - 2026-12-14
+
 ### Changed
 
 - Search is more forgiving with CJK text: the vertical presentation forms of
@@ -430,7 +432,8 @@ First release of `fumi-reader` on npm, with everything below.
 - Links to a fragment of the same file (`href="#id"`) did nothing; they
   now go to the target ([#16]).
 
-[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.6...HEAD
+[Unreleased]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.7...HEAD
+[fumi-reader 0.1.7]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.6...fumi-reader-v0.1.7
 [fumi-reader 0.1.6]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.5...fumi-reader-v0.1.6
 [fumi-reader 0.1.5]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.4...fumi-reader-v0.1.5
 [fumi-reader 0.1.4]: https://github.com/kent-tokyo/fumi/compare/fumi-reader-v0.1.3...fumi-reader-v0.1.4
