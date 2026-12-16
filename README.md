@@ -1,5 +1,9 @@
 # fumi
 
+[![CI](https://github.com/kent-tokyo/fumi/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/fumi/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/kent-tokyo/fumi/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/fumi)
+[![npm](https://img.shields.io/npm/v/fumi-reader)](https://www.npmjs.com/package/fumi-reader)
+
 A fast, embeddable e-book and comic reader for every language, with
 **first-class CJK typography**.
 

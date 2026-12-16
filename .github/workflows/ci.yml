@@ -22,19 +22,34 @@ env:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # id-token: Codecov upload over OIDC, so no CODECOV_TOKEN secret is needed.
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
       # Fast failures first.
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
-      - run: cargo test --workspace
+      # Tests run once, instrumented, for the Codecov report. Doctests
+      # need nightly under llvm-cov, so they run separately.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+      - run: cargo test --workspace --doc
+      - uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          use_oidc: true
+          fail_ci_if_error: false
 
       - name: Build WASM modules
         run: cargo build -p fumi-wasm -p fumi-pdf-wasm -p fumi-archive-wasm -p fumi-convert-wasm -p fumi-text-wasm -p fumi-legacy-wasm --target wasm32-unknown-unknown --release
