@@ -42,7 +42,8 @@ import { STYLE, THEMES, MARGINS, typographyCss } from "./styles.js";
 import { findText, nodePath, nodeAt, cfiSteps, cfiSplit, cfiParse, cfiResolve, rangeText } from "./positions.js";
 import { glyphAt, spanRects, spanText, wordAt, GENERIC_PDF_FONT, SEPARATORS } from "./pdf-text.js";
 import { isNoteref, noteOf, sanitizeNote } from "./footnotes.js";
-import { langAt, voiceFor, speechSentences } from "./speech.js";
+import { ReadAloud } from "./read-aloud.js";
+import { Strip } from "./strip.js";
 import { epubCss } from "./epub-css.js";
 import { parsePanelData } from "./panel-data.js";
 
@@ -271,8 +272,6 @@ export class FumiReader extends HTMLElement {
   /** Where that tap was, in the frame's coordinates. */
   #tapPoint = { x: 0, y: 0 };
   #animating = false;
-  /** @type {{ stopped: boolean } | null} */
-  #speech = null;
 
   constructor() {
     super();
@@ -315,7 +314,7 @@ export class FumiReader extends HTMLElement {
       if (href) this.#follow(href);
     });
     this.stripBox = /** @type {HTMLElement} */ (root.querySelector(".strip"));
-    this.stripBox.addEventListener("scroll", () => this.#onStripScroll(), { passive: true });
+    this.stripBox.addEventListener("scroll", () => this.#strip.onScroll(), { passive: true });
     this.stripBox.addEventListener("click", (e) => {
       if (this.#pdfSel) return this.clearSelection();
       const r = this.getBoundingClientRect();
@@ -331,7 +330,7 @@ export class FumiReader extends HTMLElement {
     // on a phone the edges of the screen are where the thumb goes.
     this.addEventListener("click", (e) => {
       const t = e.composedPath()[0];
-      if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip || !this.#book) return;
+      if ((t !== this && t !== this.pageBox) || this.#paged || this.#strip.active || !this.#book) return;
       // WebKit can send the click of a tap already handled in the book's
       // frame (late, and to the element around it) instead.
       const f = this.iframe.getBoundingClientRect();
@@ -995,7 +994,7 @@ export class FumiReader extends HTMLElement {
     if (!this.#canTurn(1) && !(this.#paged && this.panelView)) return;
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(1)) return this.#scrollStep(1);
-    if (this.#strip) return this.#stripStep(1);
+    if (this.#strip.active) return this.#strip.step(1);
     if (await this.#panelStep(1)) return;
     if (!this.#canTurn(1)) return;
     await this.#animate(1, async () => {
@@ -1012,7 +1011,7 @@ export class FumiReader extends HTMLElement {
     if (!this.#canTurn(-1) && !(this.#paged && this.panelView)) return;
     this.stopSpeaking();
     if (this.#scrolled && !this.#paged && !this.#atEdge(-1)) return this.#scrollStep(-1);
-    if (this.#strip) return this.#stripStep(-1);
+    if (this.#strip.active) return this.#strip.step(-1);
     if (await this.#panelStep(-1)) return;
     if (!this.#canTurn(-1)) return;
     await this.#animate(-1, async () => {
@@ -1024,7 +1023,7 @@ export class FumiReader extends HTMLElement {
 
   /** @param {number} dir */
   #canTurn(dir) {
-    if (this.#strip) return !this.#stripAtEdge(dir);
+    if (this.#strip.active) return !this.#strip.atEdge(dir);
     if (this.#paged) return this.#spread + dir >= 0 && this.#spread + dir < this.#spreads.length;
     if (this.#scrolled && !this.#atEdge(dir)) return true;
     if (dir > 0 ? this.#page + 1 < this.#pages : this.#page > 0) return true;
@@ -1519,7 +1518,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #relayout() {
-    if (this.#strip) return;
+    if (this.#strip.active) return;
     if (this.#paged) {
       const mode = this.getAttribute("spread") || "auto";
       if (mode === "auto" && this.#wantsDouble() !== this.#double) this.#repaginate();
@@ -1639,7 +1638,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {WheelEvent} e */
   #onWheel(e) {
     if (this.#scrolled && !this.#paged && !e.ctrlKey) return this.#onScrollWheel(e);
-    if (this.#strip) return;
+    if (this.#strip.active) return;
     e.preventDefault();
     if (this.#paged && e.ctrlKey) {
       // Ctrl+wheel, and trackpad pinches, zoom at the pointer.
@@ -1739,7 +1738,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         break;
       case "ArrowDown":
       case "ArrowUp": {
-        if (this.#strip) {
+        if (this.#strip.active) {
           this.stripBox.scrollTop += e.key === "ArrowDown" ? 48 : -48;
           break;
         }
@@ -1860,7 +1859,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** Whether panel view applies to the book shown (image pages, not a strip). */
   get canPanelView() {
-    return Boolean(this.#book && this.#paged && !this.#strip && (this.#files || this.#book.format === "comic"));
+    return Boolean(this.#book && this.#paged && !this.#strip.active && (this.#files || this.#book.format === "comic"));
   }
 
   /**
@@ -1983,7 +1982,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    * @param {number} z @param {number} [clientX] @param {number} [clientY]
    */
   #setZoom(z, clientX, clientY) {
-    if (!this.#paged || this.#strip) return;
+    if (!this.#paged || this.#strip.active) return;
     const zoom = Math.min(5, Math.max(1, z));
     const r = this.getBoundingClientRect();
     // The point relative to the spread's centre, which the scale is about.
@@ -2093,8 +2092,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   async #computeSpreads() {
-    this.#setupStrip();
-    this.#double = !this.#strip && this.#wantsDouble();
+    this.#strip.setup();
+    this.#double = !this.#strip.active && this.#wantsDouble();
     const n = this.#book.sections.length;
     this.#spreads = this.#double
       ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: !this.#shift })
@@ -2115,7 +2114,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** Shows spread `index` (clamped). @param {number} index */
   async #renderSpread(index) {
     if (index < 0 || index >= this.#spreads.length) return;
-    if (this.#strip) return this.#stripGoTo(index);
+    if (this.#strip.active) return this.#strip.goTo(index);
     const token = ++this.#token;
     const pages = this.#spreads[index];
     const box = this.spreadBox;
@@ -2891,21 +2890,12 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#pdfSel = null;
     this.#textDrag = null;
     for (const el of [...this.spreadBox.children]) this.#dropPage(el);
-    this.#teardownStrip();
+    this.#strip.teardown();
   }
 
   // ---- Comics and PDF as one vertical strip (flow="scrolled") ----
 
-  /** @type {IntersectionObserver | null} */
-  #stripObserver = null;
-  /** Pages of the strip with an image or canvas, by index. @type {Set<number>} */
-  #stripLoaded = new Set();
-  #stripTimer = 0;
-  #stripToken = 0;
-
-  get #strip() {
-    return Boolean(this.#stripObserver);
-  }
+  #strip = this.#createStrip();
 
   /** Comics, image folders and PDF scroll as a strip; fixed-layout EPUB keeps pages. */
   #wantsStrip() {
@@ -2913,100 +2903,45 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return this.#paged && this.getAttribute("flow") === "scrolled" && (f === "comic" || f === "images" || f === "pdf");
   }
 
-  /** Builds or removes the strip to match the `flow` attribute. */
-  #setupStrip() {
-    if (this.#wantsStrip() === this.#strip) return;
-    if (this.#strip) return this.#teardownStrip();
-    this.#zoom = 1;
-    this.#applyZoom();
-    for (const el of [...this.spreadBox.children]) this.#dropPage(el);
-    const sizes = this.#book.sizes || [];
-    const box = this.stripBox;
-    box.replaceChildren(
-      ...this.#book.sections.map((/** @type {any} */ _, /** @type {number} */ i) => {
-        const el = document.createElement("div");
-        el.dataset.index = String(i);
-        const w = sizes[2 * i];
-        const h = sizes[2 * i + 1];
-        if (w > 0 && h > 0) el.style.setProperty("--r", String(w / h));
-        if (this.#book.format === "pdf") {
-          el.className = "pdf-page";
-          el.setAttribute("role", "img");
-          el.setAttribute("aria-label", `Page ${i + 1}`);
-        }
-        return el;
-      }),
-    );
-    this.#stripObserver = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) if (e.isIntersecting) this.#stripLoad(Number(/** @type {HTMLElement} */ (e.target).dataset.index));
+  #createStrip() {
+    const reader = this;
+    return new Strip({
+      get box() {
+        return reader.stripBox;
       },
-      { root: box, rootMargin: "150% 0px" },
-    );
-    for (const el of box.children) this.#stripObserver.observe(el);
-    this.toggleAttribute("data-strip", true);
-  }
-
-  #teardownStrip() {
-    this.#stripObserver?.disconnect();
-    this.#stripObserver = null;
-    ++this.#stripToken;
-    for (const i of this.#stripLoaded) this.#stripRelease(i);
-    this.#stripLoaded.clear();
-    this.stripBox.replaceChildren();
-    this.removeAttribute("data-strip");
-  }
-
-  /** Puts a page's image into the strip. @param {number} index */
-  async #stripLoad(index) {
-    if (this.#stripLoaded.has(index)) return;
-    const el = /** @type {HTMLElement | undefined} */ (this.stripBox.children[index]);
-    if (!el) return;
-    this.#stripLoaded.add(index);
-    const token = this.#stripToken;
-    try {
-      if (this.#book.format === "pdf") {
-        const scale = Math.min(3, globalThis.devicePixelRatio || 1);
-        const w = Math.max(1, Math.round(el.clientWidth * scale));
-        const h = Math.max(1, Math.round(el.clientHeight * scale)) + 1;
-        await this.#fontsFor(index);
-        const { width, height, bitmap, missing } = await this.#call("render", { index, width: w, height: h });
-        if (missing.length) this.#needFonts(missing);
-        if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return bitmap.close();
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        el.replaceChildren(canvas);
+      get book() {
+        return reader.#book;
+      },
+      get wanted() {
+        return reader.#wantsStrip();
+      },
+      get section() {
+        return reader.#section;
+      },
+      keep: KEEP,
+      clearSpread: () => {
+        this.#zoom = 1;
+        this.#applyZoom();
+        for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+      },
+      shown: (shown) => this.toggleAttribute("data-strip", shown),
+      fontsFor: (index) => this.#fontsFor(index),
+      render: (index, width, height) => this.#call("render", { index, width, height }),
+      needFonts: (families) => this.#needFonts(families),
+      addTextLayers: async (el) => {
         this.#wirePdfText(el);
         await this.#pdfLayers(el).catch(() => {});
         if (this.#search) await this.#pdfHits(el, this.#search.query);
-      } else {
-        const img = new Image();
-        img.alt = `Page ${index + 1}`;
-        img.draggable = false;
-        img.src = await this.#imageUrl(index);
-        if (token !== this.#stripToken || !this.#stripLoaded.has(index)) return;
-        el.replaceChildren(img);
-        if (!el.style.getPropertyValue("--r")) {
-          await img.decode().catch(() => {});
-          if (img.naturalWidth) el.style.setProperty("--r", String(img.naturalWidth / img.naturalHeight));
-        }
-      }
-    } catch (err) {
-      this.#stripLoaded.delete(index);
-      this.dispatchEvent(new CustomEvent("fumi-error", { detail: err }));
-    }
+      },
+      imageUrl: (index) => this.#imageUrl(index),
+      releaseUrls: (index, settled) => this.#releasePageUrls(index, settled),
+      located: (index) => this.#stripLocated(index),
+      failed: (err) => this.dispatchEvent(new CustomEvent("fumi-error", { detail: err })),
+    });
   }
 
-  /** Frees a page's image (its box keeps the page's size). @param {number} index */
-  #stripRelease(index) {
-    const el = this.stripBox.children[index];
-    const img = el?.querySelector("img");
-    el?.replaceChildren();
-    // Revoke only once a still-loading image is done with its URL.
-    const settled = img && !img.complete ? img.decode().catch(() => {}) : Promise.resolve();
+  /** @param {number} index @param {Promise<unknown>} settled when the page's image is done with its URL */
+  #releasePageUrls(index, settled) {
     const url = this.#fileUrls.get(index);
     if (url) {
       this.#fileUrls.delete(index);
@@ -3020,42 +2955,6 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     }
   }
 
-  /** The first page whose bottom is below the top of the strip. */
-  #stripTop() {
-    const top = this.stripBox.getBoundingClientRect().top + 1;
-    const kids = /** @type {HTMLElement[]} */ ([...this.stripBox.children]);
-    // Pages are stacked in order: binary search for the first one still on screen.
-    let lo = 0;
-    let hi = kids.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (kids[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  }
-
-  #onStripScroll() {
-    clearTimeout(this.#stripTimer);
-    this.#stripTimer = window.setTimeout(() => {
-      if (!this.#strip) return;
-      const index = this.#stripTop();
-      // Release pages far from the screen; the observer loads them again.
-      for (const i of [...this.#stripLoaded]) {
-        if (Math.abs(i - index) > 2 * KEEP + 2) {
-          this.#stripLoaded.delete(i);
-          this.#stripRelease(i);
-          const el = this.stripBox.children[i];
-          if (el) {
-            this.#stripObserver?.unobserve(el);
-            this.#stripObserver?.observe(el);
-          }
-        }
-      }
-      if (index !== this.#section) this.#stripLocated(index);
-    }, 120);
-  }
-
   /** @param {number} index */
   #stripLocated(index) {
     this.#section = index;
@@ -3063,28 +2962,6 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.status.textContent = `${index + 1} / ${this.#book.sections.length}`;
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
     this.#scheduleSave();
-  }
-
-  /** Scrolls the strip to the top of a page. @param {number} index */
-  #stripGoTo(index) {
-    const el = /** @type {HTMLElement | undefined} */ (this.stripBox.children[index]);
-    if (!el) return;
-    this.stripBox.scrollTop = el.offsetTop;
-    this.#stripLocated(index);
-  }
-
-  /** Whether the strip is scrolled to its start (-1) or end (1). @param {number} dir */
-  #stripAtEdge(dir) {
-    const b = this.stripBox;
-    return dir > 0 ? b.scrollTop >= b.scrollHeight - b.clientHeight - 2 : b.scrollTop <= 2;
-  }
-
-  /** Scrolls the strip by about a screen. @param {number} dir */
-  #stripStep(dir) {
-    const b = this.stripBox;
-    b.scrollTop += dir * Math.max(1, b.clientHeight - Math.min(48, Math.round(b.clientHeight * 0.08)));
-    const index = this.#stripTop();
-    if (index !== this.#section) this.#stripLocated(index);
   }
 
   /**
@@ -3111,23 +2988,54 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   // ---- Read aloud ----
 
+  #readAloud = this.#createReadAloud();
+
+  #createReadAloud() {
+    const reader = this;
+    return new ReadAloud({
+      get book() {
+        return reader.#book;
+      },
+      get paged() {
+        return reader.#paged;
+      },
+      get iframe() {
+        return reader.iframe;
+      },
+      get section() {
+        return reader.#section;
+      },
+      get page() {
+        return reader.#page;
+      },
+      captureAnchor: () => this.#captureAnchor(),
+      pageOfRect: (rect) => this.#pageOfRect(rect),
+      show: (page) => this.#show(page),
+      nextSection: () => this.#step(this.#section, 1),
+      render: (section) => this.#render(section, 0),
+      overlay: (section) => this.#call("overlay", { index: section }),
+      resourceUrl: (path) => this.#resourceUrl("", path),
+      rateAttribute: () => this.getAttribute("speech-rate"),
+      changed: (speaking) => this.dispatchEvent(new CustomEvent("fumi-speech", { detail: { speaking } })),
+    });
+  }
+
   /**
    * Whether read-aloud is available for the open book: reflowable text, with
    * the book's own narration (EPUB Media Overlays) or speech synthesis.
    */
   get canSpeak() {
-    if (!this.#book || this.#paged) return false;
-    return typeof speechSynthesis !== "undefined" || this.#book.sections.some((/** @type {any} */ s) => s.narrated);
+    return this.#readAloud.canSpeak;
   }
 
   /** Whether the book has its own narration (EPUB Media Overlays). */
   get narrated() {
-    return Boolean(this.#book?.sections.some((/** @type {any} */ s) => s.narrated));
+    return this.#readAloud.narrated;
   }
 
   /** Whether the book is being read aloud. */
   get speaking() {
-    return Boolean(this.#speech && !this.#speech.stopped);
+    return this.#readAloud.speaking;
   }
 
   /**
@@ -3139,177 +3047,13 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    * and rare kanji are pronounced as the book intends. Stops at the end of
    * the book, on stopSpeaking(), or when the reader turns pages by hand.
    */
-  async speak() {
-    if (!this.canSpeak || this.speaking) return;
-    const speech = { stopped: false };
-    this.#speech = speech;
-    this.#speechEvent();
-    let anchor = this.#captureAnchor();
-    try {
-      book: for (;;) {
-        const doc = this.iframe.contentDocument;
-        if (!doc) break;
-        const section = this.#section;
-        if (this.#book.sections[section]?.narrated) {
-          if ((await this.#narrate(doc, section, anchor, speech)) === "moved") {
-            anchor = this.#captureAnchor();
-            continue book;
-          }
-        } else if (typeof speechSynthesis !== "undefined") {
-          // Chrome loads its voice list on first request.
-          speechSynthesis.getVoices();
-          for (const sentence of speechSentences(doc, anchor)) {
-            if (speech.stopped) return;
-            // Re-laid out (settings changed, or a new section): pick up from here.
-            if (this.iframe.contentDocument !== doc || this.#section !== section) {
-              anchor = this.#captureAnchor();
-              continue book;
-            }
-            this.#speechHighlight(doc, sentence.range);
-            const r = sentence.range.getClientRects()[0];
-            if (r) {
-              const page = this.#pageOfRect(r);
-              if (page !== this.#page) this.#show(page);
-            }
-            const book = this.#book?.language && this.#book.language !== "und" ? this.#book.language : "";
-            await this.#say(sentence.text, langAt(sentence.range.startContainer, book));
-          }
-        }
-        if (speech.stopped) return;
-        const s = this.#step(this.#section, 1);
-        if (s < 0) break;
-        await this.#render(s, 0);
-        anchor = null;
-      }
-    } finally {
-      if (this.#speech === speech) {
-        speech.stopped = true;
-        this.#speech = null;
-        this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-speech");
-        this.#speechEvent();
-      }
-    }
+  speak() {
+    return this.#readAloud.speak();
   }
 
   /** Stops reading aloud. */
   stopSpeaking() {
-    if (!this.#speech) return;
-    this.#speech.stopped = true;
-    this.#audio?.pause();
-    if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-  }
-
-  /** Plays narration. @type {HTMLAudioElement | null} */
-  #audio = null;
-
-  /**
-   * Plays the Media Overlay of the shown section from `anchor`, highlighting
-   * each narrated element and turning pages to it. Returns "moved" when the
-   * section was re-laid out or changed meanwhile.
-   * @param {Document} doc @param {number} section
-   * @param {{ node: Node } | null} anchor @param {{ stopped: boolean }} speech
-   */
-  async #narrate(doc, section, anchor, speech) {
-    /** Times in milliseconds. @type {{ text: string, audio: string, begin: number, end: number | null }[]} */
-    const clips = await this.#call("overlay", { index: section });
-    const path = this.#book.sections[section].path;
-    const items = clips
-      .map((c) => {
-        const hash = c.text.indexOf("#");
-        const id = hash >= 0 ? decodeURIComponent(c.text.slice(hash + 1)) : "";
-        const el = hash >= 0 && c.text.slice(0, hash) === path && id ? doc.getElementById(id) : null;
-        return { ...c, el };
-      })
-      .filter((c) => c.el);
-    let i = 0;
-    if (anchor) {
-      // The first fragment at or after the top of the page.
-      i = items.findIndex((c) => {
-        const el = /** @type {Element} */ (c.el);
-        return el.contains(anchor.node) || Boolean(anchor.node.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-      });
-      if (i < 0) i = items.length;
-    }
-    const audio = (this.#audio ??= new Audio());
-    try {
-      for (; i < items.length; i++) {
-        if (speech.stopped) return "stopped";
-        if (this.iframe.contentDocument !== doc || this.#section !== section) return "moved";
-        const c = items[i];
-        const el = /** @type {Element} */ (c.el);
-        const range = doc.createRange();
-        range.selectNodeContents(el);
-        this.#speechHighlight(doc, range);
-        const r = el.getClientRects()[0];
-        if (r) {
-          const page = this.#pageOfRect(r);
-          if (page !== this.#page) this.#show(page);
-        }
-        await this.#playClip(audio, c, speech);
-      }
-    } finally {
-      audio.pause();
-    }
-    return "done";
-  }
-
-  /**
-   * Plays one clip; resolves at its end, or when stopped. Clips that follow
-   * on in the same file play on without a seek.
-   * @param {HTMLAudioElement} audio
-   * @param {{ audio: string, begin: number, end: number | null }} clip
-   * @param {{ stopped: boolean }} speech
-   */
-  async #playClip(audio, clip, speech) {
-    const url = await this.#resourceUrl("", clip.audio);
-    if (!url || speech.stopped) return;
-    if (audio.src !== url) audio.src = url;
-    const rate = parseFloat(this.getAttribute("speech-rate") || "1");
-    audio.playbackRate = Number.isFinite(rate) ? Math.min(4, Math.max(0.3, rate)) : 1;
-    const begin = clip.begin / 1000;
-    const end = clip.end === null ? null : clip.end / 1000;
-    if (audio.paused || Math.abs(audio.currentTime - begin) > 0.3) audio.currentTime = begin;
-    // Playback refused (no user gesture, say): stop rather than race on.
-    if (audio.paused && !(await audio.play().then(() => true, () => false))) speech.stopped = true;
-    await new Promise((resolve) => {
-      const done = () => speech.stopped || audio.ended || audio.error || audio.paused || (end !== null && audio.currentTime >= end - 0.02);
-      const timer = setInterval(() => {
-        if (!done()) return;
-        clearInterval(timer);
-        resolve(undefined);
-      }, 25);
-    });
-  }
-
-  #speechEvent() {
-    this.dispatchEvent(new CustomEvent("fumi-speech", { detail: { speaking: this.speaking } }));
-  }
-
-  /** @param {Document} doc @param {Range} range */
-  #speechHighlight(doc, range) {
-    const win = /** @type {any} */ (doc.defaultView);
-    if (win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set("fumi-speech", new win.Highlight(range));
-  }
-
-  /**
-   * Speaks one sentence in `lang` (BCP 47), with the voice that best fits
-   * it; resolves when it ends or is cancelled.
-   * @param {string} text @param {string} lang
-   */
-  #say(text, lang) {
-    return new Promise((resolve) => {
-      const u = new SpeechSynthesisUtterance(text);
-      if (lang) {
-        u.lang = lang;
-        const voice = voiceFor(speechSynthesis.getVoices(), lang);
-        if (voice) u.voice = /** @type {SpeechSynthesisVoice} */ (voice);
-      }
-      const rate = parseFloat(this.getAttribute("speech-rate") || "1");
-      u.rate = Number.isFinite(rate) ? Math.min(4, Math.max(0.3, rate)) : 1;
-      u.onend = () => resolve(undefined);
-      u.onerror = () => resolve(undefined);
-      speechSynthesis.speak(u);
-    });
+    this.#readAloud.stop();
   }
 
   // ---- Positions and bookmarks ----
