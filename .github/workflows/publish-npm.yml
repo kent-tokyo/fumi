@@ -53,7 +53,7 @@ jobs:
         working-directory: packages/fumi-reader
         run: |
           npm pack --dry-run 2>&1 | tee pack.txt
-          for f in fumi-reader.js fumi-catalog.js worker.js \
+          for f in fumi-reader.js fumi-catalog.js worker.js range.js decode.js \
                    wasm/fumi_wasm_bg.wasm wasm/fumi_pdf_wasm_bg.wasm \
                    wasm/fumi_archive_wasm_bg.wasm wasm/fumi_convert_wasm_bg.wasm \
                    wasm/fumi_text_wasm_bg.wasm wasm/fumi_legacy_wasm_bg.wasm; do
