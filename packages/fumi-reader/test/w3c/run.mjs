@@ -10,11 +10,11 @@
 //   Writes test/w3c/results/<engine>.json. Fails when a test that
 //   expected.json records as passing in this engine no longer passes;
 //   --update records the results as the new expectations instead.
-import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { serve } from "../server.mjs";
 
 const require = createRequire(import.meta.url);
 const playwright = require("playwright");
@@ -26,19 +26,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = path.resolve(here, "../..");
 const books = path.join(pkg, "test/fixtures/w3c-suite");
 
-const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip" };
-const server = http.createServer(async (req, res) => {
-  const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
-  try {
-    const body = await fs.readFile(file);
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-    res.end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((r) => server.listen(0, r));
-const base = `http://127.0.0.1:${server.address().port}`;
+const { server, base } = await serve(pkg);
 
 const browser = await playwright[engine].launch();
 // Books must never reach the network (some tests link to w3.org).

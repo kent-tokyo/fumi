@@ -3,30 +3,18 @@
 // test/fixtures/w3c/ and named after the tests they follow. The expected
 // results are fixed here and checked in every engine.
 // Usage: node test/epub-tests.mjs [chromium|webkit|firefox]
-import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { serve } from "./server.mjs";
 
 const require = createRequire(import.meta.url);
 const playwright = require("playwright");
 const engine = process.argv[2] || "chromium";
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip" };
-const server = http.createServer(async (req, res) => {
-  const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
-  try {
-    const body = await fs.readFile(file);
-    res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-    res.end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((r) => server.listen(0, r));
-const base = `http://127.0.0.1:${server.address().port}`;
+const { server, base } = await serve(pkg);
 
 const browser = await playwright[engine].launch();
 const page = await browser.newPage({ viewport: { width: 900, height: 640 } });

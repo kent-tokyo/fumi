@@ -1,41 +1,19 @@
 // End-to-end check in a real browser (Chromium via Playwright).
 // Usage: node test/e2e.mjs [screenshot-dir]
-import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { serve } from "./server.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const pkg = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const shots = process.argv[2];
 
-const TYPES = { ".cbz": "application/zip", ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".zip": "application/zip", ".txt": "text/plain", ".pdf": "application/pdf", ".ttf": "font/ttf", ".xml": "application/atom+xml", ".json": "application/opds+json" };
 // Range requests, logged per file, for books read in parts.
 const ranges = [];
-const server = http.createServer(async (req, res) => {
-  const file = path.join(pkg, decodeURIComponent(new URL(req.url, "http://x").pathname));
-  try {
-    const body = await fs.readFile(file);
-    const type = TYPES[path.extname(file)] || "application/octet-stream";
-    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
-    if (m && !req.url.includes("norange")) {
-      const a = Number(m[1]);
-      const b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
-      ranges.push({ file: path.basename(file), a, b });
-      res.writeHead(206, { "content-type": type, "content-range": `bytes ${a}-${b}/${body.length}` });
-      res.end(body.subarray(a, b + 1));
-      return;
-    }
-    res.writeHead(200, { "content-type": type });
-    res.end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((r) => server.listen(0, r));
-const base = `http://127.0.0.1:${server.address().port}`;
+const { server, base } = await serve(pkg, { onRange: (r) => ranges.push(r) });
 
 const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport: { width: 900, height: 640 } });
