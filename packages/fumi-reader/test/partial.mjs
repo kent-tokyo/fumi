@@ -16,11 +16,11 @@
 //
 // Usage: node test/partial.mjs [--latency 20], after scripts/build.sh and
 // test/make_fixtures.py.
-import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { listen, rangeOf, typeOf } from "./server.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -28,7 +28,6 @@ const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const LATENCY = Number(args[args.indexOf("--latency") + 1] || 20);
 
-const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".cbz": "application/zip", ".pdf": "application/pdf" };
 const fixtures = path.join(pkg, "test/fixtures");
 
 /** The fault the server plays: see FAULTS. */
@@ -50,7 +49,7 @@ const FAULTS = {
   busy: "every third request 503",
 };
 
-const server = http.createServer(async (req, res) => {
+const { server, base } = await listen(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const file = path.join(pkg, decodeURIComponent(url.pathname));
   if (!file.startsWith(pkg)) return res.writeHead(403).end();
@@ -61,17 +60,17 @@ const server = http.createServer(async (req, res) => {
   } catch {
     return res.writeHead(404).end();
   }
-  const type = TYPES[path.extname(file)] || "application/octet-stream";
+  const type = typeOf(file);
   const headers = { "content-type": type, "accept-ranges": "bytes", "cache-control": isBook ? "no-store" : "max-age=3600" };
-  const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
-  if (!isBook || !m) {
+  const range = rangeOf(req, body.length);
+  if (!isBook || !range) {
     res.writeHead(200, headers);
     return res.end(body);
   }
   if (LATENCY) await new Promise((r) => setTimeout(r, LATENCY));
   const k = ++n;
-  const a = Number(m[1]);
-  let b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+  const a = range[0];
+  let b = range[1];
   const entry = { a, b, status: 206, sent: 0, t: performance.now() };
   log.push(entry);
   // Faults that need a retry hit every third request, but not the first
@@ -100,8 +99,6 @@ const server = http.createServer(async (req, res) => {
   entry.sent = part.length;
   res.end(part);
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const base = `http://127.0.0.1:${server.address().port}`;
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 960, height: 720 } });

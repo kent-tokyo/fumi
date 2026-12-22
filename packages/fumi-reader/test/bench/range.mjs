@@ -21,12 +21,12 @@
 //   (the page and its workers, WASM included) during an open, sampled every
 //   5 ms from /proc (Linux only), as the median over the runs; "+" is the
 //   growth over the reader before open().
-import http from "node:http";
 import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { listen, rangeOf, typeOf } from "../server.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -53,7 +53,6 @@ const BOOKS = [
   { file: "horizontal-en.epub", label: "EPUB, horizontal English", middle: 60 },
 ].filter((b) => !ONLY || b.file.includes(ONLY));
 
-const TYPES = { ".js": "text/javascript", ".wasm": "application/wasm", ".html": "text/html", ".epub": "application/epub+zip", ".cbz": "application/zip", ".pdf": "application/pdf" };
 const large = path.join(pkg, "test/fixtures/large");
 const sizes = Object.fromEntries(await Promise.all(BOOKS.map(async (b) => [b.file, (await fs.stat(path.join(large, b.file))).size])));
 const cache = new Map();
@@ -61,7 +60,7 @@ const cache = new Map();
 // Bytes and requests of the book being measured.
 let sent = 0;
 let requests = 0;
-const server = http.createServer(async (req, res) => {
+const { server, base } = await listen(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const file = path.join(pkg, decodeURIComponent(url.pathname));
   if (!file.startsWith(pkg)) return res.writeHead(403).end();
@@ -72,14 +71,13 @@ const server = http.createServer(async (req, res) => {
       body = await fs.readFile(file);
       if (isBook) cache.set(file, body);
     }
-    const type = TYPES[path.extname(file)] || "application/octet-stream";
+    const type = typeOf(file);
     const headers = { "content-type": type, "accept-ranges": "bytes", "cache-control": isBook ? "no-store" : "max-age=3600" };
     if (isBook && LATENCY) await new Promise((r) => setTimeout(r, LATENCY));
-    const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+    const range = rangeOf(req, body.length);
     let part = body;
-    if (m) {
-      const a = Number(m[1]);
-      const b = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+    if (range) {
+      const [a, b] = range;
       part = body.subarray(a, b + 1);
       res.writeHead(206, { ...headers, "content-range": `bytes ${a}-${b}/${body.length}` });
     } else {
@@ -94,8 +92,6 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404).end();
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const base = `http://127.0.0.1:${server.address().port}`;
 
 // Resident memory of the browser's renderer processes (Linux).
 const browserServer = await chromium.launchServer();
