@@ -542,6 +542,7 @@ version = "0.0.1"
 dependencies = [
  "criterion",
  "miniz_oxide",
+ "quick-xml",
 ]
 
 [[package]]
@@ -599,7 +600,6 @@ dependencies = [
  "fumi-core",
  "fumi-epub",
  "fumi-text",
- "quick-xml",
 ]
 
 [[package]]
@@ -614,6 +614,7 @@ dependencies = [
 name = "fumi-pdf-wasm"
 version = "0.0.1"
 dependencies = [
+ "fumi-core",
  "fumi-pdf",
  "wasm-bindgen",
 ]

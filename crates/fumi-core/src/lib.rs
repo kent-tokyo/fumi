@@ -1,19 +1,23 @@
 //! Core types shared by every fumi crate.
 //!
-//! This crate has a single pure-Rust dependency (`miniz_oxide`) and never touches the DOM or a GUI, so it
+//! This crate has a single pure-Rust dependency (`miniz_oxide`, plus `quick-xml`
+//! with the `xml-tree` feature) and never touches the DOM or a GUI, so it
 //! builds for native targets and `wasm32-unknown-unknown` alike.
 
 #![forbid(unsafe_code)]
 
 mod compat_ideographs;
+pub mod epub;
 mod fingerprint;
 pub mod gutenberg;
 pub mod heading;
 pub mod image;
+pub mod json;
 mod natural;
 pub mod panels;
 pub mod search;
 mod spread;
+pub mod xml;
 pub mod zip;
 
 pub use fingerprint::{fingerprint, fingerprint_hex};

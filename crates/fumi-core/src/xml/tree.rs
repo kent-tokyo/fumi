@@ -5,19 +5,27 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 #[derive(Debug, Default)]
-pub(crate) struct Element {
+/// An element with its attributes and children.
+pub struct Element {
+    /// Local name.
     pub name: String,
+    /// Attributes by local name.
     pub attrs: Vec<(String, String)>,
+    /// Elements and text, in document order.
     pub children: Vec<Node>,
 }
 
 #[derive(Debug)]
-pub(crate) enum Node {
+/// A child of an element.
+pub enum Node {
+    /// An element.
     Element(Element),
+    /// A run of text.
     Text(String),
 }
 
 impl Element {
+    /// The value of an attribute.
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
@@ -25,6 +33,7 @@ impl Element {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The first child element named `name`.
     pub fn child(&self, name: &str) -> Option<&Element> {
         self.children.iter().find_map(|n| match n {
             Node::Element(e) if e.name == name => Some(e),
@@ -66,7 +75,7 @@ fn push_text(stack: &mut [Element], text: &str) {
 }
 
 /// Parses a document and returns its root element.
-pub(crate) fn parse(xml: &str) -> Result<Element, String> {
+pub fn parse(xml: &str) -> Result<Element, String> {
     let mut r = Reader::from_str(xml);
     r.config_mut().check_end_names = false;
     let mut stack: Vec<Element> = Vec::new();
@@ -127,6 +136,11 @@ pub(crate) fn parse(xml: &str) -> Result<Element, String> {
 }
 
 impl Element {
+    /// The child elements named `name`.
+    pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
+        self.elements().filter(move |e| e.name == name)
+    }
+
     /// All text below the element, in document order.
     pub fn text(&self) -> String {
         let mut out = String::new();

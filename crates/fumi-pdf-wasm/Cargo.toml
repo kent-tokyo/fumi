@@ -19,5 +19,6 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+fumi-core.workspace = true
 fumi-pdf = { path = "../fumi-pdf", version = "0.0.1" }
 wasm-bindgen = "0.2"
