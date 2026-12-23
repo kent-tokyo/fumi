@@ -72,8 +72,8 @@ pub(crate) fn read<'a>(
         .as_chunks::<4>()
         .0
         .to_vec();
-    let cncx: Vec<&[u8]> = (0..ncncx)
-        .filter_map(|i| records.get(at + 1 + count + i).copied())
+    let cncx: Vec<&[u8]> = (0..ncncx.min(records.len()))
+        .filter_map(|i| records.get((at + 1 + i).saturating_add(count)).copied())
         .collect();
 
     let mut entries = Vec::new();
@@ -82,7 +82,7 @@ pub(crate) fn read<'a>(
             continue;
         }
         let idxt = be32(rec, 20) as usize;
-        let n = be32(rec, 24) as usize;
+        let n = (be32(rec, 24) as usize).min(rec.len() / 2);
         let mut starts: Vec<usize> = (0..n).map(|j| be16(rec, idxt + 4 + 2 * j)).collect();
         starts.push(idxt);
         for w in starts.windows(2) {

@@ -65,23 +65,40 @@ pub(crate) fn write(meta: &Metadata, book: &Book, res: &[Resource]) -> Vec<u8> {
     })
 }
 
+const MAX_DEPTH: usize = 32;
+
 /// Builds a nested contents tree from entries with optional parent indices.
 pub(crate) fn tree(items: Vec<(Option<usize>, TocItem)>) -> Vec<TocItem> {
     let n = items.len();
-    let parents: Vec<Option<usize>> = items
-        .iter()
-        .enumerate()
-        .map(|(i, (p, _))| p.filter(|&p| p < n && p != i))
-        .collect();
+    // Parents come before their children. Levels beyond MAX_DEPTH become
+    // siblings, so that walking the tree cannot overflow the stack.
+    let mut parents: Vec<Option<usize>> = Vec::with_capacity(n);
+    let mut depth: Vec<usize> = Vec::with_capacity(n);
+    for (i, (p, _)) in items.iter().enumerate() {
+        let mut p = p.filter(|&p| p < i);
+        if let Some(q) = p
+            && depth[q] >= MAX_DEPTH
+        {
+            p = parents[q];
+        }
+        depth.push(p.map_or(0, |p| depth[p] + 1));
+        parents.push(p);
+    }
     let mut slots: Vec<Option<TocItem>> = items.into_iter().map(|(_, t)| Some(t)).collect();
-    // Children come after their parents: attach from the end backwards.
+    // Children come after their parents: attach from the end backwards, and
+    // put each item's children in order once they are all there.
     for i in (0..n).rev() {
-        if let Some(p) = parents[i].filter(|&p| p < i)
-            && let Some(child) = slots[i].take()
+        if let Some(p) = parents[i]
+            && let Some(mut child) = slots[i].take()
             && let Some(parent) = slots[p].as_mut()
         {
-            parent.children.insert(0, child);
+            child.children.reverse();
+            parent.children.push(child);
         }
     }
-    slots.into_iter().flatten().collect()
+    let mut roots: Vec<TocItem> = slots.into_iter().flatten().collect();
+    for root in &mut roots {
+        root.children.reverse();
+    }
+    roots
 }

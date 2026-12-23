@@ -392,3 +392,24 @@ fn chm_book() {
     );
     assert!(!names.iter().any(|n| n.ends_with(".hhc")));
 }
+
+#[test]
+fn damaged_tables_are_errors() {
+    // A CHM whose directory offset overflows.
+    let mut chm = vec![0u8; 0x60];
+    chm[..4].copy_from_slice(b"ITSF");
+    chm[8] = 0x60;
+    chm[0x48..0x50].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(chm_to_epub(&chm, &|_, _| String::new()).is_err());
+
+    // Palm records that are out of order would repeat the text.
+    let mut book = pdb(
+        "x",
+        b"TEXtREAd",
+        &[vec![0; 16], vec![b'a'; 4], vec![b'b'; 4]],
+    );
+    let second = book[78 + 8..78 + 12].to_vec();
+    book[78 + 16..78 + 20].copy_from_slice(&second);
+    book[78 + 8..78 + 12].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert!(pdb_text(&book).is_err());
+}

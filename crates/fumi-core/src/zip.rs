@@ -440,10 +440,18 @@ fn parse_central_directory(data: &[u8]) -> Result<Directory, ZipError> {
     Ok((entries, by_name, (start, data.len())))
 }
 
+/// The largest entry read into memory.
+const MAX_ENTRY: usize = 512 << 20;
+
 fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>, ZipError> {
     use miniz_oxide::inflate::TINFLStatus;
     use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
 
+    // Deflate expands at most 1032 times, so a larger size is a lie that would
+    // only allocate.
+    if size > MAX_ENTRY || size > input.len().saturating_mul(1032).saturating_add(1024) {
+        return Err(ZipError::Inflate);
+    }
     let mut out = vec![0u8; size];
     let mut state = DecompressorOxide::new();
     let flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
@@ -643,6 +651,12 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impossible_sizes_are_not_allocated() {
+        assert!(inflate(&[3, 0], usize::MAX).is_err());
+        assert!(inflate(&[3, 0], 1 << 28).is_err());
+    }
 
     #[test]
     fn stored_entries_are_borrowed() {

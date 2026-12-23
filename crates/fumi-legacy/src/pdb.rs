@@ -1,7 +1,7 @@
 //! PalmDOC (`TEXtREAd`) and zTXT (Weasel Reader, `zTXTGPlm`) books: plain
 //! text in a Palm database.
 
-use crate::{Error, be16, be32};
+use crate::{Error, MAX_BYTES, be16, be32};
 
 /// The type and creator of a Palm database.
 fn kind(bytes: &[u8]) -> Option<&[u8]> {
@@ -52,6 +52,9 @@ fn records(bytes: &[u8]) -> Result<Vec<&[u8]>, Error> {
                 .ok_or(Error::Malformed("record outside the file"))?,
         );
     }
+    if offsets.windows(2).any(|w| w[1] < w[0]) {
+        return Err(Error::Malformed("record list"));
+    }
     if out.is_empty() {
         return Err(Error::Malformed("no records"));
     }
@@ -74,7 +77,8 @@ pub fn pdb_text(bytes: &[u8]) -> Result<Vec<u8>, Error> {
             for r in recs.iter().skip(1).take(count) {
                 stream.extend_from_slice(r);
             }
-            let mut out = miniz_oxide::inflate::decompress_to_vec_zlib(&stream)
+            let limit = size.min(MAX_BYTES);
+            let mut out = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&stream, limit)
                 .or_else(|e| {
                     if e.output.is_empty() {
                         Err(())
@@ -95,6 +99,9 @@ pub fn pdb_text(bytes: &[u8]) -> Result<Vec<u8>, Error> {
                     2 => out.extend(fumi_mobi::palmdoc_decompress(r)),
                     1 => out.extend_from_slice(r),
                     _ => return Err(Error::Malformed("unknown PalmDOC compression")),
+                }
+                if out.len() > MAX_BYTES {
+                    return Err(Error::Malformed("the text is too large"));
                 }
             }
             Ok(out)

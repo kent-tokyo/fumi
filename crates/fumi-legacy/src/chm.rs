@@ -5,11 +5,14 @@
 //! images and styles between them still resolve; the reading order and the
 //! contents come from the `.hhc` file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use fumi_text::{Package, Resource, Section, guess_language, html_charset};
 
-use crate::{Error, le16, le32, le64};
+use crate::{Error, MAX_BYTES, le16, le32, le64};
+
+/// More directory entries than any real help file has.
+const MAX_ENTRIES: usize = 100_000;
 
 /// Whether a file is CHM.
 #[must_use]
@@ -44,9 +47,9 @@ fn directory(bytes: &[u8]) -> Result<(Vec<(String, Entry)>, usize), Error> {
     let content = if header_len >= 0x60 {
         le64(bytes, 0x58).ok_or(Error::Malformed("CHM header"))? as usize
     } else {
-        dir + dir_len
+        dir.saturating_add(dir_len)
     };
-    if bytes.get(dir..dir + 4) != Some(b"ITSP") {
+    if dir > bytes.len() || bytes.get(dir..dir + 4) != Some(b"ITSP") {
         return Err(Error::Malformed("CHM directory"));
     }
     let itsp_len = le32(bytes, dir + 8).ok_or(Error::Malformed("CHM directory"))? as usize;
@@ -57,8 +60,10 @@ fn directory(bytes: &[u8]) -> Result<(Vec<(String, Entry)>, usize), Error> {
     }
     let mut out = Vec::new();
     for i in 0..chunks {
-        let start = dir + itsp_len + i * chunk;
-        let Some(c) = bytes.get(start..start + chunk) else {
+        let start = dir
+            .saturating_add(itsp_len)
+            .saturating_add(i.saturating_mul(chunk));
+        let Some(c) = bytes.get(start..start.saturating_add(chunk)) else {
             break;
         };
         if &c[..4] != b"PMGL" {
@@ -69,15 +74,19 @@ fn directory(bytes: &[u8]) -> Result<(Vec<(String, Entry)>, usize), Error> {
         let mut at = 0x14;
         while at < end {
             let Some(len) = encint(c, &mut at) else { break };
-            let Some(name) = c.get(at..at + len as usize) else {
+            let end_of_name = usize::try_from(len).map_or(usize::MAX, |l| at.saturating_add(l));
+            let Some(name) = c.get(at..end_of_name) else {
                 break;
             };
-            at += len as usize;
+            at = end_of_name;
             let (Some(section), Some(offset), Some(length)) =
                 (encint(c, &mut at), encint(c, &mut at), encint(c, &mut at))
             else {
                 break;
             };
+            if out.len() >= MAX_ENTRIES {
+                return Err(Error::Malformed("too many files in the CHM file"));
+            }
             out.push((
                 String::from_utf8_lossy(name).into_owned(),
                 Entry {
@@ -117,6 +126,8 @@ const RESET_TABLE: &str =
 struct Chm<'a> {
     bytes: &'a [u8],
     entries: Vec<(String, Entry)>,
+    /// Name → first entry of that name.
+    index: HashMap<String, usize>,
     content: usize,
     /// Section 1 (MSCompressed), decompressed, when any file needs it.
     section1: Option<Vec<u8>>,
@@ -128,9 +139,14 @@ impl<'a> Chm<'a> {
             return Err(Error::NotThisFormat);
         }
         let (entries, content) = directory(bytes)?;
+        let mut index = HashMap::with_capacity(entries.len());
+        for (i, (name, _)) in entries.iter().enumerate() {
+            index.entry(name.clone()).or_insert(i);
+        }
         let mut chm = Chm {
             bytes,
             entries,
+            index,
             content,
             section1: None,
         };
@@ -145,7 +161,7 @@ impl<'a> Chm<'a> {
     }
 
     fn raw(&self, name: &str) -> Option<&'a [u8]> {
-        let e = &self.entries.iter().find(|(n, _)| n == name)?.1;
+        let e = &self.entries[*self.index.get(name)?].1;
         if e.section != 0 {
             return None;
         }
@@ -173,8 +189,8 @@ impl<'a> Chm<'a> {
         let mut window_size = u64::from(le32(control, 16).ok_or(err.clone())?);
         let windows_per_reset = u64::from(le32(control, 20).unwrap_or(1).max(1));
         if version == 2 {
-            reset_interval *= 0x8000;
-            window_size *= 0x8000;
+            reset_interval = reset_interval.saturating_mul(0x8000);
+            window_size = window_size.saturating_mul(0x8000);
         }
         let blocks = le32(table, 4).ok_or(err.clone())? as usize;
         let table_at = le32(table, 12).ok_or(err.clone())? as usize;
@@ -185,12 +201,16 @@ impl<'a> Chm<'a> {
             return Err(Error::Malformed("CHM block size"));
         }
         let half = (window_size / 2).max(1);
-        let reset_every = usize::try_from(reset_interval / half * windows_per_reset)
-            .unwrap_or(usize::MAX)
-            .max(1);
+        let reset_every =
+            usize::try_from((reset_interval / half).saturating_mul(windows_per_reset))
+                .unwrap_or(usize::MAX)
+                .max(1);
+        if total > MAX_BYTES {
+            return Err(Error::Malformed("CHM content is too large"));
+        }
         let mut lzx =
             lzxd::Lzxd::new(window(window_size).ok_or(Error::Malformed("CHM window size"))?);
-        let mut out = Vec::with_capacity(total);
+        let mut out = Vec::with_capacity(total.min(64 << 20));
         for i in 0..blocks {
             if out.len() >= total {
                 break;
@@ -198,9 +218,13 @@ impl<'a> Chm<'a> {
             if i > 0 && i % reset_every == 0 {
                 lzx.reset();
             }
-            let from = le64(table, table_at + 8 * i).ok_or(err.clone())? as usize;
+            let entry = |i: usize| {
+                let at = table_at.saturating_add(i.saturating_mul(8));
+                table.get(at..).and_then(|t| le64(t, 0))
+            };
+            let from = entry(i).ok_or(err.clone())? as usize;
             let to = if i + 1 < blocks {
-                le64(table, table_at + 8 * (i + 1)).ok_or(err.clone())? as usize
+                entry(i + 1).ok_or(err.clone())? as usize
             } else {
                 compressed
             };
@@ -213,7 +237,7 @@ impl<'a> Chm<'a> {
     }
 
     fn file(&self, name: &str) -> Option<&[u8]> {
-        let e = &self.entries.iter().find(|(n, _)| n == name)?.1;
+        let e = &self.entries[*self.index.get(name)?].1;
         match e.section {
             0 => self.raw(name),
             1 => {
@@ -287,11 +311,14 @@ fn lcid(id: u32) -> (&'static str, &'static str) {
 /// Replaces the declared charset of an HTML document with UTF-8.
 fn declare_utf8(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
-    let head_end = lower.find("<body").unwrap_or(lower.len().min(4096));
+    let mut head_end = lower.find("<body").unwrap_or(lower.len().min(4096));
+    while !lower.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
     let mut out = String::with_capacity(html.len());
     let mut at = 0;
     let mut from = 0;
-    while let Some(p) = lower[from..head_end].find("charset=") {
+    while let Some(p) = lower.get(from..head_end).and_then(|h| h.find("charset=")) {
         let v = from + p + "charset=".len();
         let v = v + lower[v..].len() - lower[v..].trim_start_matches(['"', '\'']).len();
         let end = lower[v..]
@@ -314,7 +341,7 @@ fn unescape(s: &str) -> String {
     while let Some(p) = rest.find('&') {
         out.push_str(&rest[..p]);
         rest = &rest[p..];
-        let Some(e) = rest[..rest.len().min(12)].find(';') else {
+        let Some(e) = rest.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -495,15 +522,22 @@ pub fn chm_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Resu
         .map(|d| hhc(&decode_html(d)))
         .unwrap_or_default();
     let mut order: Vec<&str> = Vec::new();
+    let mut ordered: HashSet<&str> = HashSet::new();
     let mut flat: Vec<(u8, String, String)> = Vec::new();
-    for (i, (depth, name, local)) in entries.iter().enumerate() {
-        // A folder without a page points at its first page below.
-        let target = std::iter::once(local)
-            .chain(entries[i + 1..].iter().map(|e| &e.2))
-            .map(|l| local_path(l))
-            .find_map(|(p, f)| find(&p).filter(|p| is_html(p)).map(|p| (p, f)));
+    // For each entry, the first page at or below it: a folder without a page
+    // points there.
+    let mut targets = vec![None; entries.len()];
+    let mut next = None;
+    for (i, (_, _, local)) in entries.iter().enumerate().rev() {
+        let (p, f) = local_path(local);
+        if let Some(p) = find(&p).filter(|p| is_html(p)) {
+            next = Some((p, f));
+        }
+        targets[i] = next.clone();
+    }
+    for ((depth, name, _), target) in entries.iter().zip(targets) {
         let Some((path, frag)) = target else { continue };
-        if !order.contains(&path) {
+        if ordered.insert(path) {
             order.push(path);
         }
         let href = if frag.is_empty() {
@@ -514,7 +548,7 @@ pub fn chm_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Resu
         flat.push(((*depth).min(6), name.clone(), href));
     }
     if let Some(d) = find(&local_path(&sys.default).0).filter(|p| is_html(p))
-        && !order.contains(&d)
+        && ordered.insert(d)
     {
         order.insert(0, d);
     }
@@ -530,6 +564,16 @@ pub fn chm_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Resu
     if order.is_empty() {
         return Err(Error::Malformed("no pages in the CHM file"));
     }
+
+    // Entries may share bytes, so the pages and resources are bounded too.
+    let mut total = 0usize;
+    for n in &files {
+        total = total.saturating_add(chm.file(n).map_or(0, <[u8]>::len));
+        if total > MAX_BYTES {
+            return Err(Error::Malformed("CHM content is too large"));
+        }
+    }
+    let ordered: HashSet<&str> = order.iter().copied().collect();
 
     let mut sections = Vec::new();
     let mut sample = String::new();
@@ -550,7 +594,7 @@ pub fn chm_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Resu
     for n in &files {
         let path = &n[1..];
         let lower = path.to_ascii_lowercase();
-        if order.contains(&path)
+        if ordered.contains(path)
             || lower.ends_with(".hhc")
             || lower.ends_with(".hhk")
             || matches!(path, "mimetype" | "content.opf" | "fumi-nav.xhtml")
@@ -595,4 +639,17 @@ pub fn chm_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Resu
         page_progression: String::new(),
     };
     Ok(package.to_epub())
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn text_that_is_not_ascii() {
+        // Slicing at a fixed byte count would cut these characters in half.
+        assert_eq!(unescape("&ああああ &amp;"), "&ああああ &");
+        let html = format!("<meta charset=x>{}é", " ".repeat(4096 - 17));
+        assert!(declare_utf8(&html).contains("charset=utf-8"));
+    }
 }

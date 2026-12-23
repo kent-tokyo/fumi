@@ -62,8 +62,15 @@ fn records(bytes: &[u8]) -> Result<Vec<&[u8]>, Error> {
     if !is_mobi(bytes) {
         return Err(Error::NotMobi);
     }
-    let n = usize::from(u16::from_be_bytes([bytes[76], bytes[77]]));
+    let n = bytes
+        .get(76..78)
+        .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+        .ok_or(Error::Malformed("record list"))?;
     let offsets: Vec<usize> = (0..n).map(|i| be32(bytes, 78 + 8 * i) as usize).collect();
+    // Records follow each other; overlapping ones would multiply the text.
+    if offsets.windows(2).any(|w| w[1] < w[0]) {
+        return Err(Error::Malformed("record list out of order"));
+    }
     let mut out = Vec::with_capacity(n);
     for (i, &start) in offsets.iter().enumerate() {
         let end = offsets.get(i + 1).copied().unwrap_or(bytes.len());
@@ -197,6 +204,9 @@ impl Header {
     }
 }
 
+/// The most text one book may expand to.
+pub(crate) const MAX_TEXT: usize = 256 << 20;
+
 /// The decompressed text of the book that `h` heads.
 pub(crate) fn book_text(records: &[&[u8]], h: &Header) -> Result<Vec<u8>, Error> {
     if h.encryption != 0 {
@@ -210,7 +220,7 @@ pub(crate) fn book_text(records: &[&[u8]], h: &Header) -> Result<Vec<u8>, Error>
         let huff_rec = records
             .get(first)
             .ok_or(Error::Malformed("no HUFF record"))?;
-        let cdics: Vec<&[u8]> = (1..h.huff_count as usize)
+        let cdics: Vec<&[u8]> = (1..(h.huff_count as usize).min(records.len()))
             .filter_map(|i| records.get(first + i).copied())
             .collect();
         huff = Some(text::Huff::new(huff_rec, &cdics)?);
@@ -227,6 +237,9 @@ pub(crate) fn book_text(records: &[&[u8]], h: &Header) -> Result<Vec<u8>, Error>
             (Some(huff), _) => huff.unpack(rec, &mut out, 0)?,
             (None, 2) => text::palmdoc(rec, &mut out),
             _ => out.extend_from_slice(rec),
+        }
+        if out.len() > MAX_TEXT {
+            return Err(Error::Malformed("the text is too large"));
         }
     }
     Ok(out)
@@ -301,13 +314,13 @@ fn font(rec: &[u8]) -> Option<Vec<u8>> {
     let xor_start = be32(rec, 20) as usize;
     let mut data = rec.get(start..)?.to_vec();
     if flags & 2 != 0 && xor_len > 0 {
-        let key = rec.get(xor_start..xor_start + xor_len)?;
+        let key = rec.get(xor_start..xor_start.checked_add(xor_len)?)?;
         for (n, b) in data.iter_mut().take(1040).enumerate() {
             *b ^= key[n % xor_len];
         }
     }
     if flags & 1 != 0 {
-        data = miniz_oxide::inflate::decompress_to_vec_zlib(&data).ok()?;
+        data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&data, 64 << 20).ok()?;
     }
     Some(data)
 }

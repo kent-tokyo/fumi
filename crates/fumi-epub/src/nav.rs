@@ -6,6 +6,10 @@ use quick_xml::events::Event;
 use crate::xml::{attr, attr_qualified, local, push_ref};
 use crate::{NavPoint, resolve};
 
+/// Contents entries nested deeper than this are left out, so that walking the
+/// tree cannot overflow the stack.
+const MAX_DEPTH: usize = 32;
+
 /// Parses `<nav epub:type="toc">` of an EPUB 3 navigation document.
 pub(crate) fn parse_nav(xhtml: &str, path: &str) -> Vec<NavPoint> {
     let mut r = Reader::from_str(xhtml);
@@ -78,7 +82,9 @@ pub(crate) fn parse_nav(xhtml: &str, path: &str) -> Vec<NavPoint> {
                 b"li" => {
                     if let Some(mut p) = current.pop() {
                         p.label = p.label.split_whitespace().collect::<Vec<_>>().join(" ");
-                        if let Some(top) = stack.last_mut() {
+                        if let Some(top) = stack.last_mut()
+                            && current.len() < MAX_DEPTH
+                        {
                             top.push(p);
                         }
                     }
@@ -130,7 +136,9 @@ pub(crate) fn parse_ncx(ncx: &str, path: &str) -> Vec<NavPoint> {
             Event::End(e) => match local(e.name().into_inner()) {
                 b"text" => in_text = false,
                 b"navPoint" => {
-                    if let Some(p) = open.pop() {
+                    if let Some(p) = open.pop()
+                        && open.len() < MAX_DEPTH
+                    {
                         match open.last_mut() {
                             Some(parent) => parent.children.push(p),
                             None => root.push(p),
@@ -145,4 +153,33 @@ pub(crate) fn parse_ncx(ncx: &str, path: &str) -> Vec<NavPoint> {
         }
     }
     root
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn depth(points: &[NavPoint]) -> usize {
+        points
+            .iter()
+            .map(|p| 1 + depth(&p.children))
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn contents_depth_is_limited() {
+        let nav = format!(
+            "<nav epub:type=\"toc\">{}{}</nav>",
+            "<ol><li><a href=\"a\">x</a>".repeat(10_000),
+            "</li></ol>".repeat(10_000)
+        );
+        assert!(depth(&parse_nav(&nav, "nav.xhtml")) <= MAX_DEPTH);
+        let ncx = format!(
+            "<navMap>{}{}</navMap>",
+            "<navPoint><content src=\"a\"/>".repeat(10_000),
+            "</navPoint>".repeat(10_000)
+        );
+        assert!(depth(&parse_ncx(&ncx, "toc.ncx")) <= MAX_DEPTH);
+    }
 }

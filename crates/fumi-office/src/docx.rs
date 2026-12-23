@@ -1,5 +1,6 @@
 //! Word documents (DOCX, Office Open XML) to EPUB.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use fumi_core::zip::ZipArchive;
@@ -23,6 +24,9 @@ struct Ctx<'a> {
     endnotes: HashMap<String, Element>,
     /// Where the main document lives (`word/`).
     dir: String,
+    /// Set while a note is written: notes do not have notes of their own,
+    /// and one that refers to itself would never end.
+    in_note: Cell<bool>,
 }
 
 fn read_xml(zip: &ZipArchive<&[u8]>, path: &str) -> Option<Element> {
@@ -202,7 +206,7 @@ impl Ctx<'_> {
                         strip_tags_keep(&rt)
                     ));
                 }
-                "footnoteReference" | "endnoteReference" => {
+                "footnoteReference" | "endnoteReference" if !self.in_note.get() => {
                     let foot = c.name == "footnoteReference";
                     let Some(id) = c.attr("id") else { continue };
                     let notes = if foot {
@@ -212,11 +216,13 @@ impl Ctx<'_> {
                     };
                     let Some(note) = notes.get(id) else { continue };
                     let mut body = String::new();
+                    self.in_note.set(true);
                     for p in note.elements().filter(|p| p.name == "p") {
                         let mut inner = String::new();
                         self.inline(b, p, &mut inner);
                         body.push_str(&format!("<p>{inner}</p>"));
                     }
+                    self.in_note.set(false);
                     let key = format!("{}{id}", if foot { "fn" } else { "en" });
                     let mark = if foot {
                         id.to_owned()
@@ -546,6 +552,7 @@ fn convert(bytes: &[u8]) -> Result<fumi_text::Package, Error> {
         footnotes: notes("footnotes.xml", "footnote"),
         endnotes: notes("endnotes.xml", "endnote"),
         dir: dir.clone(),
+        in_note: Cell::new(false),
     };
 
     let mut b = Builder::default();

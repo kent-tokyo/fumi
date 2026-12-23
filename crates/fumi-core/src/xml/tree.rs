@@ -74,6 +74,9 @@ fn push_text(stack: &mut [Element], text: &str) {
     }
 }
 
+/// Walking the tree recurses, so deeper documents are refused.
+const MAX_DEPTH: usize = 256;
+
 /// Parses a document and returns its root element.
 pub fn parse(xml: &str) -> Result<Element, String> {
     let mut r = Reader::from_str(xml);
@@ -90,6 +93,9 @@ pub fn parse(xml: &str) -> Result<Element, String> {
     };
     loop {
         match r.read_event() {
+            Ok(Event::Start(_) | Event::Empty(_)) if stack.len() >= MAX_DEPTH => {
+                return Err("elements are nested too deeply".to_owned());
+            }
             Ok(Event::Start(e)) => stack.push(element(&e)),
             Ok(Event::Empty(e)) => {
                 stack.push(element(&e));
@@ -176,5 +182,16 @@ impl Element {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deep_documents_are_refused() {
+        assert!(parse(&"<a>".repeat(100_000)).is_err());
+        assert!(parse(&format!("{}{}", "<a>".repeat(200), "</a>".repeat(200))).is_ok());
     }
 }

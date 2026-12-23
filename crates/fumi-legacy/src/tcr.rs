@@ -1,7 +1,7 @@
 //! TCR (Psion text compression): a 256-entry phrase dictionary, then one
 //! byte per phrase.
 
-use crate::Error;
+use crate::{Error, MAX_BYTES};
 
 const MAGIC: &[u8] = b"!!8-Bit!!";
 
@@ -26,9 +26,12 @@ pub fn tcr_text(bytes: &[u8]) -> Result<Vec<u8>, Error> {
         dict.push(entry);
         at += 1 + len;
     }
-    let mut out = Vec::with_capacity((bytes.len() - at) * 3);
+    let mut out = Vec::with_capacity(((bytes.len() - at) * 3).min(64 << 20));
     for &b in &bytes[at..] {
         out.extend_from_slice(dict[usize::from(b)]);
+        if out.len() > MAX_BYTES {
+            return Err(Error::Malformed("the text is too large"));
+        }
     }
     Ok(out)
 }
