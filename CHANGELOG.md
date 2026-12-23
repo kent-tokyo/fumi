@@ -10,6 +10,25 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.8] - 2026-12-23
+
+### Security
+
+- An SVG image in a book is rewritten without scripts, so opening it in a
+  new tab can no longer run script with the embedding page's origin.
+  Resources a browser would run as a page are served as plain bytes.
+- A damaged or hostile book can no longer make the parsers allocate
+  gigabytes, overflow the stack, run for minutes or panic. ZIP entries,
+  decompressed text, archive contents and nesting depth have limits.
+- `<fumi-catalog credentials="include">` sends credentials only to the
+  catalog's own origin, and feed links that are not http(s) (or inline
+  images) are ignored.
+
+### Fixed
+
+- After a crash inside WebAssembly, the next book opens in a new worker.
+- URLs with a stray `%` open.
+
 ## [fumi-reader 0.1.7] - 2026-12-14
 
 ### Changed
