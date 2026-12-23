@@ -4,8 +4,8 @@
 //! archives decode front to back) and repacked as an uncompressed ZIP, which
 //! [`fumi_comic::Comic`] opens like any CBZ.
 
-use std::cell::RefCell;
-use std::io::{Cursor, Write};
+use std::cell::{Cell, RefCell};
+use std::io::{Cursor, Read, Write};
 use std::rc::Rc;
 
 /// An archive family this crate can repack.
@@ -84,11 +84,21 @@ pub fn to_zip(data: &[u8]) -> Result<Vec<u8>, Error> {
     zip(&files)
 }
 
-/// A `Write` that appends to a buffer shared with the caller.
-struct Shared(Rc<RefCell<Vec<u8>>>);
+/// The most the files kept from one archive may unpack to.
+const MAX_TOTAL: usize = 1 << 30;
+
+/// A `Write` that appends to a buffer shared with the caller, up to the room
+/// left in a total shared by all of them.
+struct Shared(Rc<RefCell<Vec<u8>>>, Rc<Cell<Option<usize>>>);
 
 impl Write for Shared {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // `None` once the total has been exceeded.
+        let left = self.1.get().and_then(|room| room.checked_sub(buf.len()));
+        self.1.set(left);
+        if left.is_none() {
+            return Err(std::io::Error::other("the archive is too large"));
+        }
         self.0.borrow_mut().extend_from_slice(buf);
         Ok(buf.len())
     }
@@ -101,6 +111,7 @@ fn rar(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let archive = rars::ArchiveReader::read(data).map_err(|e| Error::Archive(e.to_string()))?;
     let mut picked: Vec<(String, Rc<RefCell<Vec<u8>>>)> = Vec::new();
     let mut encrypted = false;
+    let room = Rc::new(Cell::new(Some(MAX_TOTAL)));
     archive
         .extract_with_control(rars::ArchiveReadOptions::new(), |m| {
             let name = m
@@ -115,12 +126,18 @@ fn rar(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
                 return Ok(rars::ExtractionDecision::Stop);
             }
             let buf = Rc::new(RefCell::new(Vec::with_capacity(
-                m.meta.unpacked_size.min(64 << 20) as usize,
+                m.meta.unpacked_size.min(1 << 20) as usize,
             )));
             picked.push((name, buf.clone()));
-            Ok(rars::ExtractionDecision::Extract(Box::new(Shared(buf))))
+            Ok(rars::ExtractionDecision::Extract(Box::new(Shared(
+                buf,
+                room.clone(),
+            ))))
         })
-        .map_err(|e| Error::Archive(e.to_string()))?;
+        .map_err(|e| match room.get() {
+            None => Error::TooLarge,
+            Some(_) => Error::Archive(e.to_string()),
+        })?;
     if encrypted {
         return Err(Error::Encrypted);
     }
@@ -143,6 +160,8 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
                 e => Error::Archive(e.to_string()),
             })?;
     let mut files = Vec::new();
+    let mut room = MAX_TOTAL;
+    let mut too_large = false;
     reader
         .for_each_entries(|entry, r| {
             let name = normalize(entry.name());
@@ -151,8 +170,13 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
                 std::io::copy(r, &mut std::io::sink())?;
                 return Ok(true);
             }
-            let mut buf = Vec::with_capacity(entry.size().min(64 << 20) as usize);
-            r.read_to_end(&mut buf)?;
+            let mut buf = Vec::with_capacity(entry.size().min(1 << 20) as usize);
+            Read::take(&mut *r, room as u64 + 1).read_to_end(&mut buf)?;
+            let Some(left) = room.checked_sub(buf.len()) else {
+                too_large = true;
+                return Ok(false);
+            };
+            room = left;
             files.push((name, buf));
             Ok(true)
         })
@@ -160,6 +184,9 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
             sevenz_rust2::Error::PasswordRequired => Error::Encrypted,
             e => Error::Archive(e.to_string()),
         })?;
+    if too_large {
+        return Err(Error::TooLarge);
+    }
     Ok(files)
 }
 

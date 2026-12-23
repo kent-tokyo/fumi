@@ -402,6 +402,16 @@ async function openPlainText(text, name) {
   book = Book.openEpub(m.textToEpub(text, name));
 }
 
+/** The file name of a URL, percent-decoded where that is possible. @param {string} url */
+function fileName(url) {
+  const last = new URL(url).pathname.split("/").pop() || "";
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 const FORMATS = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp"];
 
 const handlers = {
@@ -447,7 +457,7 @@ const handlers = {
    * @param {{ url: string, format?: string, partial?: boolean | "auto" }} msg
    */
   async openUrl({ url, format, partial = "auto" }) {
-    const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+    const name = fileName(url);
     const whole = async () => {
       const res = await fetchRetry(url);
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -685,12 +695,13 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
     const value = await /** @type {any} */ (handlers)[type](msg);
     // A book without a title (most comics): its file name, less the extension.
     if ((type === "open" || type === "openUrl") && value && !value.title) {
-      const file = type === "open" ? msg.name : decodeURIComponent(new URL(msg.url).pathname.split("/").pop() || "");
+      const file = type === "open" ? msg.name : fileName(msg.url);
       value.title = String(file ?? "").split(/[?#]/)[0].split(/[\\/]/).pop().replace(/\.[a-z0-9]{1,5}$/i, "").replace(/_/g, " ").trim();
     }
     const transfer = value?.bytes instanceof ArrayBuffer ? [value.bytes] : value?.bitmap ? [value.bitmap] : [];
     self.postMessage({ id, ok: true, value }, { transfer });
   } catch (err) {
-    self.postMessage({ id, ok: false, error: String(err instanceof Error ? err.message : err) });
+    const fatal = err instanceof WebAssembly.RuntimeError || err instanceof RangeError;
+    self.postMessage({ id, ok: false, error: String(err instanceof Error ? err.message : err), fatal });
   }
 };

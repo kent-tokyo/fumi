@@ -29,12 +29,18 @@ const ACQ = "http://opds-spec.org/acquisition";
  * }} Catalog
  */
 
-/** @param {string} href @param {string} base */
+/**
+ * A feed's link made absolute, or "" when it is not one to follow: only web
+ * addresses, and images given inline. A feed comes from elsewhere, and an
+ * embedding page may well put these in an `href` or `src`.
+ * @param {string} href @param {string} base
+ */
 const abs = (href, base) => {
   try {
-    return new URL(href, base).href;
+    const url = new URL(href, base);
+    return /^https?:$/.test(url.protocol) || /^data:image\//i.test(url.href) ? url.href : "";
   } catch {
-    return href;
+    return "";
   }
 };
 
@@ -83,12 +89,14 @@ const text = (el, name) => (child(el, name)?.textContent ?? "").trim();
 
 /** @param {Element} el @param {string} base @returns {Link[]} */
 const atomLinks = (el, base) =>
-  children(el, "link").map((l) => ({
+  children(el, "link")
+    .map((l) => ({
     href: abs(l.getAttribute("href") ?? "", base),
     type: l.getAttribute("type") ?? "",
     rel: l.getAttribute("rel") ?? "",
     title: l.getAttribute("title") ?? "",
-  }));
+    }))
+    .filter((l) => l.href);
 
 /** @param {Document} doc @param {string} url @returns {Catalog} */
 function parseAtom(doc, url) {
@@ -141,7 +149,7 @@ const jsonLinks = (links, base) =>
     rel: Array.isArray(l.rel) ? l.rel.join(" ") : String(l.rel ?? ""),
     title: str(l.title),
     templated: Boolean(l.templated),
-  }));
+  })).filter((l) => l.href);
 
 /** @param {any} p @param {string} base @returns {Publication} */
 function jsonPublication(p, base) {
@@ -171,7 +179,7 @@ const jsonNavigation = (nav, base) =>
     type: String(n.type ?? ""),
     summary: "",
     ...(Number.isFinite(n.properties?.numberOfItems) ? { count: n.properties.numberOfItems } : {}),
-  }));
+  })).filter((n) => n.href);
 
 /** @param {any} json @param {string} url @returns {Catalog} */
 function parseJson(json, url) {

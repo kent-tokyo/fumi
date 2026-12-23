@@ -561,7 +561,8 @@ impl Parser<'_> {
                 // The end of a HYPERLINK field's result: wrap it in a link.
                 if let Some((start, url)) = self.link_start.take() {
                     self.flush_run();
-                    if start <= self.para.len() {
+                    // The paragraph may have been replaced since the field began.
+                    if self.para.is_char_boundary(start) {
                         let inner = self.para.split_off(start);
                         self.para
                             .push_str(&format!("<a href=\"{}\">{inner}</a>", esc(&url)));

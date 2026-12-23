@@ -1,7 +1,7 @@
 //! Text record decompression: PalmDOC (LZ77) and HUFF/CDIC, and the
 //! trailing entries appended to each record.
 
-use crate::Error;
+use crate::{Error, MAX_TEXT};
 
 /// Bytes at the end of a text record that are not text (`extra_flags` from
 /// the MOBI header).
@@ -77,7 +77,13 @@ pub(crate) struct Huff {
     mincode: [u64; 33],
     maxcode: [u64; 33],
     dictionary: Vec<Option<(Vec<u8>, bool)>>,
+    /// Bytes of dictionary entries expanded so far.
+    expanded: usize,
 }
+
+/// The most one dictionary phrase, and all of them together, may expand to.
+const MAX_PHRASE: usize = 64 << 10;
+const MAX_EXPANDED: usize = 64 << 20;
 
 fn be32(d: &[u8], at: usize) -> Result<u32, Error> {
     d.get(at..at + 4)
@@ -142,6 +148,7 @@ impl Huff {
             mincode,
             maxcode,
             dictionary,
+            expanded: 0,
         })
     }
 
@@ -198,10 +205,18 @@ impl Huff {
             } else {
                 let mut inner = Vec::new();
                 self.unpack(&slice, &mut inner, depth + 1)?;
+                self.expanded += inner.len();
+                if self.expanded > MAX_EXPANDED {
+                    return Err(Error::Malformed("HUFF dictionary is too large"));
+                }
                 inner
             };
             out.extend_from_slice(&slice);
             self.dictionary[r] = Some((slice, true));
+            let max = if depth == 0 { MAX_TEXT } else { MAX_PHRASE };
+            if out.len() > max {
+                return Err(Error::Malformed("the text is too large"));
+            }
         }
         Ok(())
     }

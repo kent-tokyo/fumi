@@ -125,7 +125,11 @@ pub(crate) fn parse_line(line: &str) -> Line {
                 nodes.push(Node::Mark);
                 rest = after;
             }
-            '《' => match after.find('》') {
+            '《' => match after
+                .char_indices()
+                .take(MAX_SPAN)
+                .find_map(|(i, c)| (c == '》').then_some(i))
+            {
                 Some(end) => {
                     let rt = &after[..end];
                     if !attach_ruby(&mut nodes, rt) {
@@ -208,10 +212,14 @@ fn push_text(nodes: &mut Vec<Node>, s: &str) {
     }
 }
 
+/// The longest ruby or annotation looked for, in characters: unclosed ones
+/// would otherwise each search the rest of the line.
+const MAX_SPAN: usize = 2000;
+
 /// Finds the `］` closing an annotation, allowing nested `［…］`.
 fn matching_close(s: &str) -> Option<usize> {
     let mut depth = 0usize;
-    for (i, c) in s.char_indices() {
+    for (i, c) in s.char_indices().take(MAX_SPAN) {
         match c {
             '［' => depth += 1,
             '］' if depth == 0 => return Some(i),

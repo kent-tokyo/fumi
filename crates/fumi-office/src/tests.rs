@@ -211,3 +211,23 @@ Caf\'e9 \u8220?quoted\u8221?{\footnote \pard A footnote.\par} end.\par
     assert_eq!(&epub.read("images/rtf1.png").unwrap()[..], b"\x89PNG");
     assert!(!s.concat().contains("Times"));
 }
+
+#[test]
+fn docx_note_referring_to_itself() {
+    let footnotes = format!(
+        r#"<w:footnotes {W}><w:footnote w:id="1"><w:p><w:r><w:t>Again</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p></w:footnote></w:footnotes>"#
+    );
+    let bytes = docx(
+        r#"<w:p><w:r><w:t>Text</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#,
+        STYLES,
+        &[("word/footnotes.xml", footnotes.as_bytes())],
+    );
+    let epub = fumi_epub::Epub::open(docx_to_epub(&bytes).unwrap()).unwrap();
+    assert!(spine(&epub).concat().contains("Again"));
+}
+
+#[test]
+fn rtf_link_across_a_paragraph_break() {
+    let rtf = br#"{\rtf1 a{\field{\*\fldinst HYPERLINK "u"}{\fldrslt \par \'e9}}\par}"#;
+    fumi_epub::Epub::open(rtf_to_epub(rtf, &|_, _| String::new())).unwrap();
+}

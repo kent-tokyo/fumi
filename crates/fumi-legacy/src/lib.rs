@@ -19,6 +19,9 @@ pub use pdb::{is_text_pdb, pdb_name, pdb_text};
 pub use tcr::{is_tcr, tcr_text};
 pub use umd::{is_umd, umd_to_epub};
 
+/// The most text or files one book may expand to.
+pub(crate) const MAX_BYTES: usize = 256 << 20;
+
 /// Errors from the converters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {

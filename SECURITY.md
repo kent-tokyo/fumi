@@ -5,8 +5,8 @@ bugs in its parsers can matter. Reports are welcome.
 
 ## Supported versions
 
-fumi has not been released yet. Fixes go to the `main` branch; once
-versions are published, the latest release will receive security fixes.
+Security fixes go to the `main` branch and into the next release of the
+`fumi-reader` npm package. Only the latest release is supported.
 
 ## Reporting a vulnerability
 

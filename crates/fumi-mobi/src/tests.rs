@@ -311,3 +311,35 @@ fn compressed_text() {
     let p = String::from_utf8(book.read_spine(0).unwrap().into_owned()).unwrap();
     assert!(p.contains("<body>\nabcabc<\n</body>"), "{p}");
 }
+
+#[test]
+fn damaged_files_are_errors() {
+    let mut short = vec![0u8; 70];
+    short[60..68].copy_from_slice(b"BOOKMOBI");
+    assert!(to_epub(&short).is_err());
+}
+
+#[test]
+fn contents_depth_is_limited() {
+    use crate::package::{TocItem, tree};
+
+    let items = (0..10_000usize)
+        .map(|i| {
+            let item = TocItem {
+                label: i.to_string(),
+                href: String::new(),
+                children: Vec::new(),
+            };
+            (i.checked_sub(1), item)
+        })
+        .collect();
+    let mut level = tree(items);
+    let (mut depth, mut count) = (0, 0);
+    while !level.is_empty() {
+        depth += 1;
+        count += level.len();
+        level = level.into_iter().flat_map(|t| t.children).collect();
+    }
+    assert!(depth <= 34, "{depth}");
+    assert_eq!(count, 10_000);
+}

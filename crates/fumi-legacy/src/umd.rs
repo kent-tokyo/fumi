@@ -5,9 +5,12 @@
 //! (check, length, data). A chunk that announces a block ends with that
 //! block's check; the other blocks hold the text.
 
-use fumi_text::{PlainBook, escape, guess_language};
+use std::collections::HashMap;
 
-use crate::{Error, le16, le32, utf16le};
+use fumi_text::{PlainBook, escape, guess_language};
+use miniz_oxide::inflate::TINFLStatus;
+
+use crate::{Error, MAX_BYTES, le16, le32, utf16le};
 
 const MAGIC: [u8; 4] = [0x89, 0x9B, 0x9A, 0xDE];
 
@@ -37,7 +40,7 @@ fn parse(bytes: &[u8]) -> Result<Umd<'_>, Error> {
     }
     let mut u = Umd::default();
     // Blocks announced by a chunk: check → chunk id.
-    let mut announced: Vec<(u32, u16)> = Vec::new();
+    let mut announced: HashMap<u32, u16> = HashMap::new();
     let mut at = 4;
     while at < bytes.len() {
         match bytes[at] {
@@ -57,7 +60,9 @@ fn parse(bytes: &[u8]) -> Result<Umd<'_>, Error> {
                     0x02 => u.title = utf16le(data),
                     0x03 => u.author = utf16le(data),
                     0x81..=0x87 if data.len() >= 4 => {
-                        announced.push((le32(data, data.len() - 4).unwrap_or(0), id));
+                        announced
+                            .entry(le32(data, data.len() - 4).unwrap_or(0))
+                            .or_insert(id);
                     }
                     0x0C => break,
                     _ => {}
@@ -73,11 +78,7 @@ fn parse(bytes: &[u8]) -> Result<Umd<'_>, Error> {
                 let data = bytes
                     .get(at + 9..at + len)
                     .ok_or(Error::Malformed("UMD block"))?;
-                match announced
-                    .iter()
-                    .find(|(c, _)| *c == check)
-                    .map(|(_, id)| *id)
-                {
+                match announced.get(&check).copied() {
                     Some(0x81) => {
                         u.order = data
                             .as_chunks::<4>()
@@ -122,16 +123,20 @@ impl Umd<'_> {
         if self.order.is_empty() {
             blocks.extend(self.blocks.iter().map(|b| b.1));
         } else {
-            for c in &self.order {
-                if let Some(b) = self.blocks.iter().find(|b| b.0 == *c) {
-                    blocks.push(b.1);
-                }
+            let mut by_check = HashMap::with_capacity(self.blocks.len());
+            for &(check, b) in &self.blocks {
+                by_check.entry(check).or_insert(b);
             }
+            blocks.extend(self.order.iter().filter_map(|c| by_check.get(c).copied()));
         }
         let mut out = Vec::new();
         for b in blocks {
-            match miniz_oxide::inflate::decompress_to_vec_zlib(b) {
+            let left = MAX_BYTES - out.len();
+            match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(b, left) {
                 Ok(d) => out.extend(d),
+                Err(e) if e.status == TINFLStatus::HasMoreOutput => {
+                    return Err(Error::Malformed("the text is too large"));
+                }
                 Err(e) if !e.output.is_empty() => out.extend(e.output),
                 Err(_) => return Err(Error::Malformed("UMD text block")),
             }
@@ -174,6 +179,12 @@ pub fn umd_to_epub(bytes: &[u8]) -> Result<Vec<u8>, Error> {
         toc: Vec::new(),
     };
     let mut starts = u.offsets.clone();
+    // Chapters follow each other; one that points back would copy text.
+    let mut last = 0;
+    for start in &mut starts {
+        last = last.max(*start);
+        *start = last;
+    }
     starts.dedup();
     if starts.is_empty() {
         let mut body = String::new();

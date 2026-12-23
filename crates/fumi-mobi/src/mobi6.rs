@@ -9,6 +9,9 @@ fn part_name(i: usize) -> String {
     format!("part{i:04}.html")
 }
 
+/// More link targets than any real book has.
+const MAX_TARGETS: usize = 100_000;
+
 fn find_ci(d: &[u8], from: usize, pat: &[u8]) -> Option<usize> {
     d.get(from..)?
         .windows(pat.len())
@@ -63,13 +66,14 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
     targets.extend(ncx.iter().filter_map(|e| e.first(1).map(|v| v as usize)));
     targets.sort_unstable();
     targets.dedup();
+    targets.truncate(MAX_TARGETS);
     // A target inside a tag moves to the start of that tag.
     let anchor = |t: usize| {
         let t = t.min(raw.len());
-        let lt = raw[..t].iter().rposition(|&c| c == b'<');
-        let gt = raw[..t].iter().rposition(|&c| c == b'>');
-        match (lt, gt) {
-            (Some(l), g) if g.is_none_or(|g| g < l) => l,
+        // Tags are short, so only the bytes just before are looked at.
+        let from = t.saturating_sub(4096);
+        match raw[from..t].iter().rposition(|&c| c == b'<' || c == b'>') {
+            Some(p) if raw[from + p] == b'<' => from + p,
             _ => t,
         }
     };
@@ -99,14 +103,16 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
     }
     cuts.push(body_end);
     let section_of = |pos: usize| {
-        cuts.windows(2)
-            .position(|w| pos < w[1])
-            .unwrap_or(cuts.len().saturating_sub(2))
+        cuts[1..]
+            .partition_point(|&c| c <= pos)
+            .min(cuts.len().saturating_sub(2))
     };
 
     let res_name = |n: usize| res.iter().find(|r| r.number == n).map(|r| r.name.as_str());
     let mut book = Book::default();
     let mut tp = 0usize;
+    // Repeated in every section, so kept short.
+    let title: String = h.full_name.chars().take(200).collect();
     for (si, w) in cuts.windows(2).enumerate() {
         let (a, b) = (w[0], w[1]);
         let mut out: Vec<u8> = Vec::with_capacity(b - a + 256);
@@ -151,7 +157,7 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
         }
         let mut doc =
             String::from("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\" /><title>");
-        escape(&mut doc, &h.full_name);
+        escape(&mut doc, &title);
         doc.push_str("</title></head><body>\n");
         doc.push_str(&decode(&out, h.utf8));
         doc.push_str("\n</body></html>\n");

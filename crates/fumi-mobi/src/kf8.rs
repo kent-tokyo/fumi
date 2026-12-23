@@ -39,7 +39,7 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
     let text = book_text(records, h)?;
     let flows: Vec<(usize, usize)> = match h.rel(h.fdst).and_then(|i| records.get(i)) {
         Some(fdst) if fdst.starts_with(b"FDST") => {
-            let n = be32(fdst, 8) as usize;
+            let n = (be32(fdst, 8) as usize).min(fdst.len() / 8);
             (0..n)
                 .map(|i| {
                     let a = (be32(fdst, 12 + 8 * i) as usize).min(text.len());
@@ -50,6 +50,18 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
         }
         _ => vec![(0, text.len())],
     };
+    // Flows and parts are pieces of the text; tables that repeat them would
+    // multiply it.
+    let budget = text.len().saturating_mul(2).saturating_add(1 << 20);
+    let too_large = Error::Malformed("the tables repeat the text");
+    if flows
+        .iter()
+        .map(|f| f.1 - f.0)
+        .try_fold(0usize, |t, n| t.checked_add(n).filter(|&t| t <= budget))
+        .is_none()
+    {
+        return Err(too_large);
+    }
     let (f0a, f0b) = flows.first().copied().unwrap_or((0, text.len()));
     let flow0 = &text[f0a..f0b];
 
@@ -76,12 +88,13 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
     // Rebuild each file: its skeleton with its fragments inserted.
     let mut parts = Vec::with_capacity(skels.len());
     let mut fi = 0usize;
+    let mut used = 0usize;
     for s in &skels {
         let count = s.first(1).unwrap_or(0) as usize;
         let pos = s.tag(6).unwrap_or(&[]);
         let skel_pos = pos.first().copied().unwrap_or(0) as usize;
         let skel_len = pos.get(1).copied().unwrap_or(0) as usize;
-        let mut base = skel_pos + skel_len;
+        let mut base = skel_pos.saturating_add(skel_len);
         let mut data = flow0
             .get(skel_pos..base.min(flow0.len()))
             .unwrap_or(&[])
@@ -92,11 +105,18 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
             };
             fi += 1;
             let slice = flow0
-                .get(base..(base + len).min(flow0.len()))
+                .get(base..base.saturating_add(*len).min(flow0.len()))
                 .unwrap_or(&[]);
             let at = frag.insert.saturating_sub(skel_pos).min(data.len());
             data.splice(at..at, slice.iter().copied());
-            base += len;
+            base = base.saturating_add(*len);
+            if data.len() > budget {
+                return Err(too_large);
+            }
+        }
+        used = used.saturating_add(data.len());
+        if used > budget {
+            return Err(too_large);
         }
         parts.push(Part {
             start: skel_pos,
@@ -108,7 +128,7 @@ pub(crate) fn convert(records: &[&[u8]], h: &Header, res: &[Resource]) -> Result
     // Where a `kindle:pos:fid:…:off:…` points: a part and an element id.
     let target = |fid: usize, off: usize| -> Option<(usize, Option<String>)> {
         let (frag, _, _) = frags.get(fid)?;
-        let pos = frag.insert + off;
+        let pos = frag.insert.saturating_add(off);
         let pi = parts
             .iter()
             .position(|p| p.start <= pos && pos < p.end)

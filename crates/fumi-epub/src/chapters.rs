@@ -132,6 +132,9 @@ pub(crate) fn insert(doc: &str, anchors: &Anchors) -> String {
 fn scan(doc: &str, path: &str, out: &mut Vec<NavPoint>, anchors: &mut Anchors) {
     let mut rest = doc;
     let mut offset = 0;
+    // Bytes that may still be searched for closing tags: without a limit,
+    // unclosed ones would each search the rest of the document.
+    let mut budget = doc.len().saturating_mul(32).saturating_add(1 << 16);
     while let Some(lt) = rest.find('<') {
         let at = offset + lt;
         let tail = &doc[at..];
@@ -150,7 +153,12 @@ fn scan(doc: &str, path: &str, out: &mut Vec<NavPoint>, anchors: &mut Anchors) {
         };
         let tag = &tail[..=gt];
         let close = format!("</{name}>");
-        let Some(end) = tail[gt + 1..].find(&close) else {
+        let end = tail[gt + 1..].find(&close);
+        let Some(left) = budget.checked_sub(gt + end.unwrap_or(tail.len() - gt)) else {
+            break;
+        };
+        budget = left;
+        let Some(end) = end else {
             continue;
         };
         let inner_at = at + gt + 1;
@@ -289,4 +297,19 @@ fn text_of(s: &str) -> String {
         .replace("&#160;", " ")
         .replace("&nbsp;", " ");
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    #[test]
+    fn unclosed_tags_are_scanned_once() {
+        // Quadratic work here would not finish.
+        for tag in ["<div>", "<h1>", "<p>", "<p "] {
+            let (mut out, mut anchors) = (Vec::new(), Anchors::new());
+            scan(&tag.repeat(200_000), "a.xhtml", &mut out, &mut anchors);
+            assert!(out.is_empty());
+        }
+    }
 }

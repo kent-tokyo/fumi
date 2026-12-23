@@ -354,6 +354,11 @@ fn split_body(body: &str) -> Split {
         } else {
             parent[k] = stack.last().copied();
             stack.push(k);
+            // Not a book's markup; every heading's chain would be as long.
+            if stack.len() > 256 {
+                ok = false;
+                break;
+            }
         }
     }
     let whole = || Split {
@@ -396,6 +401,7 @@ fn split_body(body: &str) -> Split {
     let Some((depth, points)) = chosen else {
         return whole();
     };
+    let points_at = points[0];
     // A heading that immediately follows another split point's heading
     // (title, then subtitle) is part of the same chapter: keep points apart
     // by some text.
@@ -411,7 +417,10 @@ fn split_body(body: &str) -> Split {
         cuts.push(at);
     }
     // Wrapping elements to re-open in every piece.
-    let wrappers: Vec<&TagPos> = headings[0][..depth].iter().map(|&k| &tags[k]).collect();
+    let wrappers: Vec<&TagPos> = ancestors(points_at)[..depth]
+        .iter()
+        .map(|&k| &tags[k])
+        .collect();
     let opens: String = wrappers.iter().map(|t| &body[t.start..t.end]).collect();
     let closes: String = wrappers
         .iter()
@@ -896,4 +905,15 @@ pub fn html_zip_to_epub(zip: &[u8], path: &str, text: &str) -> Vec<u8> {
         }
     }
     package.to_epub()
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn headings_inside_headings() {
+        split_body("<h1><div><h1>a</h1><h1>b</h1></div></h1>");
+        split_body(&"<div><h1>a</h1>".repeat(10_000));
+    }
 }
