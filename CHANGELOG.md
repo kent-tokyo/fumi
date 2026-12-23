@@ -10,6 +10,11 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- ASCII-only text in UTF-16 without a byte order mark is no longer taken for
+  UTF-8 and shown with a stray character after every letter.
+
 ## [fumi-reader 0.1.8] - 2026-12-23
 
 ### Security

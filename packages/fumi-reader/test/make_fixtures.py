@@ -488,6 +488,8 @@ gutenberg = ("The Project Gutenberg eBook of Café Stories\n\nTitle: Café Stori
              "CAFÉ STORIES\n\nby Émile Durand\n" + chapters +
              "\n*** END OF THE PROJECT GUTENBERG EBOOK CAFÉ STORIES ***\n\nSection 1. General Terms of Use\n")
 (out / "gutenberg.txt").write_bytes(gutenberg.replace("\n", "\r\n").encode("latin-1"))
+# ASCII only, in UTF-16 without a byte order mark.
+(out / "gutenberg-utf16le.txt").write_bytes(gutenberg.replace("É", "E").replace("é", "e").encode("utf-16-le"))
 with zipfile.ZipFile(out / "gutenberg-0.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("gutenberg-0.txt", gutenberg.encode("utf-8"))
 hans = "　　话说天下大势，分久必合，合久必分。周末七国分争，并入于秦。及秦灭之后，楚、汉分争，又并入于汉。这个时候，他们说了很多话。\n"
