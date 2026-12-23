@@ -12,11 +12,13 @@
 
 mod base64;
 mod epub;
-mod tree;
 
 pub use epub::to_epub;
 
-use tree::{Element, Node};
+use fumi_core::xml::{
+    escape,
+    tree::{self, Element, Node},
+};
 
 /// Path prefix of embedded images (`fb2/{binary id}`).
 pub const BINARY_PREFIX: &str = "fb2/";
@@ -613,19 +615,6 @@ fn text_of(e: &Element) -> String {
     let mut raw = String::new();
     walk(e, &mut raw);
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// Escapes text for XHTML content and attribute values.
-pub(crate) fn escape(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
 }
 
 #[cfg(test)]

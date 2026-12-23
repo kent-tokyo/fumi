@@ -6,7 +6,7 @@ use fumi_core::zip::ZipArchive;
 
 use crate::Error;
 use crate::builder::{Builder, Format, esc, is_web_image, strip_tags};
-use crate::tree::{self, Element, Node};
+use fumi_core::xml::tree::{self, Element, Node};
 
 fn read_xml(zip: &ZipArchive<&[u8]>, path: &str) -> Option<Element> {
     let bytes = zip.read(path).ok()?;

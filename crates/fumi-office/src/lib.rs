@@ -15,7 +15,6 @@ mod odt;
 mod rtf;
 #[cfg(test)]
 mod tests;
-mod tree;
 
 pub use docx::{docx_to_epub, is_docx};
 pub use odt::{is_odt, odt_to_epub};

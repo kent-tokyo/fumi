@@ -16,9 +16,8 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
-fumi-core.workspace = true
+fumi-core = { workspace = true, features = ["xml-tree"] }
 fumi-text.workspace = true
-quick-xml = "0.42"
 
 [dev-dependencies]
 fumi-epub.workspace = true

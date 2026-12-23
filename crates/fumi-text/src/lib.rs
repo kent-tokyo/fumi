@@ -20,28 +20,14 @@ mod plain;
 #[cfg(test)]
 mod tests;
 
+pub use fumi_core::xml::escape;
+
 pub use epub::{DOCUMENT_TAIL, Package, Resource, Section, TocItem, document_head};
 pub use html::{html_charset, html_to_epub, html_zip_entry, html_zip_to_epub};
 pub use lang::{guess_language, is_cjk_language};
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownBook, markdown_to_epub, parse_markdown};
 pub use plain::{PlainBook, parse_plain, plain_to_epub};
-
-/// Appends `s` to `out` with the XML special characters escaped.
-pub fn escape(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            // Control characters are not allowed in XML.
-            '\t' | '\n' | '\r' => out.push(c),
-            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
-            c => out.push(c),
-        }
-    }
-}
 
 /// The file name of a path or URL without its directory and extension, as a
 /// fallback title.

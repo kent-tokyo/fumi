@@ -1,5 +1,8 @@
 //! A minimal EPUB 3 writer shared by the converters.
 
+pub use fumi_core::epub::TocEntry as TocItem;
+use fumi_core::epub::{self, Item};
+
 use crate::escape;
 
 /// A book ready to be written as an EPUB.
@@ -29,17 +32,6 @@ pub struct Section {
     pub path: String,
     /// The complete (X)HTML document.
     pub content: String,
-}
-
-/// A table of contents entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TocItem {
-    /// Label.
-    pub label: String,
-    /// Target, relative to the package document (`path#id`).
-    pub href: String,
-    /// Nested entries.
-    pub children: Vec<TocItem>,
 }
 
 /// A file other than a content document.
@@ -107,96 +99,34 @@ impl Package {
     /// Writes the book as an uncompressed EPUB 3.
     #[must_use]
     pub fn to_epub(&self) -> Vec<u8> {
-        let mut files: Vec<(String, Vec<u8>)> = vec![
-            ("mimetype".into(), b"application/epub+zip".to_vec()),
-            (
-                "META-INF/container.xml".into(),
-                b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>\n".to_vec(),
-            ),
-            ("content.opf".into(), self.opf().into_bytes()),
-            ("fumi-nav.xhtml".into(), self.nav().into_bytes()),
-        ];
-        for s in &self.sections {
-            files.push((s.path.clone(), s.content.clone().into_bytes()));
-        }
-        for r in &self.resources {
-            files.push((r.path.clone(), r.data.clone()));
-        }
-        fumi_core::zip::write_stored(&files).unwrap_or_default()
+        let sections = self.sections.iter().enumerate().map(|(i, s)| Item {
+            id: format!("s{i}"),
+            href: s.path.clone(),
+            media_type: "application/xhtml+xml",
+            cover: false,
+            spine: true,
+            data: s.content.as_bytes(),
+        });
+        let resources = self.resources.iter().enumerate().map(|(i, r)| Item {
+            id: format!("r{i}"),
+            href: r.path.clone(),
+            media_type: media_type(&r.path),
+            cover: false,
+            spine: false,
+            data: &r.data,
+        });
+        epub::write(&epub::Epub {
+            dir: "",
+            nav: "fumi-nav.xhtml",
+            identifier: "fumi-text",
+            title: &self.title,
+            authors: &self.authors,
+            language: &self.language,
+            rtl: self.page_progression == "rtl",
+            items: sections.chain(resources).collect(),
+            toc: &self.toc,
+        })
     }
-
-    fn opf(&self) -> String {
-        let mut o = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\">\n<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n<dc:identifier id=\"uid\">fumi-text</dc:identifier>\n<dc:title>",
-        );
-        escape(&mut o, &self.title);
-        o.push_str("</dc:title>\n");
-        for a in &self.authors {
-            o.push_str("<dc:creator>");
-            escape(&mut o, a);
-            o.push_str("</dc:creator>\n");
-        }
-        o.push_str("<dc:language>");
-        escape(
-            &mut o,
-            if self.language.is_empty() {
-                "und"
-            } else {
-                &self.language
-            },
-        );
-        o.push_str("</dc:language>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"fumi-nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n");
-        for (i, s) in self.sections.iter().enumerate() {
-            o.push_str(&format!("<item id=\"s{i}\" href=\""));
-            escape(&mut o, &s.path);
-            o.push_str("\" media-type=\"application/xhtml+xml\"/>\n");
-        }
-        for (i, r) in self.resources.iter().enumerate() {
-            o.push_str(&format!("<item id=\"r{i}\" href=\""));
-            escape(&mut o, &r.path);
-            o.push_str("\" media-type=\"");
-            o.push_str(media_type(&r.path));
-            o.push_str("\"/>\n");
-        }
-        if self.page_progression == "rtl" {
-            o.push_str("</manifest>\n<spine page-progression-direction=\"rtl\">\n");
-        } else {
-            o.push_str("</manifest>\n<spine>\n");
-        }
-        for i in 0..self.sections.len() {
-            o.push_str(&format!("<itemref idref=\"s{i}\"/>\n"));
-        }
-        o.push_str("</spine>\n</package>\n");
-        o
-    }
-
-    fn nav(&self) -> String {
-        let mut o = String::from(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<head><title>",
-        );
-        escape(&mut o, &self.title);
-        o.push_str("</title></head>\n<body>\n<nav epub:type=\"toc\">\n");
-        list(&mut o, &self.toc);
-        o.push_str("</nav>\n</body>\n</html>\n");
-        o
-    }
-}
-
-fn list(o: &mut String, items: &[TocItem]) {
-    if items.is_empty() {
-        return;
-    }
-    o.push_str("<ol>\n");
-    for t in items {
-        o.push_str("<li><a href=\"");
-        escape(o, &t.href);
-        o.push_str("\">");
-        escape(o, &t.label);
-        o.push_str("</a>");
-        list(o, &t.children);
-        o.push_str("</li>\n");
-    }
-    o.push_str("</ol>\n");
 }
 
 /// The start of an XHTML content document up to and including `<body>`,

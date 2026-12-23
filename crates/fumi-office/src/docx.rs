@@ -6,7 +6,7 @@ use fumi_core::zip::ZipArchive;
 
 use crate::Error;
 use crate::builder::{Builder, Format, esc, is_web_image, strip_tags};
-use crate::tree::{self, Element, Node};
+use fumi_core::xml::tree::{self, Element, Node};
 
 /// What the converter needs from the package besides the body.
 struct Ctx<'a> {

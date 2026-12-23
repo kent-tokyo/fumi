@@ -1,6 +1,7 @@
 //! WebAssembly bindings for PDF in the fumi reader. Kept apart from
 //! `fumi-wasm` so the PDF engine is downloaded only when a PDF is opened.
 
+use fumi_core::json::string;
 use fumi_pdf::{Family, LinkTarget, OutlineItem, Pdf};
 use wasm_bindgen::prelude::*;
 
@@ -312,19 +313,6 @@ fn outline(out: &mut String, items: &[OutlineItem]) {
         out.push('}');
     }
     out.push(']');
-}
-
-fn string(out: &mut String, s: &str) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }
 
 #[cfg(test)]
