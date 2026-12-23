@@ -965,6 +965,12 @@ const settle = () => page.waitForTimeout(600);
     await img.decode();
     return { w: img.naturalWidth, h: img.naturalHeight, epubTab: false };
   }, `${base}/test/fixtures/sample.pdf`);
+  // Let the panel's thumbnails finish loading before the next book replaces
+  // them (their blob URLs are revoked then).
+  await page.waitForFunction(() => {
+    const tiles = [...document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pages li")];
+    return tiles.length > 0 && tiles.every((li) => li.querySelector("img")?.complete);
+  }, null, { timeout: 5000 });
   check("PDF thumbnail", pdfThumb.w > pdfThumb.h && pdfThumb.w >= 100, JSON.stringify(pdfThumb));
   const reflow = await reader(async (src) => {
     const r = document.querySelector("fumi-reader");
