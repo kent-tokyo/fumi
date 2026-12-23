@@ -41,6 +41,7 @@ import { stringsOf, translator } from "./i18n.js";
 import { STYLE, THEMES, MARGINS, typographyCss } from "./styles.js";
 import { findText, nodePath, nodeAt, cfiSteps, cfiSplit, cfiParse, cfiResolve, rangeText } from "./positions.js";
 import { glyphAt, spanRects, spanText, wordAt, GENERIC_PDF_FONT, SEPARATORS } from "./pdf-text.js";
+import { safeBlob, sanitizeDocument } from "./sanitize.js";
 import { isNoteref, noteOf, sanitizeNote } from "./footnotes.js";
 import { ReadAloud } from "./read-aloud.js";
 import { Strip } from "./strip.js";
@@ -73,8 +74,11 @@ class Rpc {
     this.seq = 0;
     /** @type {Map<number, {resolve: (v: any) => void, reject: (e: Error) => void}>} */
     this.pending = new Map();
+    /** A trap inside WebAssembly leaves its memory unusable: the next book gets a new worker. */
+    this.broken = false;
     worker.onmessage = (e) => {
-      const { id, ok, value, error } = e.data;
+      const { id, ok, value, error, fatal } = e.data;
+      if (fatal) this.broken = true;
       const p = this.pending.get(id);
       if (!p) return;
       this.pending.delete(id);
@@ -923,6 +927,11 @@ export class FumiReader extends HTMLElement {
       this.#userPanelData = options.panels ?? null;
       this.#authorPanels = null;
       this.hideFootnote();
+      if (this.#rpc?.broken) {
+        this.#rpc.worker.terminate();
+        this.#rpc = null;
+        this.#fontLoads.clear();
+      }
       if (Array.isArray(source) || (typeof FileList !== "undefined" && source instanceof FileList)) {
         this.#book = await this.#openFiles(/** @type {File[]} */ ([...source]));
         this.dataset.format = this.#book.format;
@@ -1179,13 +1188,12 @@ export class FumiReader extends HTMLElement {
     // The book's own scripts never run. The section frame allows scripts
     // only so that the reader's listeners fire in it (WebKit runs no event
     // listeners at all in a frame sandboxed without allow-scripts, so taps,
-    // swipes and selection did nothing in Safari). Scripts, handler
-    // attributes, nested frames and plug-ins are removed, and a content
-    // security policy blocks whatever is left (javascript: URLs and the like).
-    for (const s of [...doc.querySelectorAll("script, iframe, frame, frameset, object, embed, applet, portal, meta[http-equiv]")]) s.remove();
-    for (const el of doc.querySelectorAll("*")) {
-      for (const a of [...el.attributes]) if (/^on/i.test(a.localName)) el.removeAttributeNode(a);
-    }
+    // swipes and selection did nothing in Safari). Everything that could
+    // run is removed, and a content security policy blocks whatever is left.
+    sanitizeDocument(doc);
+    // Parsed here with scripting off, a <noscript> holds markup; the frame
+    // reads it as raw text, which its own contents could end early.
+    if (type === "text/html") for (const n of doc.querySelectorAll("noscript")) n.replaceChildren();
     // Lazy images (saved web pages) would load only once scrolled into view,
     // which pages never are: their size is needed for the layout.
     for (const img of doc.querySelectorAll("img[loading], iframe[loading]")) img.removeAttribute("loading");
@@ -1267,7 +1275,7 @@ export class FumiReader extends HTMLElement {
           const css = await this.#rewriteCss(new TextDecoder().decode(res.bytes), res.path);
           return URL.createObjectURL(new Blob([css], { type: "text/css" }));
         }
-        return URL.createObjectURL(new Blob([res.bytes], { type: res.type }));
+        return URL.createObjectURL(safeBlob(res.bytes, res.type));
       });
       this.#urls.set(key, url);
     }

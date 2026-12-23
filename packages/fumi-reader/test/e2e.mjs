@@ -1982,6 +1982,35 @@ const settle = () => page.waitForTimeout(600);
   check("the reader works after a damaged file", after.title === "紅樓夢" && after.shown, JSON.stringify(after));
 }
 
+// 26. A book's script never runs, even from an image opened on its own, and a
+// URL with a stray "%" still opens.
+{
+  await fs.copyFile(path.join(pkg, "test/fixtures/hostile.epub"), path.join(pkg, "test/fixtures/100%.epub"));
+  const { meta } = await open("100%25.epub");
+  check("a URL with a stray % opens", meta.title === "Hostile", meta.title);
+  const got = await page.evaluate(async () => {
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const read = async (id) => {
+      const res = await fetch(doc.getElementById(id).src);
+      return { type: res.headers.get("content-type"), text: await res.text() };
+    };
+    return { svg: await read("svg"), html: await read("page"), href: doc.getElementById("js").getAttribute("href") };
+  });
+  check(
+    "an SVG image keeps no script",
+    got.svg.type === "image/svg+xml" && got.svg.text.includes("<rect") && !/script|onload|iframe|<set|xml-stylesheet/i.test(got.svg.text),
+    JSON.stringify(got.svg),
+  );
+  check("an HTML resource is not served as a page", got.html.type === "application/octet-stream", got.html.type);
+  check("javascript: links are removed", got.href === null, String(got.href));
+  const src = await page.evaluate(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.getElementById("svg").src);
+  await page.evaluate((u) => void (window.__tab = window.open(u)), src);
+  await page.waitForTimeout(300);
+  const ran = await page.evaluate(() => window.__tab.__pwned ?? window.__pwned ?? null);
+  check("the SVG opened in a tab runs nothing", ran === null, String(ran));
+  await page.evaluate(() => window.__tab.close());
+}
+
 // The published types (dist/*.d.ts) name only members the elements have.
 {
   const members = async (file, cls) => {

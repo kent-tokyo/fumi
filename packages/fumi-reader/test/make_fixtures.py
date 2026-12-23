@@ -116,6 +116,20 @@ with zipfile.ZipFile(out / "notes.epub", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("OEBPS/text/c1.xhtml", note_ch)
     z.writestr("OEBPS/text/notes.xhtml", notes_file)
 
+# A book that tries to run script: from an SVG image (which a reader can open
+# in a tab of its own), a javascript: link, XSLT and a <noscript>. Each would
+# set window.__pwned.
+pwn = "window.__pwned='%s'"
+evil_svg = f"""<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="x.xsl"?><svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" onload="{pwn % 'onload'}"><script>{pwn % 'script'}</script>
+<a href=" java&#9;script:{pwn % 'link'}"><rect width="40" height="40"/></a><set attributeName="href" to="javascript:0"/><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="javascript:0"/></foreignObject></svg>"""
+with zipfile.ZipFile(out / "hostile.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>')
+    z.writestr("b.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Hostile</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="s" href="e.svg" media-type="image/svg+xml"/><item id="h" href="e.html" media-type="text/html"/></manifest><spine><itemref idref="c"/></spine></package>')
+    z.writestr("c.xhtml", f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title></head><body><p><a id="js" href="javascript:{pwn % "anchor"}">link</a></p><img id="svg" src="e.svg" alt=""/><img id="page" src="e.html" alt=""/></body></html>')
+    z.writestr("e.svg", evil_svg)
+    z.writestr("e.html", f"<script>{pwn % 'html'}</script>")
+
 # A small PDF (3 pages, the last landscape, with an outline).
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf", out / "box.ttf")

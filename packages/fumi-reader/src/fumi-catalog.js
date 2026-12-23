@@ -68,6 +68,8 @@ export class FumiCatalog extends HTMLElement {
   #history = [];
   #loading = 0;
   #root;
+  /** The catalog's own origin, the only one `credentials="include"` goes to. */
+  #home = "";
 
   constructor() {
     super();
@@ -113,6 +115,7 @@ export class FumiCatalog extends HTMLElement {
   attributeChangedCallback(name, _old, value) {
     if (name === "src" && value) {
       this.#history = [];
+      this.#home = "";
       this.load(value, { push: false });
     }
   }
@@ -122,10 +125,17 @@ export class FumiCatalog extends HTMLElement {
     return this.#catalog;
   }
 
-  /** @returns {RequestInit} */
-  get #init() {
+  /**
+   * Fetch options for `url`. Feeds link to other servers (and search on
+   * them): those get no credentials because the catalog's own server does.
+   * @param {string} url @returns {RequestInit}
+   */
+  #init(url) {
     const c = this.getAttribute("credentials");
-    return c ? { credentials: /** @type {RequestCredentials} */ (c) } : {};
+    if (!c) return {};
+    const origin = new URL(url, document.baseURI).origin;
+    this.#home ||= new URL(this.getAttribute("src") || url, document.baseURI).origin;
+    return { credentials: /** @type {RequestCredentials} */ (c === "include" && origin !== this.#home ? "same-origin" : c) };
   }
 
   /**
@@ -137,7 +147,7 @@ export class FumiCatalog extends HTMLElement {
     const ticket = ++this.#loading;
     this.#status(this.#t("Loading…"));
     try {
-      const catalog = await loadCatalog(url, this.#init);
+      const catalog = await loadCatalog(url, this.#init(url));
       if (ticket !== this.#loading) return catalog;
       if (push && this.#catalog) this.#history.push(this.#catalog.url);
       // Feeds without their own search keep the one from where they were reached.
@@ -163,7 +173,7 @@ export class FumiCatalog extends HTMLElement {
   async search(terms) {
     if (!this.#catalog?.search) throw new Error("the catalog has no search");
     try {
-      return await this.load(await searchUrl(this.#catalog, terms, this.#init));
+      return await this.load(await searchUrl(this.#catalog, terms, this.#init(this.#catalog.search.href)));
     } catch (error) {
       this.#fail(error);
       throw error;

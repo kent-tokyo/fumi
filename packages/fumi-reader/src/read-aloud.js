@@ -139,7 +139,12 @@ export class ReadAloud {
     const items = clips
       .map((c) => {
         const hash = c.text.indexOf("#");
-        const id = hash >= 0 ? decodeURIComponent(c.text.slice(hash + 1)) : "";
+        let id = hash >= 0 ? c.text.slice(hash + 1) : "";
+        try {
+          id = decodeURIComponent(id);
+        } catch {
+          // Keep it as written.
+        }
         const el = hash >= 0 && c.text.slice(0, hash) === path && id ? doc.getElementById(id) : null;
         return { ...c, el };
       })
