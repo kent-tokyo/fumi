@@ -54,7 +54,7 @@ jobs:
         run: |
           npm pack --dry-run 2>&1 | tee pack.txt
           for f in fumi-reader.js fumi-catalog.js worker.js range.js decode.js styles.js positions.js \
-                   pdf-text.js footnotes.js speech.js \
+                   pdf-text.js footnotes.js speech.js read-aloud.js strip.js \
                    wasm/fumi_wasm_bg.wasm wasm/fumi_pdf_wasm_bg.wasm \
                    wasm/fumi_archive_wasm_bg.wasm wasm/fumi_convert_wasm_bg.wasm \
                    wasm/fumi_text_wasm_bg.wasm wasm/fumi_legacy_wasm_bg.wasm; do
