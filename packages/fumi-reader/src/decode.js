@@ -46,8 +46,29 @@ function guessEncoding(bytes) {
 }
 
 /**
- * Decodes text: the declared encoding if any, a byte order mark, UTF-8, or
- * else the most likely legacy encoding (GB18030, Big5, Shift_JIS, EUC-KR or
+ * The byte order of UTF-16 text without a byte order mark, or "" if it is
+ * not UTF-16. ASCII characters in UTF-16 have a zero byte, always on the same
+ * side; text in other encodings has none.
+ * @param {Uint8Array} bytes
+ */
+function guessUtf16(bytes) {
+  let even = 0;
+  let odd = 0;
+  const n = Math.min(bytes.length, 4096) & ~1;
+  for (let i = 0; i < n; i += 2) {
+    if (bytes[i] === 0) even++;
+    if (bytes[i + 1] === 0) odd++;
+  }
+  // (At least 4: a stray zero, such as a terminator, is not enough.)
+  if (odd >= 4 && odd > n / 6 && even < n / 50) return "utf-16le";
+  if (even >= 4 && even > n / 6 && odd < n / 50) return "utf-16be";
+  return "";
+}
+
+/**
+ * Decodes text: a byte order mark, the declared encoding if any, UTF-16
+ * without a mark (before UTF-8, which ASCII with zero bytes also is), UTF-8,
+ * or else the most likely legacy encoding (GB18030, Big5, Shift_JIS, EUC-KR or
  * windows-1252).
  * @param {Uint8Array} bytes
  * @param {string} [declared]
@@ -62,20 +83,12 @@ export function decodeText(bytes, declared) {
       // Unknown label: detect.
     }
   }
+  const utf16 = guessUtf16(bytes);
+  if (utf16) return new TextDecoder(utf16).decode(bytes);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     // Not UTF-8.
   }
-  // UTF-16 without a byte order mark: ASCII text has every other byte zero.
-  let even = 0;
-  let odd = 0;
-  const n = Math.min(bytes.length, 4096) & ~1;
-  for (let i = 0; i < n; i += 2) {
-    if (bytes[i] === 0) even++;
-    if (bytes[i + 1] === 0) odd++;
-  }
-  if (n >= 64 && odd > n / 6 && even < n / 50) return new TextDecoder("utf-16le").decode(bytes);
-  if (n >= 64 && even > n / 6 && odd < n / 50) return new TextDecoder("utf-16be").decode(bytes);
   return new TextDecoder(guessEncoding(bytes)).decode(bytes);
 }

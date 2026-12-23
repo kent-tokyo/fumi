@@ -965,6 +965,12 @@ const settle = () => page.waitForTimeout(600);
     await img.decode();
     return { w: img.naturalWidth, h: img.naturalHeight, epubTab: false };
   }, `${base}/test/fixtures/sample.pdf`);
+  // Let the panel's thumbnails finish loading before the next book replaces
+  // them (their blob URLs are revoked then).
+  await page.waitForFunction(() => {
+    const tiles = [...document.querySelector("fumi-reader").shadowRoot.querySelectorAll(".pages li")];
+    return tiles.length > 0 && tiles.every((li) => li.querySelector("img")?.complete);
+  }, null, { timeout: 5000 });
   check("PDF thumbnail", pdfThumb.w > pdfThumb.h && pdfThumb.w >= 100, JSON.stringify(pdfThumb));
   const reflow = await reader(async (src) => {
     const r = document.querySelector("fumi-reader");
@@ -1481,6 +1487,9 @@ const settle = () => page.waitForTimeout(600);
   check("english text hyphenates", hy === "auto", hy);
   const pgz = await open("gutenberg-0.zip");
   check("zipped gutenberg text", pgz.meta.format === "text" && pgz.meta.title === "Café Stories" && pgz.meta.sections.length === 4, JSON.stringify({ format: pgz.meta.format, title: pgz.meta.title }));
+
+  const u16 = await open("gutenberg-utf16le.txt");
+  check("UTF-16 text without a byte order mark", u16.meta.format === "text" && u16.meta.title === "Cafe Stories" && u16.meta.sections.length === 4, JSON.stringify({ format: u16.meta.format, title: u16.meta.title, n: u16.meta.sections.length }));
 
   const gbk = await open("sanguo-gbk.txt");
   check("GBK novel decoded", gbk.meta.format === "text" && gbk.meta.language === "zh-Hans" && gbk.meta.author === "羅貫中" && gbk.meta.toc.map((t) => t.label.replace(/\s/g, "")).join("|") === "第一回宴桃园豪杰三结义|第二回张翼德怒鞭督邮", JSON.stringify({ language: gbk.meta.language, toc: gbk.meta.toc }));

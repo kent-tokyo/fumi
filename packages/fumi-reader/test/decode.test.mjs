@@ -12,10 +12,19 @@ test("UTF-8, with and without a byte order mark", () => {
 test("UTF-16 by its byte order mark, or by its zero bytes", () => {
   assert.equal(decodeText(bytes(0xff, 0xfe, 0x2a, 0x73)), "猪");
   assert.equal(decodeText(bytes(0xfe, 0xff, 0x73, 0x2a)), "猪");
-  // (Some non-ASCII is needed: ASCII alone, zeros and all, is valid UTF-8.)
-  const ascii = "café text, long enough to be told apart from UTF-8";
-  const le = bytes(...[...ascii].flatMap((c) => [c.charCodeAt(0), 0]));
-  assert.equal(decodeText(le), ascii);
+  // Without a mark: ASCII alone, zeros and all, is also valid UTF-8.
+  for (const text of ["café text", "Plain ASCII text.\r\n".repeat(300), "Chapter 1"]) {
+    const le = bytes(...[...text].flatMap((c) => [c.charCodeAt(0), 0]));
+    const be = bytes(...[...text].flatMap((c) => [0, c.charCodeAt(0)]));
+    assert.equal(decodeText(le), text);
+    assert.equal(decodeText(be), text);
+  }
+});
+
+test("a stray zero byte does not make UTF-8 text UTF-16", () => {
+  for (const text of ["abc\0", "ab\0", "abc\0\0\0\0\0\0\0\0\0", "吾輩は猫\0である"]) {
+    assert.equal(decodeText(new TextEncoder().encode(text)), text);
+  }
 });
 
 test("legacy CJK encodings are detected", () => {
