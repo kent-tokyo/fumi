@@ -13,6 +13,8 @@ def png(w, h, rgb):
 para = "　｜吾輩《わがはい》は猫である。名前はまだ無い。どこで生れたかとんと見当《けんとう》［＃「見当」に傍点］がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。\n"
 aozora = "吾輩は猫である\n夏目漱石\n\n［＃３字下げ］一［＃「一」は大見出し］\n\n" + para * 40 + "［＃改ページ］\n［＃３字下げ］二［＃「二」は大見出し］\n" + para * 10 + "［＃挿絵（fig01.png）入る］\n\n底本：テスト\n"
 (out / "neko-sjis.txt").write_bytes(aozora.replace("\n", "\r\n").encode("shift_jis"))
+# The same in UTF-16 without a byte order mark.
+(out / "neko-utf16le.txt").write_bytes(aozora.replace("\n", "\r\n").encode("utf-16-le"))
 with zipfile.ZipFile(out / "neko_ruby.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("neko/neko.txt", aozora.encode("shift_jis"))
     z.writestr("neko/fig01.png", png(40, 30, (200, 60, 60)))

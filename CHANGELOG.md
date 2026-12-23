@@ -14,6 +14,9 @@ crate is at `0.0.1` in the repository.
 
 - ASCII-only text in UTF-16 without a byte order mark is no longer taken for
   UTF-8 and shown with a stray character after every letter.
+- Chinese, Japanese and Korean text in UTF-16 without a byte order mark is
+  recognised.
+- Modern Chinese text in GB18030 / GBK is no longer taken for Korean (EUC-KR).
 
 ## [fumi-reader 0.1.8] - 2026-12-23
 

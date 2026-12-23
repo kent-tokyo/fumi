@@ -1490,6 +1490,8 @@ const settle = () => page.waitForTimeout(600);
 
   const u16 = await open("gutenberg-utf16le.txt");
   check("UTF-16 text without a byte order mark", u16.meta.format === "text" && u16.meta.title === "Cafe Stories" && u16.meta.sections.length === 4, JSON.stringify({ format: u16.meta.format, title: u16.meta.title, n: u16.meta.sections.length }));
+  const u16ja = await open("neko-utf16le.txt");
+  check("Japanese UTF-16 text without a byte order mark", u16ja.meta.title === "吾輩は猫である" && u16ja.meta.direction === "rtl", JSON.stringify({ title: u16ja.meta.title, direction: u16ja.meta.direction }));
 
   const gbk = await open("sanguo-gbk.txt");
   check("GBK novel decoded", gbk.meta.format === "text" && gbk.meta.language === "zh-Hans" && gbk.meta.author === "羅貫中" && gbk.meta.toc.map((t) => t.label.replace(/\s/g, "")).join("|") === "第一回宴桃园豪杰三结义|第二回张翼德怒鞭督邮", JSON.stringify({ language: gbk.meta.language, toc: gbk.meta.toc }));
