@@ -19,8 +19,8 @@ workspace = true
 fumi-comic.workspace = true
 fumi-core.workspace = true
 rars = { version = "0.13", default-features = false }
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["bzip2", "ppmd"] }
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "ppmd"] }
 
 [dev-dependencies]
 rars = { version = "0.13", default-features = false, features = ["write"] }
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress"] }
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress"] }
