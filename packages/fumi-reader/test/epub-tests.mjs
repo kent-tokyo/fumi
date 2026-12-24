@@ -41,7 +41,7 @@ async function open(name, viewport = { width: 900, height: 640 }) {
 
 /** Runs `fn(doc, reader)` against the shown section's document. */
 const inFrame = (fn) =>
-  page.evaluate(`(${fn})(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument, document.querySelector("fumi-reader"))`);
+  page.evaluate(`(${fn})(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument, document.querySelector("fumi-reader"))`);
 
 const shown = () =>
   page.evaluate(() => {

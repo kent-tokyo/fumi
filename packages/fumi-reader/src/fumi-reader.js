@@ -36,6 +36,7 @@
  * at a character in the text, so they survive font size and window changes.
  */
 
+import { fetchAhead } from "./range.js";
 import { Controls } from "./ui.js";
 import { stringsOf, translator } from "./i18n.js";
 import { STYLE, THEMES, MARGINS, typographyCss } from "./styles.js";
@@ -69,6 +70,19 @@ function warmWorker() {
   warmed = true;
   for (const file of ["./decode.js", "./range.js", "./wasm/fumi_wasm.js", "./wasm/fumi_wasm_bg.wasm"]) {
     // Read to the end, so that the response is kept.
+    fetch(new URL(file, import.meta.url))
+      .then((res) => res.arrayBuffer())
+      .catch(() => {});
+  }
+}
+
+let warmedPdf = false;
+
+/** Starts fetching the PDF module, for a book that looks like a PDF. */
+function warmPdf() {
+  if (warmedPdf) return;
+  warmedPdf = true;
+  for (const file of ["./wasm/fumi_pdf_wasm.js", "./wasm/fumi_pdf_wasm_bg.wasm"]) {
     fetch(new URL(file, import.meta.url))
       .then((res) => res.arrayBuffer())
       .catch(() => {});
@@ -963,12 +977,21 @@ export class FumiReader extends HTMLElement {
         this.dispatchEvent(new CustomEvent("fumi-load", { detail: this.#book }));
         return;
       }
-      this.#rpc ??= new Rpc(createWorker());
+      const cold = !this.#rpc;
+      const rpc = (this.#rpc ??= new Rpc(createWorker()));
       let bytes;
       if (typeof source === "string" || source instanceof URL) {
         // The worker fetches it: a large EPUB or CBZ only in parts.
         const url = new URL(source, document.baseURI).href;
-        this.#book = await this.#rpc.call("openUrl", { url, format: options.format, partial: options.partial ?? "auto" });
+        const partial = options.partial ?? "auto";
+        const { format } = options;
+        // A new worker takes a while to start: the first requests are made meanwhile.
+        const inParts = partial !== false && (!format || ["epub", "comic", "cbz", "pdf"].includes(format));
+        if (cold && (format === "pdf" || (!format && /\.pdf$/i.test(new URL(url).pathname)))) warmPdf();
+        const ahead = cold && inParts ? await fetchAhead(url, partial) : null;
+        if (ahead && new TextDecoder("latin1").decode(ahead.head.bytes.slice(0, 1024)).includes("%PDF-")) warmPdf();
+        const transfer = ahead ? [ahead.head.bytes, ...(ahead.tail ? [ahead.tail.bytes] : [])] : [];
+        this.#book = await rpc.call("openUrl", { url, format, partial, ...ahead }, transfer);
       } else if (source instanceof Blob) {
         bytes = await source.arrayBuffer();
       } else if (ArrayBuffer.isView(source)) {
@@ -977,7 +1000,7 @@ export class FumiReader extends HTMLElement {
         bytes = source.slice(0);
       }
       const name = typeof File !== "undefined" && source instanceof File ? source.name : "";
-      if (bytes) this.#book = await this.#rpc.call("open", { bytes, format: options.format, name }, [bytes]);
+      if (bytes) this.#book = await rpc.call("open", { bytes, format: options.format, name }, [bytes]);
       this.dataset.format = this.#book.format;
       this.#takePanelData();
       const saved = await this.#loadSaved();
@@ -1162,9 +1185,20 @@ export class FumiReader extends HTMLElement {
     const back = this.#back?.index === index ? this.#back : null;
     const loaded = back && (await back.ready);
     if (token !== this.#token) return;
-    if (loaded && back === this.#back) {
-      this.#swapIn(back);
+    const kept = this.#kept?.index === index && !this.#scrolled ? this.#kept : null;
+    if (kept) {
+      this.#kept = null;
+      // The chapter being left is the next one again: keep it laid out.
+      this.#dropBack();
+      this.#back = { index: this.#section, frame: this.#swapIn(kept, "back"), url: this.#keptUrl, ready: Promise.resolve(true), cancel: () => {} };
+    } else if (loaded && back === this.#back) {
+      this.#back = null;
+      const forward = index === this.#step(this.#section, 1) && !this.#scrolled;
+      this.#dropKept();
+      if (forward) this.#kept = { index: this.#section, frame: this.#swapIn(back, "kept"), url: this.#keptUrl };
+      else this.#swapIn(back, "");
     } else {
+      this.#dropKept();
       const ahead = this.#ahead?.index === index ? await this.#ahead.ready : null;
       const { text, type } = ahead ?? (await this.#load(index));
       if (token !== this.#token) return;
@@ -1177,6 +1211,9 @@ export class FumiReader extends HTMLElement {
       if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
       this.#docUrl = url;
       if (token !== this.#token) return;
+      // Styled for pages before its first layout is used, so that the
+      // section is not laid out twice.
+      this.#layout();
       await contentReady(/** @type {Document} */ (this.iframe.contentDocument));
       if (token !== this.#token) return;
     }
@@ -1238,6 +1275,23 @@ export class FumiReader extends HTMLElement {
    */
   #back = null;
 
+  /**
+   * The section read before this one, still laid out in a hidden frame, so
+   * that turning back into it only swaps the frames.
+   * @type {{ index: number, frame: HTMLIFrameElement, url: string } | null}
+   */
+  #kept = null;
+  /** The blob URL of the frame `#swapIn` took out of view. */
+  #keptUrl = "";
+
+  #dropKept() {
+    const kept = this.#kept;
+    if (!kept) return;
+    this.#kept = null;
+    kept.frame.remove();
+    if (kept.url) URL.revokeObjectURL(kept.url);
+  }
+
   /** Fills the hidden frame once the end of the section is near. */
   #layAhead() {
     const ahead = this.#ahead;
@@ -1275,21 +1329,37 @@ export class FumiReader extends HTMLElement {
     }).catch(() => done(false));
   }
 
-  /** Shows the hidden frame in place of the current one. @param {{ frame: HTMLIFrameElement, url: string }} back */
-  #swapIn(back) {
-    this.#back = null;
+  /**
+   * Shows a hidden frame in place of the current one, which is kept hidden
+   * with the class `keep` (its URL in `#keptUrl`) or, without one, removed.
+   * @param {{ frame: HTMLIFrameElement, url: string }} next
+   * @param {"back" | "kept" | ""} keep
+   * @returns {HTMLIFrameElement} the frame taken out of view
+   */
+  #swapIn(next, keep) {
     const old = this.iframe;
     const focused = this.shadowRoot?.activeElement === old;
-    const { frame } = back;
+    const { frame } = next;
     frame.className = "";
     frame.removeAttribute("aria-hidden");
     frame.removeAttribute("tabindex");
     frame.title = old.title;
     this.iframe = frame;
-    old.remove();
-    if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
-    this.#docUrl = back.url;
+    if (keep) {
+      old.contentDocument?.getSelection()?.removeAllRanges();
+      // Marks are painted again when it is shown; reading aloud or search may have stopped meanwhile.
+      /** @type {any} */ (old.contentWindow)?.CSS?.highlights?.clear();
+      old.className = keep;
+      old.setAttribute("aria-hidden", "true");
+      old.tabIndex = -1;
+      this.#keptUrl = this.#docUrl;
+    } else {
+      old.remove();
+      if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
+    }
+    this.#docUrl = next.url;
     if (focused) this.focus({ preventScroll: true });
+    return old;
   }
 
   #dropBack() {
@@ -1494,7 +1564,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     // read from its own styles.
     this.#prefill = css + pages;
     css += `${pages}html { writing-mode: ${wm} !important; }\n`;
-    style.textContent = css;
+    // Set only when it changes: setting it again would lay the section out again.
+    if (style.textContent !== css) style.textContent = css;
 
     const root = /** @type {Element} */ (doc.scrollingElement || doc.documentElement);
     const span = this.#axis === "y" ? H : W;
@@ -1573,6 +1644,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   #show(page) {
     if (!this.iframe.contentWindow) return;
     this.#page = Math.min(this.#pages - 1, Math.max(0, page));
+    // Well into this section: the one before is unlikely to be gone back to.
+    if (this.#kept && this.#page >= 10) this.#dropKept();
     this.#scrollTo(this.#page * this.#stride);
     this.#located();
   }
@@ -1677,8 +1750,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       return;
     }
     if (!this.#book || !this.iframe.contentDocument) return;
-    // The hidden frame was laid out for the old size or settings.
+    // The hidden frames were laid out for the old size or settings.
     this.#dropBack();
+    this.#dropKept();
     // Keep the first character on screen in view across the new layout.
     const anchor = this.#captureAnchor();
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
@@ -1686,8 +1760,14 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#show(this.#pageOfPosition({ fraction, ...(anchor && { anchor: anchor.path, offset: anchor.offset }) }));
   }
 
+  /** @type {WeakSet<Document>} */
+  #wired = new WeakSet();
+
   /** Wires input handlers inside the content document. @param {Document} doc */
   #wire(doc) {
+    // A frame kept from before is wired already.
+    if (this.#wired.has(doc)) return;
+    this.#wired.add(doc);
     doc.addEventListener("keydown", (e) => this.#onKey(e));
     doc.addEventListener("click", (e) => {
       // A touch already handled as a tap (see #wireSwipe).
@@ -3420,6 +3500,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     clearTimeout(this.#aheadTimer);
     this.#ahead = null;
     this.#dropBack();
+    this.#dropKept();
     this.#prefill = "";
     for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u), () => {});
     this.#urls.clear();

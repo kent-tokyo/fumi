@@ -1,6 +1,11 @@
 // @ts-check
 // Fetching a book in parts with HTTP range requests.
 
+/** Files at least this large are read in parts when the server allows it. */
+export const PARTIAL_MIN = 16 << 20;
+/** The first request: the start of the file, and whether ranges work. */
+export const PROBE = 64 << 10;
+
 /** Statuses worth asking again for: timeouts, overload and server errors. */
 const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504]);
 /** Tries per request after a network error or a transient status. */
@@ -180,4 +185,33 @@ export function hasZipEnd(bytes) {
     if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 5 && bytes[i + 3] === 6) return true;
   }
   return false;
+}
+
+/**
+ * The first request for a book, and the end of one that will be read in
+ * parts, made by the page while the worker starts so that they need not
+ * wait for it. Null when the worker should ask itself: it reports errors.
+ * @param {string} url @param {boolean | "auto"} partial
+ * @returns {Promise<{ head: { status: number, contentRange: string | null, bytes: ArrayBuffer }, tail?: { at: number, bytes: ArrayBuffer } } | null>}
+ */
+export async function fetchAhead(url, partial) {
+  try {
+    const res = await fetch(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
+    const header = res.headers.get("Content-Range");
+    const range = contentRange(header);
+    if (!res.ok || (res.status === 206 && (!range || range[0] !== 0))) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const bytes = await res.arrayBuffer();
+    const head = { status: res.status, contentRange: header, bytes };
+    const size = res.status === 206 && range ? range[2] : NaN;
+    if (!(size > bytes.byteLength) || (partial === "auto" && size < PARTIAL_MIN)) return { head };
+    setRemoteSize(size);
+    const at = Math.max(Math.min(bytes.byteLength, (range?.[1] ?? 0) + 1), size - PROBE);
+    const tail = await fetchRange(url, at, size).catch(() => null);
+    return { head, ...(tail && { tail: { at, bytes: tail.buffer } }) };
+  } catch {
+    return null;
+  }
 }

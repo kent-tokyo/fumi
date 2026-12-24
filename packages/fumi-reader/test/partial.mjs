@@ -161,7 +161,7 @@ const BOOKS = [
     // Chapter 7, laid out vertically, with its picture.
     shown: () => {
       const r = document.querySelector("fumi-reader");
-      const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+      const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
       const img = doc?.images[0];
       return {
         section: r.location.section,

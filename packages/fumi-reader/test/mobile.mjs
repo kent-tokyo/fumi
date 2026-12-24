@@ -55,7 +55,7 @@ const traceInput = () => reader(() => {
   const r = document.querySelector("fumi-reader");
   window.__input = [];
   const t0 = performance.now();
-  const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+  const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
   for (const type of ["touchstart", "touchend", "click", "dblclick"]) doc.addEventListener(type, () => window.__input.push(`${type}@${Math.round(performance.now() - t0)}`), { capture: true });
   r.addEventListener("click", (e) => window.__input.push(`host-click(${Math.round(e.clientX)},${Math.round(e.clientY)})@${Math.round(performance.now() - t0)}`), { capture: true });
   r.addEventListener("fumi-relocate", (e) => window.__input.push(`relocate:${e.detail.page}@${Math.round(performance.now() - t0)}`));
@@ -91,7 +91,7 @@ check("tap on the right margin turns back", l.page === 0, `${JSON.stringify(l)} 
 const swipe = (dx) =>
   page.evaluate(([x0, y0, dx]) => {
     const r = document.querySelector("fumi-reader");
-    const frame = r.shadowRoot.querySelector("iframe");
+    const frame = r.shadowRoot.querySelector("iframe:not(.back, .kept)");
     const doc = frame.contentDocument;
     const fr = frame.getBoundingClientRect();
     const target = doc.elementFromPoint(x0 - fr.left, y0 - fr.top) || doc.body;
@@ -147,7 +147,7 @@ await page.locator('fumi-reader select[data-attr="font-family"]').selectOption("
 await settle();
 const font = await reader(() => {
   const r = document.querySelector("fumi-reader");
-  return { attr: r.getAttribute("font-family"), body: getComputedStyle(r.shadowRoot.querySelector("iframe").contentDocument.body).fontFamily };
+  return { attr: r.getAttribute("font-family"), body: getComputedStyle(r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body).fontFamily };
 });
 check("font setting applies", font.attr === "sans-serif" && /sans-serif/.test(font.body), JSON.stringify(font));
 // Aa again closes the sheet; then a tap in the middle hides the menu.
@@ -163,7 +163,7 @@ if (shots) await page.screenshot({ path: `${shots}/mobile-${engine}-menu.png` })
 
 // The book's own scripts stay blocked although the frame allows the reader's.
 const blocked = await reader(async () => {
-  const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+  const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
   const s = doc.createElement("script");
   s.textContent = "window.parent.__bookScriptRan = true";
   doc.head.append(s);

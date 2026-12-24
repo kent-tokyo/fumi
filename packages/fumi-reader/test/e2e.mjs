@@ -83,7 +83,7 @@ async function open(file, { keepStorage = false } = {}) {
 
 const frame = () => page.evaluate(() => {
   const r = document.querySelector("fumi-reader");
-  const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+  const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
   return {
     loc: r.location,
     wm: getComputedStyle(doc.body).writingMode,
@@ -189,7 +189,7 @@ const paged = () => page.evaluate(() => {
     sizes: shown.map((e) => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]),
     loaded: shown.every((e) => e.tagName !== "IMG" || (e.complete && e.naturalWidth > 0)),
     fxl: shown.filter((e) => e.tagName === "DIV").map((e) => {
-      const img = e.querySelector("iframe").contentDocument?.images[0];
+      const img = e.querySelector("iframe:not(.back, .kept)").contentDocument?.images[0];
       return !!img && img.complete && img.naturalWidth > 0;
     }),
   };
@@ -312,7 +312,7 @@ const settle = () => page.waitForTimeout(600);
   });
   const stillVisible = await reader((pos) => {
     const r = document.querySelector("fumi-reader");
-    const frame = r.shadowRoot.querySelector("iframe");
+    const frame = r.shadowRoot.querySelector("iframe:not(.back, .kept)");
     const doc = frame.contentDocument;
     let node = doc.body;
     for (const i of pos.anchor) node = node.childNodes[i];
@@ -405,7 +405,7 @@ const settle = () => page.waitForTimeout(600);
   });
   const v = await reader((pos) => {
     const r = document.querySelector("fumi-reader");
-    const frame = r.shadowRoot.querySelector("iframe");
+    const frame = r.shadowRoot.querySelector("iframe:not(.back, .kept)");
     const doc = frame.contentDocument;
     let node = doc.body;
     for (const i of pos.anchor) node = node.childNodes[i];
@@ -432,7 +432,7 @@ const settle = () => page.waitForTimeout(600);
   const jumped = await reader(async (hit) => {
     const r = document.querySelector("fumi-reader");
     await r.goTo(hit);
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     const hl = win.CSS.highlights.get("fumi-search");
     // The highlighted range for this hit must be on screen.
     const ranges = [...hl];
@@ -495,7 +495,7 @@ const settle = () => page.waitForTimeout(600);
   await page.waitForTimeout(300);
   const st = await ui(() => {
     const r = document.querySelector("fumi-reader");
-    const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+    const body = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body;
     return { size: r.getAttribute("font-size"), theme: r.getAttribute("theme"), color: getComputedStyle(body).color, bg: getComputedStyle(r).backgroundColor };
   });
   check("settings change size and theme", st.size === "110%" && st.theme === "dark" && st.color === "rgb(214, 214, 214)" && st.bg === "rgb(22, 23, 26)", JSON.stringify(st));
@@ -504,7 +504,7 @@ const settle = () => page.waitForTimeout(600);
   const before = await ui(() => document.querySelector("fumi-reader").location);
   const themed = await ui(async () => {
     const r = document.querySelector("fumi-reader");
-    const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+    const body = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body;
     r.setAttribute("theme", "sepia");
     await new Promise((res) => requestAnimationFrame(res));
     return { color: getComputedStyle(body).color, loc: r.location };
@@ -517,7 +517,7 @@ const settle = () => page.waitForTimeout(600);
       const r = document.querySelector("fumi-reader");
       r.setAttribute("theme", "auto");
       await new Promise((res) => requestAnimationFrame(res));
-      const body = r.shadowRoot.querySelector("iframe").contentDocument.body;
+      const body = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body;
       return { resolved: r.resolvedTheme, data: r.dataset.theme, color: getComputedStyle(body).color, bg: getComputedStyle(r).backgroundColor };
     });
   };
@@ -573,7 +573,7 @@ const settle = () => page.waitForTimeout(600);
   await page.waitForFunction(() => window.__spoken.length > 5, null, { timeout: 5000 }).catch(() => {});
   let sp = await reader(() => {
     const r = document.querySelector("fumi-reader");
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     return { speaking: r.speaking, spoken: window.__spoken.slice(0, 6), hl: win.CSS.highlights.has("fumi-speech") };
   });
   check("read aloud starts", events && sp.speaking && sp.hl, JSON.stringify(sp));
@@ -591,7 +591,7 @@ const settle = () => page.waitForTimeout(600);
     const before = r.location.page;
     await r.prev();
     await new Promise((res) => setTimeout(res, 50));
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     return { speaking: r.speaking, hl: win.CSS.highlights.has("fumi-speech"), events: window.__speechEvents, moved: r.location.page !== before };
   });
   check("turning by hand stops reading", !sp.speaking && !sp.hl && sp.moved && JSON.stringify(sp.events) === "[true,false]", JSON.stringify(sp));
@@ -986,7 +986,7 @@ const settle = () => page.waitForTimeout(600);
   // Select a paragraph that has ruby: the text read excludes the readings.
   const sel = await reader(() => new Promise((resolve) => {
     const r = document.querySelector("fumi-reader");
-    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const ruby = doc.querySelector("ruby");
     const range = doc.createRange();
     range.selectNodeContents(ruby.parentElement);
@@ -1001,7 +1001,7 @@ const settle = () => page.waitForTimeout(600);
     const events = [];
     r.addEventListener("fumi-highlights", (e) => events.push(e.detail.length));
     const h = await r.addHighlight({ color: "green" });
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     return { h, events, painted: win.CSS.highlights.get("fumi-mark-green")?.size ?? 0, cleared: win.document.getSelection().isCollapsed, none: await r.addHighlight() };
   });
   check("addHighlight from the selection", added.h?.color === "green" && added.h.text.length > 3 && added.painted === 1 && added.cleared && added.none === null && JSON.stringify(added.events) === "[1]", JSON.stringify(added).slice(0, 300));
@@ -1010,7 +1010,7 @@ const settle = () => page.waitForTimeout(600);
   const kept = await reader(async () => {
     const r = document.querySelector("fumi-reader");
     await r.goTo(r.highlights[0].position);
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     return { n: r.highlights.length, note: r.highlights[0].note, green: win.CSS.highlights.get("fumi-mark-green")?.size ?? 0, noted: win.CSS.highlights.get("fumi-note")?.size ?? 0 };
   });
   check("highlights and notes persist and repaint", meta && kept.n === 1 && kept.note === "メモ" && kept.green === 1 && kept.noted === 1, JSON.stringify(kept));
@@ -1020,7 +1020,7 @@ const settle = () => page.waitForTimeout(600);
   await reader(async () => {
     const r = document.querySelector("fumi-reader");
     for (const h of r.highlights) await r.removeHighlight(h.id);
-    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim().length > 12 && !n.parentElement.closest("rt, h1, h2, h3") ? 1 : 3) });
     const text = walker.nextNode();
     const range = doc.createRange();
@@ -1046,10 +1046,10 @@ const settle = () => page.waitForTimeout(600);
   check("menu swatch highlights", viaMenu.n === 1 && viaMenu.color === "blue" && viaMenu.hidden, JSON.stringify(viaMenu));
   const at = await reader(() => {
     const r = document.querySelector("fumi-reader");
-    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const range = [...doc.defaultView.CSS.highlights.get("fumi-mark-blue")][0];
     const rect = range.getClientRects()[0];
-    const f = r.shadowRoot.querySelector("iframe").getBoundingClientRect();
+    const f = r.shadowRoot.querySelector("iframe:not(.back, .kept)").getBoundingClientRect();
     return { x: f.left + rect.left + rect.width / 2, y: f.top + rect.top + Math.min(rect.height / 2, 8) };
   });
   await page.mouse.click(at.x, at.y);
@@ -1075,7 +1075,7 @@ const settle = () => page.waitForTimeout(600);
   await page.locator('fumi-reader .notes li button[aria-label="Remove highlight"]').click();
   const gone = await reader(() => {
     const r = document.querySelector("fumi-reader");
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     return { n: r.highlights.length, painted: win.CSS.highlights.has("fumi-mark-blue") };
   });
   check("highlight removed", gone.n === 0 && !gone.painted, JSON.stringify(gone));
@@ -1088,7 +1088,7 @@ const settle = () => page.waitForTimeout(600);
     const r = document.querySelector("fumi-reader");
     for (const [k, v] of Object.entries(attrs)) v === null ? r.removeAttribute(k) : r.setAttribute(k, v);
     await new Promise((res) => setTimeout(res, 300));
-    const frame = r.shadowRoot.querySelector("iframe");
+    const frame = r.shadowRoot.querySelector("iframe:not(.back, .kept)");
     const p = frame.contentDocument.querySelector("p");
     const cs = getComputedStyle(p);
     return { pages: r.location.pages, font: cs.fontFamily, lh: parseFloat(cs.lineHeight) / parseFloat(cs.fontSize), align: cs.textAlign, width: frame.getBoundingClientRect().width };
@@ -1100,7 +1100,7 @@ const settle = () => page.waitForTimeout(600);
   const narrow = await typo({ margin: "narrow" });
   check("margins change the text area", wide.width < plain.width && narrow.width > plain.width, `${narrow.width} > ${plain.width} > ${wide.width}`);
   const bad = await typo({ "font-family": "x } body { display: none", "line-height": "99", margin: "1px; color: red" });
-  const shown = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body).display);
+  const shown = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body).display);
   check("bad typography values are ignored", shown !== "none" && !(bad.lh > 2.3) && bad.width === plain.width, JSON.stringify({ bad, shown }));
   const reset = await typo({ "font-family": null, "line-height": null, margin: null, "text-align": null });
   check("typography resets", reset.pages === plain.pages && reset.font === plain.font && reset.width === plain.width, JSON.stringify(reset));
@@ -1119,7 +1119,7 @@ const settle = () => page.waitForTimeout(600);
 {
   const state = () => reader(() => {
     const r = document.querySelector("fumi-reader");
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     const root = win.document.scrollingElement;
     return { loc: r.location, x: win.scrollX, y: win.scrollY, sw: root.scrollWidth, sh: root.scrollHeight, cw: root.clientWidth, ch: root.clientHeight, cols: getComputedStyle(root).columnWidth };
   });
@@ -1133,7 +1133,7 @@ const settle = () => page.waitForTimeout(600);
   check("next() scrolls about a screen", st.y > st.ch * 0.8 && st.y < st.ch && st.loc.page === 1, JSON.stringify(st));
   // Scrolling by hand updates the location.
   const moved = relocated();
-  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentWindow.scrollTo(0, 100000));
+  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow.scrollTo(0, 100000));
   const end = await moved;
   check("scrolling to the end updates the page", end.page === end.pages - 1, JSON.stringify(end));
   const before = (await state()).loc.section;
@@ -1144,7 +1144,7 @@ const settle = () => page.waitForTimeout(600);
   st = await state();
   check("prev() at the top opens the previous section at its end", st.loc.section === before && st.y > 0 && st.y >= st.sh - st.ch - 2, JSON.stringify(st));
   // The place on screen survives switching back to pages.
-  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentWindow.scrollTo(0, 0));
+  await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow.scrollTo(0, 0));
   for (let i = 0; i < 3; i++) await reader(() => document.querySelector("fumi-reader").next());
   const anchor = await reader(() => document.querySelector("fumi-reader").position);
   await reader(() => document.querySelector("fumi-reader").removeAttribute("flow"));
@@ -1228,7 +1228,7 @@ const settle = () => page.waitForTimeout(600);
   const clickLink = async (sel) => {
     const at = await reader((sel) => {
       const r = document.querySelector("fumi-reader");
-      const f = r.shadowRoot.querySelector("iframe");
+      const f = r.shadowRoot.querySelector("iframe:not(.back, .kept)");
       const a = f.contentDocument.querySelector(sel);
       const rect = a.getBoundingClientRect();
       const fr = f.getBoundingClientRect();
@@ -1335,7 +1335,7 @@ const settle = () => page.waitForTimeout(600);
   const hl = await page.evaluate(async () => {
     const r = document.querySelector("fumi-reader");
     await r.goTo({ section: 0 });
-    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const text = doc.querySelector("p").firstChild;
     const range = doc.createRange();
     range.setStart(text, 4);
@@ -1368,7 +1368,7 @@ const settle = () => page.waitForTimeout(600);
   ranges.length = 0;
   const epub = await openUrl("big.epub", { partial: true });
   const shown = await page.evaluate(() => {
-    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     return { h1: doc.querySelector("h1")?.textContent, img: [...doc.images].every((i) => i.complete && i.naturalWidth > 0) };
   });
   const epubSize = await size("big.epub");
@@ -1377,7 +1377,7 @@ const settle = () => page.waitForTimeout(600);
   const later = await page.evaluate(async () => {
     const r = document.querySelector("fumi-reader");
     await r.goTo(r.book.toc[0].href);
-    const doc = r.shadowRoot.querySelector("iframe").contentDocument;
+    const doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const hits = await r.search("chapter 9.");
     return { h1: doc.querySelector("h1")?.textContent, hits: hits.length };
   });
@@ -1419,7 +1419,7 @@ const settle = () => page.waitForTimeout(600);
   check("narrated sections are marked", meta.sections[0].narrated === true);
   const heard = await page.evaluate(async () => {
     const r = document.querySelector("fumi-reader");
-    const win = r.shadowRoot.querySelector("iframe").contentWindow;
+    const win = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentWindow;
     const seen = [];
     const t0 = performance.now();
     const timer = setInterval(() => {
@@ -1458,7 +1458,7 @@ const settle = () => page.waitForTimeout(600);
   await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
   await page.waitForTimeout(300);
   const ch = await reader(() => {
-    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     return { h: doc.querySelector("h2")?.textContent, lang: doc.documentElement.lang, ref: doc.querySelector('a[role="doc-noteref"]')?.getAttribute("href") };
   });
   check("fb2 chapter text decoded from windows-1251", ch.h === "Глава первая" && ch.lang === "ru" && ch.ref === "fumi-section-3.xhtml#n1", JSON.stringify(ch));
@@ -1471,7 +1471,7 @@ const settle = () => page.waitForTimeout(600);
 // 22b2. Free e-books in plain text, HTML and Markdown, converted to EPUB.
 {
   const doc = () => reader(() => {
-    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     return { lang: d.documentElement.lang, h: d.querySelector("h1, h2")?.textContent, p: d.querySelector("p")?.textContent, text: d.body.textContent };
   });
   const pg = await open("gutenberg.txt");
@@ -1483,7 +1483,7 @@ const settle = () => page.waitForTimeout(600);
   await page.waitForTimeout(300);
   d = await doc();
   check("gutenberg wrapped lines joined", d.h === "CHAPTER I." && d.p?.startsWith("It was a bright cold day in April, and the clocks were striking thirteen. Winston"), JSON.stringify(d));
-  const hy = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")).hyphens);
+  const hy = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("p")).hyphens);
   check("english text hyphenates", hy === "auto", hy);
   const pgz = await open("gutenberg-0.zip");
   check("zipped gutenberg text", pgz.meta.format === "text" && pgz.meta.title === "Café Stories" && pgz.meta.sections.length === 4, JSON.stringify({ format: pgz.meta.format, title: pgz.meta.title }));
@@ -1513,17 +1513,17 @@ const settle = () => page.waitForTimeout(600);
   check("gutenberg html zip metadata", carol.meta.format === "html" && carol.meta.title === "A Christmas Carol" && carol.meta.author === "Charles Dickens" && carol.meta.sections.length === 3, JSON.stringify({ format: carol.meta.format, title: carol.meta.title, author: carol.meta.author, n: carol.meta.sections.length }));
   d = await doc();
   check("html boilerplate removed", !/Licence/.test(d.text) && d.h === "A CHRISTMAS CAROL", JSON.stringify(d.h));
-  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p.toc a")?.getAttribute("href"));
+  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("p.toc a")?.getAttribute("href"));
   check("html in-book link points at its chapter", link === "fumi-section-2.xhtml#stave2", link);
   await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
   await page.waitForTimeout(300);
   const f = await frame();
-  const color = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("h2")).color);
+  const color = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("h2")).color);
   check("html image and style load", f.imgs.length === 1 && f.imgs[0].ok && color === "rgb(120, 20, 20)", JSON.stringify({ imgs: f.imgs, color }));
 
   const md = await open("notes.md");
   check("markdown", md.meta.format === "markdown" && md.meta.title === "Field Notes" && md.meta.author === "A. Writer" && md.meta.sections.length === 2 && md.meta.toc.map((t) => t.label).join("|") === "Spring|Summer", JSON.stringify({ format: md.meta.format, title: md.meta.title, toc: md.meta.toc }));
-  const table = await reader(() => Boolean(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("table td")));
+  const table = await reader(() => Boolean(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("table td")));
   check("markdown table", table);
 }
 
@@ -1531,7 +1531,7 @@ const settle = () => page.waitForTimeout(600);
 // Gutenberg's Japanese text and Chinese EPUB, a comic without ComicInfo.xml.
 {
   const iframeDoc = () => reader(() => {
-    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const math = d.querySelector("math");
     const img = d.querySelector("img");
     return { wm: getComputedStyle(d.body).writingMode, text: d.body.textContent, math: math ? math.getBoundingClientRect().width : -1, lazy: d.querySelectorAll("img[loading]").length, img: img ? img.complete && img.naturalWidth > 0 : null };
@@ -1563,7 +1563,7 @@ const settle = () => page.waitForTimeout(600);
   await page.waitForTimeout(300);
   const at = await reader(() => {
     const r = document.querySelector("fumi-reader");
-    const d = r.shadowRoot.querySelector("iframe").contentDocument;
+    const d = r.shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     return { page: r.location.page, anchor: Boolean(d.getElementById("fumi-ch-2")) };
   });
   check("chapter inside a paragraph is reachable", at.anchor && at.page > 0, JSON.stringify(at));
@@ -1578,12 +1578,12 @@ const settle = () => page.waitForTimeout(600);
   check("docx metadata and chapters", docx.meta.format === "docx" && docx.meta.title === "Leaves of Grass" && docx.meta.author === "Walt Whitman" && docx.meta.language === "en" && docx.meta.toc.map((t) => t.label).join("|") === "Song of Myself|Children of Adam", JSON.stringify({ format: docx.meta.format, title: docx.meta.title, language: docx.meta.language, toc: docx.meta.toc }));
   const f = await frame();
   check("docx image loads", f.imgs.length === 1 && f.imgs[0].ok, JSON.stringify(f.imgs));
-  const note = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector('a[role="doc-noteref"]')?.getAttribute("href"));
+  const note = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector('a[role="doc-noteref"]')?.getAttribute("href"));
   check("docx footnote reference", note === "fumi-notes.xhtml#fn1", note);
 
   const odt = await open("daodejing.odt");
   check("odt metadata, vertical and right-to-left", odt.meta.format === "odt" && odt.meta.title === "道德經" && odt.meta.author === "老子" && odt.meta.language === "zh-Hant" && odt.meta.direction === "rtl" && odt.meta.sections.length === 2, JSON.stringify({ format: odt.meta.format, title: odt.meta.title, language: odt.meta.language, direction: odt.meta.direction }));
-  const wm = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body).writingMode);
+  const wm = await reader(() => getComputedStyle(document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body).writingMode);
   check("odt tb-rl page is vertical", wm === "vertical-rl", wm);
   const zh = await reader(async () => {
     window.__spokenLang = [];
@@ -1598,7 +1598,7 @@ const settle = () => page.waitForTimeout(600);
   const rtf = await open("sanguo.rtf");
   check("rtf metadata and GBK text", rtf.meta.format === "rtf" && rtf.meta.title === "Sanguo" && rtf.meta.language === "zh-Hans" && rtf.meta.toc[0]?.label === "第一回", JSON.stringify({ format: rtf.meta.format, title: rtf.meta.title, language: rtf.meta.language, toc: rtf.meta.toc }));
   const p = await reader(() => {
-    const el = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p");
+    const el = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("p");
     return { text: el?.textContent, bold: el?.querySelector("b")?.textContent };
   });
   check("rtf paragraph decoded with bold", /^话说天下大势，分久必合，合久必分。 ?bold$/.test(p.text || "") && p.bold === "bold", JSON.stringify(p));
@@ -1608,23 +1608,23 @@ const settle = () => page.waitForTimeout(600);
 {
   const pdb = await open("expectations.pdb");
   check("palmdoc title from the database name, chapters", pdb.meta.format === "palmdoc" && pdb.meta.title === "Great Expectations" && pdb.meta.language === "en" && pdb.meta.toc.map((t) => t.label).join("|") === "CHAPTER I|CHAPTER II", JSON.stringify({ format: pdb.meta.format, title: pdb.meta.title, language: pdb.meta.language, toc: pdb.meta.toc }));
-  const para = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")?.textContent);
+  const para = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("p")?.textContent);
   check("palmdoc windows-1252 text joined into paragraphs", /^My father's family name .* Pip\. Café\.$/.test(para || ""), para);
 
   const tcr = await open("fables.tcr");
-  const tcrText = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.body.textContent);
+  const tcrText = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body.textContent);
   check("tcr phrases expanded", tcr.meta.format === "tcr" && /A hungry fox saw some grapes hanging from the vine\./.test(tcrText || ""), JSON.stringify({ format: tcr.meta.format, text: tcrText?.slice(0, 120) }));
 
   const umd = await open("sanguo.umd");
   check("umd metadata and chapters", umd.meta.format === "umd" && umd.meta.title === "三国演义" && umd.meta.author === "罗贯中" && umd.meta.language === "zh-Hans" && umd.meta.toc.map((t) => t.label).join("|") === "第一回|第二回", JSON.stringify({ format: umd.meta.format, title: umd.meta.title, author: umd.meta.author, language: umd.meta.language, toc: umd.meta.toc }));
-  const umdP = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("p")?.textContent);
+  const umdP = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("p")?.textContent);
   check("umd text", /^话说天下大势/.test(umdP || ""), umdP);
 
   const chm = await open("guide.chm");
   check("chm metadata and contents", chm.meta.format === "chm" && chm.meta.title === "帮助手册" && chm.meta.language === "zh-Hans" && chm.meta.toc.map((t) => t.label).join("|") === "第一章|第二章" && chm.meta.sections.length === 2, JSON.stringify({ format: chm.meta.format, title: chm.meta.title, language: chm.meta.language, toc: chm.meta.toc, n: chm.meta.sections.length }));
   await page.waitForTimeout(300);
   const page1 = await reader(() => {
-    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const d = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const img = d.querySelector("img");
     const h1 = d.querySelector("h1");
     return { p: d.querySelector("p")?.textContent, img: !!img && img.complete && img.naturalWidth > 0, color: h1 ? getComputedStyle(h1).color : "" };
@@ -1637,7 +1637,7 @@ const settle = () => page.waitForTimeout(600);
   const mobi = await open("tale.mobi");
   check("mobi metadata", mobi.meta.format === "mobi" && mobi.meta.title === "A Tale of Two Cities" && mobi.meta.author === "Charles Dickens" && mobi.meta.sections.length === 2, JSON.stringify({ format: mobi.meta.format, title: mobi.meta.title, n: mobi.meta.sections.length }));
   check("mobi contents from the NCX", mobi.meta.toc.map((t) => t.label).join("|") === "Book the First|Book the Second", JSON.stringify(mobi.meta.toc));
-  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.querySelector("a[href]")?.getAttribute("href"));
+  const link = await reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.querySelector("a[href]")?.getAttribute("href"));
   check("mobi filepos link points at the next part", /part0001\.html#filepos\d+$/.test(link || ""), link);
   await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));
   await page.waitForTimeout(300);
@@ -1648,7 +1648,7 @@ const settle = () => page.waitForTimeout(600);
   check("azw3 metadata", azw.meta.format === "mobi" && azw.meta.title === "Moby-Dick" && azw.meta.author === "Herman Melville" && azw.meta.sections.length === 2, JSON.stringify({ format: azw.meta.format, title: azw.meta.title, n: azw.meta.sections.length }));
   check("azw3 contents", azw.meta.toc.map((t) => t.label).join("|") === "Chapter One|Chapter Two", JSON.stringify(azw.meta.toc));
   const styled = await reader(() => {
-    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     return { color: getComputedStyle(doc.querySelector("h1")).color, href: doc.querySelector("a[href]")?.getAttribute("href") };
   });
   check("azw3 stylesheet flow applies", styled.color === "rgb(30, 60, 120)", JSON.stringify(styled));
@@ -1891,7 +1891,7 @@ const settle = () => page.waitForTimeout(600);
   await open("manga.cbz");
   const names = await page.evaluate(() => {
     const r = document.querySelector("fumi-reader");
-    return { alt: r.shadowRoot.querySelector(".spread img")?.alt, frame: r.shadowRoot.querySelector("iframe").title, status: r.shadowRoot.querySelector(".status").getAttribute("aria-live") };
+    return { alt: r.shadowRoot.querySelector(".spread img")?.alt, frame: r.shadowRoot.querySelector("iframe:not(.back, .kept)").title, status: r.shadowRoot.querySelector(".status").getAttribute("aria-live") };
   });
   check("pages and the reader are named", names.alt === "Page 1" && names.frame === "Neko #1" && names.status === "polite", JSON.stringify(names));
 }
@@ -1954,7 +1954,7 @@ const settle = () => page.waitForTimeout(600);
     // them (their blob URLs are revoked then).
     let doc;
     for (let i = 0; i < 40; i++) {
-      doc = r.shadowRoot.querySelector("iframe")?.contentDocument;
+      doc = r.shadowRoot.querySelector("iframe:not(.back, .kept)")?.contentDocument;
       if (doc?.readyState === "complete" && [...doc.images].every((img) => img.complete)) break;
       await new Promise((res) => setTimeout(res, 50));
     }
@@ -2004,7 +2004,7 @@ const settle = () => page.waitForTimeout(600);
   const { meta } = await open("100%25.epub");
   check("a URL with a stray % opens", meta.title === "Hostile", meta.title);
   const got = await page.evaluate(async () => {
-    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument;
+    const doc = document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument;
     const read = async (id) => {
       const res = await fetch(doc.getElementById(id).src);
       return { type: res.headers.get("content-type"), text: await res.text() };
@@ -2018,7 +2018,7 @@ const settle = () => page.waitForTimeout(600);
   );
   check("an HTML resource is not served as a page", got.html.type === "application/octet-stream", got.html.type);
   check("javascript: links are removed", got.href === null, String(got.href));
-  const src = await page.evaluate(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe").contentDocument.getElementById("svg").src);
+  const src = await page.evaluate(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.getElementById("svg").src);
   await page.evaluate((u) => void (window.__tab = window.open(u)), src);
   await page.waitForTimeout(300);
   const ran = await page.evaluate(() => window.__tab.__pwned ?? window.__pwned ?? null);
@@ -2045,16 +2045,26 @@ const settle = () => page.waitForTimeout(600);
     };
     await toEnd(1);
     const back = root.querySelector("iframe.back");
-    const out = { hidden: back && getComputedStyle(back).visibility, first: root.querySelector("iframe") !== back };
+    const out = { hidden: back && getComputedStyle(back).visibility, first: root.querySelector("iframe:not(.back, .kept)") !== back };
     r.focus();
     await r.next();
-    out.swapped = root.querySelector("iframe") === back && r.iframe === back;
+    out.swapped = root.querySelector("iframe:not(.back, .kept)") === back && r.iframe === back;
     out.frames = root.querySelectorAll("iframe").length;
     out.at = [r.location.section, r.location.page];
     out.focus = root.activeElement === back || document.activeElement === r;
     out.wm = getComputedStyle(r.iframe.contentDocument.body).writingMode;
     await r.next();
     out.turned = r.location.page;
+    // Turning back swaps the chapter before back in, still laid out.
+    await r.prev();
+    const kept = root.querySelector("iframe.kept");
+    out.keptBefore = Boolean(kept);
+    await r.prev();
+    out.backAt = [r.location.section, r.location.page === r.location.pages - 1];
+    out.backSwap = r.iframe === kept && root.querySelector("iframe:not(.back, .kept)") === kept;
+    await r.next();
+    out.again = [r.location.section, r.location.page];
+    out.againSwap = r.iframe === back;
     // A new size drops the frame that was laid out for the old one.
     await toEnd(2);
     r.style.width = "600px";
@@ -2066,8 +2076,9 @@ const settle = () => page.waitForTimeout(600);
     return out;
   });
   check("the next chapter is prepared out of sight", got.hidden === "hidden" && got.first, JSON.stringify(got));
-  check("turning into it swaps the frames", got.swapped && got.frames === 1 && got.at[0] === 2 && got.at[1] === 0, JSON.stringify(got));
+  check("turning into it swaps the frames", got.swapped && got.frames === 2 && got.at[0] === 2 && got.at[1] === 0, JSON.stringify(got));
   check("the swapped frame keeps focus, layout and paging", got.focus && got.wm === "vertical-rl" && got.turned === 1, JSON.stringify(got));
+  check("turning back into the chapter before swaps it in, and forward again", got.keptBefore && got.backSwap && got.backAt[0] === 1 && got.backAt[1] && got.again[0] === 2 && got.again[1] === 0 && got.againSwap, JSON.stringify(got));
   check("a resize drops the prepared chapter", got.resized[0] === 3 && got.resized[1] === 0 && got.resized[2], JSON.stringify(got));
 }
 

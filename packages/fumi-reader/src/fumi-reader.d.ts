@@ -416,9 +416,9 @@ export class FumiReader extends HTMLElement {
   static observedAttributes: string[];
 
   /**
-   * The shown section's frame (reflowable books). Turning into the next
-   * section may replace it with another frame: read it again rather than
-   * keeping it.
+   * The shown section's frame (reflowable books). Turning into the next or
+   * the previous section may replace it with another frame: read it again
+   * rather than keeping it.
    */
   readonly iframe: HTMLIFrameElement;
 
