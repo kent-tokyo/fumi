@@ -28,16 +28,19 @@ function fold(c) {
 }
 
 /**
- * Finds the n-th non-overlapping match of `query` in a document's body text
- * (ruby readings, scripts and styles excluded, as in the Rust search).
+ * The first `limit` non-overlapping matches of `query` in a document's body
+ * text (ruby readings, scripts and styles excluded, as in the Rust search),
+ * in one pass over the text.
  * @param {Document} doc
  * @param {string} query
- * @param {number} occurrence
- * @returns {Range | null}
+ * @param {number} limit
+ * @returns {Range[]}
  */
-export function findText(doc, query, occurrence) {
+export function findMatches(doc, query, limit) {
+  /** @type {Range[]} */
+  const found = [];
   const needle = [...query.trim()].map(fold);
-  if (!needle.length || !doc.body) return null;
+  if (!needle.length || !doc.body || limit <= 0) return found;
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) =>
       n.parentElement?.closest("rt, rp, script, style") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
@@ -54,8 +57,7 @@ export function findText(doc, query, occurrence) {
       offset += ch.length;
     }
   }
-  let seen = 0;
-  for (let i = 0; i + needle.length <= chars.length; ) {
+  for (let i = 0; i + needle.length <= chars.length && found.length < limit; ) {
     let ok = true;
     for (let j = 0; j < needle.length; j++) {
       if (chars[i + j] !== needle[j]) {
@@ -67,16 +69,14 @@ export function findText(doc, query, occurrence) {
       i++;
       continue;
     }
-    if (seen++ === occurrence) {
-      const end = at[i + needle.length - 1];
-      const range = doc.createRange();
-      range.setStart(at[i].node, at[i].offset);
-      range.setEnd(end.node, end.offset + ((end.node.data.codePointAt(end.offset) ?? 0) > 0xffff ? 2 : 1));
-      return range;
-    }
+    const end = at[i + needle.length - 1];
+    const range = doc.createRange();
+    range.setStart(at[i].node, at[i].offset);
+    range.setEnd(end.node, end.offset + ((end.node.data.codePointAt(end.offset) ?? 0) > 0xffff ? 2 : 1));
+    found.push(range);
     i += needle.length;
   }
-  return null;
+  return found;
 }
 
 /**

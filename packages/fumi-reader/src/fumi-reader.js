@@ -39,7 +39,7 @@
 import { Controls } from "./ui.js";
 import { stringsOf, translator } from "./i18n.js";
 import { STYLE, THEMES, MARGINS, typographyCss } from "./styles.js";
-import { findText, nodePath, nodeAt, cfiSteps, cfiSplit, cfiParse, cfiResolve, rangeText } from "./positions.js";
+import { findMatches, nodePath, nodeAt, cfiSteps, cfiSplit, cfiParse, cfiResolve, rangeText } from "./positions.js";
 import { glyphAt, spanRects, spanText, wordAt, GENERIC_PDF_FONT, SEPARATORS } from "./pdf-text.js";
 import { safeBlob, sanitizeDocument } from "./sanitize.js";
 import { isNoteref, noteOf, sanitizeNote } from "./footnotes.js";
@@ -1129,8 +1129,8 @@ export class FumiReader extends HTMLElement {
    */
   async #render(index, page, fragment = "") {
     const token = ++this.#token;
-    const { html, path } = await this.#call("section", { index });
-    const { text, type } = await this.#prepare(html, path);
+    const ahead = this.#ahead?.index === index ? await this.#ahead.ready : null;
+    const { text, type } = ahead ?? (await this.#load(index));
     if (token !== this.#token) return;
 
     const url = URL.createObjectURL(new Blob([text], { type }));
@@ -1150,15 +1150,11 @@ export class FumiReader extends HTMLElement {
     this.#wire(doc);
 
     let p = page === "last" ? this.#pages - 1 : typeof page === "number" ? page : this.#pageOfPosition(page);
-    if (typeof page === "object" && page.query !== undefined && page.occurrence !== undefined) {
-      this.#search = { query: page.query };
-      const range = findText(doc, page.query, page.occurrence);
-      if (range) {
-        const r = range.getClientRects()[0];
-        if (r) p = this.#pageOfRect(r);
-      }
-    }
-    this.#highlight(doc);
+    const hit = typeof page === "object" && page.query !== undefined && page.occurrence !== undefined ? page : null;
+    if (hit) this.#search = { query: /** @type {string} */ (hit.query) };
+    const matches = this.#highlight(doc, (hit?.occurrence ?? -1) + 1);
+    const r = hit && matches[/** @type {number} */ (hit.occurrence)]?.getClientRects()[0];
+    if (r) p = this.#pageOfRect(r);
     this.#paintHighlights(doc);
     if (this.#selRange) {
       this.#selRange = null;
@@ -1167,6 +1163,35 @@ export class FumiReader extends HTMLElement {
     const target = fragment ? doc.getElementById(fragment) : null;
     if (target) p = this.#pageOf(target);
     this.#show(p);
+    this.#readAhead(index);
+  }
+
+  /** A section's document, ready to show. @param {number} index */
+  async #load(index) {
+    const { html, path } = await this.#call("section", { index });
+    return this.#prepare(html, path, this.#prefill);
+  }
+
+  /**
+   * The section after the one being read, prepared ahead.
+   * @type {{ index: number, ready: Promise<{ text: string, type: string } | null> } | null}
+   */
+  #ahead = null;
+  #aheadTimer = 0;
+
+  /**
+   * Once the reader is idle, prepares the next section and its resources, so
+   * that turning into it does not wait for them.
+   * @param {number} index the section just shown
+   */
+  #readAhead(index) {
+    clearTimeout(this.#aheadTimer);
+    this.#aheadTimer = setTimeout(() => {
+      const next = this.#step(index, 1);
+      if (next < 0 || this.#ahead?.index === next) return;
+      // A failure is left for the turn itself to meet and report.
+      this.#ahead = { index: next, ready: this.#load(next).catch(() => null) };
+    }, 200);
   }
 
   /**
@@ -1174,8 +1199,9 @@ export class FumiReader extends HTMLElement {
    * scripts removed, resources replaced by blob URLs, layout style added.
    * @param {string} html
    * @param {string} path
+   * @param {string} [layout] styles to start the layout style with
    */
-  async #prepare(html, path) {
+  async #prepare(html, path, layout = "") {
     let type = "application/xhtml+xml";
     let doc = new DOMParser().parseFromString(html, type);
     // Not XML, or an <html> root in no namespace (HTML written without
@@ -1252,6 +1278,7 @@ export class FumiReader extends HTMLElement {
     head.insertBefore(csp, head.firstChild);
     const style = doc.createElementNS(XHTML_NS, "style");
     style.setAttribute("id", "fumi-layout");
+    style.textContent = layout;
     head.appendChild(style);
     const theme = doc.createElementNS(XHTML_NS, "style");
     theme.setAttribute("id", "fumi-theme");
@@ -1327,7 +1354,9 @@ export class FumiReader extends HTMLElement {
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
     for (const [name, bg] of Object.entries(HIGHLIGHT_COLORS)) css += `::highlight(fumi-mark-${name}) { background-color: ${bg}; color: inherit; }\n`;
     css += "::highlight(fumi-note) { text-decoration: underline dotted 2px; text-underline-offset: 3px; }\n";
-    style.textContent = css;
+    // A document that loaded with these styles (and the last section's
+    // pagination) keeps them, so that it is not laid out again.
+    if (!style.textContent?.startsWith(css)) style.textContent = css;
 
     // Paginate on the root: give it the body's writing mode so that the
     // columns run along the body's inline axis.
@@ -1336,10 +1365,11 @@ export class FumiReader extends HTMLElement {
     const vertical = wm.startsWith("vertical") || wm.startsWith("sideways");
     this.#scrolled = this.getAttribute("flow") === "scrolled";
     clearTimeout(this.#scrollTimer);
+    let pages;
     if (this.#scrolled) {
       // One long strip along the block axis, scrolled by the reader.
       this.#axis = !vertical ? "y" : wm.endsWith("lr") ? "x" : "-x";
-      css += `html { writing-mode: ${wm} !important; margin: 0 !important; padding: 0 !important; scrollbar-width: none;
+      pages = `html { margin: 0 !important; padding: 0 !important; scrollbar-width: none;
   ${vertical ? `height: ${H}px !important; width: auto !important; overflow: auto hidden !important;` : `width: ${W}px !important; height: auto !important; overflow: hidden auto !important;`}
   columns: auto !important; }
 html::-webkit-scrollbar { display: none; }
@@ -1347,12 +1377,16 @@ body { margin: 0 !important; }
 img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\n`;
     } else {
       this.#axis = vertical ? "y" : getComputedStyle(body).direction === "rtl" ? "-x" : "x";
-      css += `html { writing-mode: ${wm} !important; margin: 0 !important; padding: 0 !important;
+      pages = `html { margin: 0 !important; padding: 0 !important;
   width: ${W}px !important; height: ${H}px !important; overflow: hidden !important;
   column-width: ${vertical ? H : W}px !important; column-gap: ${GAP}px !important; column-fill: auto !important; }
 body { margin: 0 !important; }
 img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\n`;
     }
+    // The next section loads with everything but the writing mode, which is
+    // read from its own styles.
+    this.#prefill = css + pages;
+    css += `${pages}html { writing-mode: ${wm} !important; }\n`;
     style.textContent = css;
 
     const root = /** @type {Element} */ (doc.scrollingElement || doc.documentElement);
@@ -1370,6 +1404,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #host = { W: 1, H: 1 };
+  #prefill = "";
 
   /** Applies the `margin` attribute to the page box (reflowable books). */
   #applyMargin() {
@@ -1592,19 +1627,20 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     else this.#controls?.toggle();
   }
 
-  /** Highlights every match of the active search in a section document. @param {Document} doc */
-  #highlight(doc) {
+  /**
+   * Highlights every match of the active search in a section document (the
+   * first 1000, or `atLeast` when the match to show is further on) and
+   * returns their ranges.
+   * @param {Document} doc @param {number} atLeast
+   */
+  #highlight(doc, atLeast) {
     const win = /** @type {any} */ (doc.defaultView);
-    if (!win?.CSS?.highlights || !win.Highlight) return;
-    win.CSS.highlights.delete("fumi-search");
-    if (!this.#search) return;
-    const ranges = [];
-    for (let i = 0; i < 1000; i++) {
-      const r = findText(doc, this.#search.query, i);
-      if (!r) break;
-      ranges.push(r);
-    }
-    if (ranges.length) win.CSS.highlights.set("fumi-search", new win.Highlight(...ranges));
+    const paints = Boolean(win?.CSS?.highlights && win.Highlight);
+    if (paints) win.CSS.highlights.delete("fumi-search");
+    if (!this.#search) return [];
+    const matches = findMatches(doc, this.#search.query, Math.max(1000, atLeast));
+    if (paints && matches.length) win.CSS.highlights.set("fumi-search", new win.Highlight(...matches.slice(0, 1000)));
+    return matches;
   }
 
   /**
@@ -3242,6 +3278,9 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   #clearUrls() {
     this.#urlGen++;
+    clearTimeout(this.#aheadTimer);
+    this.#ahead = null;
+    this.#prefill = "";
     for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u), () => {});
     this.#urls.clear();
   }

@@ -43,6 +43,12 @@ window.showing = (section) => {
   const loc = document.querySelector("fumi-reader").location;
   return loc.section === section || Boolean(loc.shown?.includes(section));
 };
+/** A novel of about 1 MB in Aozora Bunko notation, in chapters. */
+window.novel = () => {
+  const para = "　｜吾輩《わがはい》は猫である。名前はまだ無い。どこで生れたかとんと見当《けんとう》がつかぬ［＃「見当」に傍点］。\n";
+  const chapter = `［＃改ページ］\n［＃３字下げ］章［＃「章」は中見出し］\n${para.repeat(350)}`;
+  return `吾輩は猫である\n夏目漱石\n\n${chapter.repeat(20)}`;
+};
 window.ready = customElements.whenDefined("fumi-reader");
 </script>
 </html>
