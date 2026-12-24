@@ -297,6 +297,9 @@ fn kanbun_left_side_and_block_annotations() {
     ] {
         assert!(s.contains(part), "{part}: {s}");
     }
-    assert_eq!(book.sections[1].xhtml, "<div class=\"keigakomi\">\n<p>二</p>\n</div>\n");
+    assert_eq!(
+        book.sections[1].xhtml,
+        "<div class=\"keigakomi\">\n<p>二</p>\n</div>\n"
+    );
     assert!(book.warnings.is_empty(), "{:?}", book.warnings);
 }

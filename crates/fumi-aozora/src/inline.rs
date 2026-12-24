@@ -6,7 +6,10 @@ use std::fmt::Write as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Directive {
     PageBreak,
-    BlockIndent { first: u32, rest: u32 },
+    BlockIndent {
+        first: u32,
+        rest: u32,
+    },
     BlockIndentEnd,
     BlockAlignEnd(u32),
     BlockAlignEndEnd,
@@ -193,7 +196,12 @@ pub(crate) fn parse_line(line: &str) -> Line {
 
     // A line that is exactly one heading becomes a heading element.
     let mut content = nodes.iter().filter(|n| !is_invisible(n));
-    if let (Some(Node::Wrap { style, children, .. }), None) = (content.next(), content.next())
+    if let (
+        Some(Node::Wrap {
+            style, children, ..
+        }),
+        None,
+    ) = (content.next(), content.next())
         && let Some(level) = style.heading
     {
         let mut html = String::new();
@@ -464,12 +472,17 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
         "ここで地付き終わり" | "ここで字上げ終わり" => {
             return directive(Directive::BlockAlignEndEnd, out);
         }
-        "レ" | "一" | "二" | "三" | "四" | "上" | "中" | "下" | "甲" | "乙" | "丙" | "丁" | "天"
-        | "地" | "人" | "一レ" | "上レ" => {
+        "レ" | "一" | "二" | "三" | "四" | "上" | "中" | "下" | "甲" | "乙" | "丙" | "丁"
+        | "天" | "地" | "人" | "一レ" | "上レ" => {
             return mark(nodes, "sub", "kaeriten", a);
         }
-        "ここで太字終わり" | "ここで斜体終わり" | "ここで罫囲み終わり" | "ここで横組み終わり"
-        | "ここで大見出し終わり" | "ここで中見出し終わり" | "ここで小見出し終わり" => {
+        "ここで太字終わり"
+        | "ここで斜体終わり"
+        | "ここで罫囲み終わり"
+        | "ここで横組み終わり"
+        | "ここで大見出し終わり"
+        | "ここで中見出し終わり"
+        | "ここで小見出し終わり" => {
             return directive(Directive::DivEnd, out);
         }
         "地付き" => {
