@@ -2,8 +2,8 @@
 
 | | Chromium | WebKit | Firefox |
 |---|---:|---:|---:|
-| passed | 106 | 107 | 107 |
-| failed | 14 | 13 | 13 |
+| passed | 118 | 107 | 107 |
+| failed | 2 | 13 | 13 |
 | not checked by machine | 86 | 86 | 86 |
 
 ✅ pass · ❌ fail · — not applicable or not checked by machine (reason in the last column)
@@ -47,9 +47,9 @@
 | [fxl-layout-duplication](https://w3c.github.io/epub-tests/#fxl-layout-duplication) | — | — | — | authoring errors (EPUBCheck); a reader may show the book |
 | [fxl-page-spread-break](https://w3c.github.io/epub-tests/#fxl-page-spread-break) | ✅ | ✅ | ✅ |  |
 | [fxl-page-spread-center](https://w3c.github.io/epub-tests/#fxl-page-spread-center) | ✅ | ✅ | ✅ |  |
-| [fxl-spine-overrides_behave-as-global](https://w3c.github.io/epub-tests/#fxl-spine-overrides_behave-as-global) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
-| [fxl-spine-overrides_behave-as-global-bis](https://w3c.github.io/epub-tests/#fxl-spine-overrides_behave-as-global-bis) | ❌ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
-| [fxl-spine-overrides_duplicate](https://w3c.github.io/epub-tests/#fxl-spine-overrides_duplicate) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
+| [fxl-spine-overrides_behave-as-global](https://w3c.github.io/epub-tests/#fxl-spine-overrides_behave-as-global) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
+| [fxl-spine-overrides_behave-as-global-bis](https://w3c.github.io/epub-tests/#fxl-spine-overrides_behave-as-global-bis) | ✅ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
+| [fxl-spine-overrides_duplicate](https://w3c.github.io/epub-tests/#fxl-spine-overrides_duplicate) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
 | [lay-fxl-layout-default](https://w3c.github.io/epub-tests/#lay-fxl-layout-default) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-layout-pre-paginated](https://w3c.github.io/epub-tests/#lay-fxl-layout-pre-paginated) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-layout-pre-paginated-spreads](https://w3c.github.io/epub-tests/#lay-fxl-layout-pre-paginated-spreads) | ✅ | ✅ | ✅ |  |
@@ -71,8 +71,8 @@
 | [lay-fxl-xhtml-icb_multi_declarations](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_multi_declarations) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-xhtml-icb_repeated-in-meta](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_repeated-in-meta) | ✅ | ✅ | ✅ |  |
 | [lay-fxl-xhtml-icb_units](https://w3c.github.io/epub-tests/#lay-fxl-xhtml-icb_units) | ✅ | ✅ | ✅ |  |
-| [lay-page-layout-both](https://w3c.github.io/epub-tests/#lay-page-layout-both) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false],[2,true]],"got":[true,true,true]} |
-| [lay-page-layout-both-spread](https://w3c.github.io/epub-tests/#lay-page-layout-both-spread) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false],[2,true],[3,false],[4,true]],"got":[true,true,true,true,true]} |
+| [lay-page-layout-both](https://w3c.github.io/epub-tests/#lay-page-layout-both) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false],[2,true]],"got":[true,true,true]} |
+| [lay-page-layout-both-spread](https://w3c.github.io/epub-tests/#lay-page-layout-both-spread) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false],[2,true],[3,false],[4,true]],"got":[true,true,true,true,true]} |
 | [lay-pkg-flow-paginated](https://w3c.github.io/epub-tests/#lay-pkg-flow-paginated) | — | — | — | optional rendering hint, or judged by eye |
 | [lay-pkg-flow-scrolled-continuous](https://w3c.github.io/epub-tests/#lay-pkg-flow-scrolled-continuous) | — | — | — | optional rendering hint, or judged by eye |
 | [lay-pkg-flow-scrolled-doc](https://w3c.github.io/epub-tests/#lay-pkg-flow-scrolled-doc) | — | — | — | optional rendering hint, or judged by eye |
@@ -87,12 +87,12 @@
 | [lay-pp-page-spread-combined](https://w3c.github.io/epub-tests/#lay-pp-page-spread-combined) | ✅ | ✅ | ✅ |  |
 | [lay-pp-page-spread-left](https://w3c.github.io/epub-tests/#lay-pp-page-spread-left) | ✅ | ✅ | ✅ |  |
 | [lay-pp-page-spread-right](https://w3c.github.io/epub-tests/#lay-pp-page-spread-right) | ✅ | ✅ | ✅ |  |
-| [lay-pp-spine-overrides_behave-as-global](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_behave-as-global) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
-| [lay-pp-spine-overrides_behave-as-global-bis](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_behave-as-global-bis) | ❌ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
-| [lay-pp-spine-overrides_image-only-pp](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-only-pp) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
-| [lay-pp-spine-overrides_image-only-reflow](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-only-reflow) | ❌ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
-| [lay-pp-spine-overrides_image-spine-pp](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-spine-pp) | ❌ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
-| [lay-pp-spine-overrides_image-spine-reflow](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-spine-reflow) | ❌ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
+| [lay-pp-spine-overrides_behave-as-global](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_behave-as-global) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
+| [lay-pp-spine-overrides_behave-as-global-bis](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_behave-as-global-bis) | ✅ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
+| [lay-pp-spine-overrides_image-only-pp](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-only-pp) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
+| [lay-pp-spine-overrides_image-only-reflow](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-only-reflow) | ✅ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
+| [lay-pp-spine-overrides_image-spine-pp](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-spine-pp) | ✅ | ❌ | ❌ | {"want":[[0,true],[1,false]],"got":[true,true]} |
+| [lay-pp-spine-overrides_image-spine-reflow](https://w3c.github.io/epub-tests/#lay-pp-spine-overrides_image-spine-reflow) | ✅ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,false]],"got":[false,false,false]} |
 | [lay-pp-spread-none](https://w3c.github.io/epub-tests/#lay-pp-spread-none) | ✅ | ✅ | ✅ |  |
 | [lay-pp-svg-icb_multi](https://w3c.github.io/epub-tests/#lay-pp-svg-icb_multi) | — | — | — | optional rendering hint, or judged by eye |
 | [lay-pp-xhtml-icb](https://w3c.github.io/epub-tests/#lay-pp-xhtml-icb) | ✅ | ✅ | ✅ |  |
@@ -102,7 +102,7 @@
 | [lay-pp-xhtml-icb_repeated-in-meta](https://w3c.github.io/epub-tests/#lay-pp-xhtml-icb_repeated-in-meta) | ✅ | ✅ | ✅ |  |
 | [lay-pp-xhtml-icb_units](https://w3c.github.io/epub-tests/#lay-pp-xhtml-icb_units) | ✅ | ✅ | ✅ |  |
 | [lay-reflow-align-x-center](https://w3c.github.io/epub-tests/#lay-reflow-align-x-center) | — | — | — | optional rendering hint, or judged by eye |
-| [lay-rendition-flow-pre-pag](https://w3c.github.io/epub-tests/#lay-rendition-flow-pre-pag) | ❌ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,true],[3,false]],"got":[false,false,false,false]} |
+| [lay-rendition-flow-pre-pag](https://w3c.github.io/epub-tests/#lay-rendition-flow-pre-pag) | ✅ | ❌ | ❌ | {"want":[[0,false],[1,true],[2,true],[3,false]],"got":[false,false,false,false]} |
 | [lay-roll-embedded-images](https://w3c.github.io/epub-tests/#lay-roll-embedded-images) | — | — | — | large books, run with fetch.py --large |
 | [lay-roll-embedded-images-svg](https://w3c.github.io/epub-tests/#lay-roll-embedded-images-svg) | — | — | — | large books, run with fetch.py --large |
 | [lay-roll-images-in-spine](https://w3c.github.io/epub-tests/#lay-roll-images-in-spine) | — | — | — | large books, run with fetch.py --large |

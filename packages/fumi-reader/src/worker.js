@@ -224,7 +224,7 @@ function metadata(b) {
   const sections = [];
   for (let i = 0; i < b.sectionCount; i++) {
     const cfi = b.sectionCfi(i);
-    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(cfi && { cfi }), ...(b.sectionNarrated(i) && { narrated: true }) });
+    sections.push({ path: b.sectionPath(i), linear: b.sectionLinear(i), ...(b.sectionFixed(i) && { fixed: true }), ...(cfi && { cfi }), ...(b.sectionNarrated(i) && { narrated: true }) });
   }
   return {
     format: b.format,

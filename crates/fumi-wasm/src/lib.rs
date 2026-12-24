@@ -429,6 +429,12 @@ impl Book {
         }
     }
 
+    /// Whether a section is a fixed-layout page.
+    #[wasm_bindgen(js_name = sectionFixed)]
+    pub fn section_fixed(&self, index: usize) -> bool {
+        matches!(&self.inner, Inner::Epub(e) if e.package.spine.get(index).is_some_and(|s| s.fixed_layout))
+    }
+
     /// Whether section `index` is linear (part of the main reading order).
     #[wasm_bindgen(js_name = sectionLinear)]
     pub fn section_linear(&self, index: usize) -> bool {
