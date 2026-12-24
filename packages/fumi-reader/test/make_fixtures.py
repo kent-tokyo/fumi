@@ -15,6 +15,8 @@ aozora = "吾輩は猫である\n夏目漱石\n\n［＃３字下げ］一［＃�
 (out / "neko-sjis.txt").write_bytes(aozora.replace("\n", "\r\n").encode("shift_jis"))
 # The same in UTF-16 without a byte order mark.
 (out / "neko-utf16le.txt").write_bytes(aozora.replace("\n", "\r\n").encode("utf-16-le"))
+# 外字 by position, and an accented letter.
+(out / "gaiji.txt").write_text("外字の本\n作者\n\n※［＃「てへん＋劣」、第3水準1-84-77］と〔Cafe'〕。\n", encoding="utf-8")
 with zipfile.ZipFile(out / "neko_ruby.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("neko/neko.txt", aozora.encode("shift_jis"))
     z.writestr("neko/fig01.png", png(40, 30, (200, 60, 60)))

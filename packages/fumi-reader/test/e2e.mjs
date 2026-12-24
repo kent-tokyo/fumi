@@ -1493,6 +1493,10 @@ const settle = () => page.waitForTimeout(600);
   const u16ja = await open("neko-utf16le.txt");
   check("Japanese UTF-16 text without a byte order mark", u16ja.meta.title === "吾輩は猫である" && u16ja.meta.direction === "rtl", JSON.stringify({ title: u16ja.meta.title, direction: u16ja.meta.direction }));
 
+  await open("gaiji.txt");
+  const gaiji = await doc();
+  check("Aozora 外字 and accent notes become characters", gaiji.p === "挘とCafé。", JSON.stringify(gaiji.p));
+
   const gbk = await open("sanguo-gbk.txt");
   check("GBK novel decoded", gbk.meta.format === "text" && gbk.meta.language === "zh-Hans" && gbk.meta.author === "羅貫中" && gbk.meta.toc.map((t) => t.label.replace(/\s/g, "")).join("|") === "第一回宴桃园豪杰三结义|第二回张翼德怒鞭督邮", JSON.stringify({ language: gbk.meta.language, toc: gbk.meta.toc }));
   await reader(() => document.querySelector("fumi-reader").goTo({ section: 1 }));

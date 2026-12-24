@@ -10,6 +10,12 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- Aozora Bunko 外字 given by their JIS X 0213 position (第3水準1-84-77) are
+  shown as the character instead of ※, and accented letters written in 〔〕
+  become the letters.
+
 ### Changed
 
 - Going to a search result no longer reads the whole chapter again for every
