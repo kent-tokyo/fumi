@@ -415,7 +415,11 @@ export interface FumiReaderEventMap {
 export class FumiReader extends HTMLElement {
   static observedAttributes: string[];
 
-  /** The shown section's frame (reflowable books). */
+  /**
+   * The shown section's frame (reflowable books). Turning into the next
+   * section may replace it with another frame: read it again rather than
+   * keeping it.
+   */
   readonly iframe: HTMLIFrameElement;
 
   /** The open book, or null. */

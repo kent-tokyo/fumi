@@ -57,7 +57,26 @@ const XML_NS = "http://www.w3.org/XML/1998/namespace";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const WORKER_URL = new URL("./worker.js", import.meta.url);
 
+let warmed = false;
+
+/**
+ * Starts fetching what the worker loads once it runs (its modules and the
+ * core WASM) into the HTTP cache, so that they do not wait for it, one
+ * round trip after another.
+ */
+function warmWorker() {
+  if (warmed) return;
+  warmed = true;
+  for (const file of ["./decode.js", "./range.js", "./wasm/fumi_wasm.js", "./wasm/fumi_wasm_bg.wasm"]) {
+    // Read to the end, so that the response is kept.
+    fetch(new URL(file, import.meta.url))
+      .then((res) => res.arrayBuffer())
+      .catch(() => {});
+  }
+}
+
 function createWorker() {
+  warmWorker();
   // Module workers must be same-origin. When this file is served from a CDN,
   // start the worker from a same-origin blob that imports the real module.
   if (WORKER_URL.origin === location.origin) {
@@ -1129,22 +1148,28 @@ export class FumiReader extends HTMLElement {
    */
   async #render(index, page, fragment = "") {
     const token = ++this.#token;
-    const ahead = this.#ahead?.index === index ? await this.#ahead.ready : null;
-    const { text, type } = ahead ?? (await this.#load(index));
+    const back = this.#back?.index === index ? this.#back : null;
+    const loaded = back && (await back.ready);
     if (token !== this.#token) return;
+    if (loaded && back === this.#back) {
+      this.#swapIn(back);
+    } else {
+      const ahead = this.#ahead?.index === index ? await this.#ahead.ready : null;
+      const { text, type } = ahead ?? (await this.#load(index));
+      if (token !== this.#token) return;
 
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    await new Promise((resolve) => {
-      this.iframe.onload = resolve;
-      this.iframe.src = url;
-    });
-    if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
-    this.#docUrl = url;
-    if (token !== this.#token) return;
-
+      const url = URL.createObjectURL(new Blob([text], { type }));
+      await new Promise((resolve) => {
+        this.iframe.onload = resolve;
+        this.iframe.src = url;
+      });
+      if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
+      this.#docUrl = url;
+      if (token !== this.#token) return;
+      await contentReady(/** @type {Document} */ (this.iframe.contentDocument));
+      if (token !== this.#token) return;
+    }
     const doc = /** @type {Document} */ (this.iframe.contentDocument);
-    await Promise.race([doc.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
-    await imagesReady(doc);
     this.#section = index;
     this.#layout();
     this.#wire(doc);
@@ -1191,7 +1216,78 @@ export class FumiReader extends HTMLElement {
       if (next < 0 || this.#ahead?.index === next) return;
       // A failure is left for the turn itself to meet and report.
       this.#ahead = { index: next, ready: this.#load(next).catch(() => null) };
+      this.#layAhead();
     }, 200);
+  }
+
+  /**
+   * The next section, already loaded and laid out in a hidden frame behind
+   * the one shown, so that turning into it only swaps the frames.
+   * @type {{ index: number, frame: HTMLIFrameElement, url: string, ready: Promise<boolean>, cancel: () => void } | null}
+   */
+  #back = null;
+
+  /** Fills the hidden frame once the end of the section is near. */
+  #layAhead() {
+    const ahead = this.#ahead;
+    if (!ahead || this.#scrolled || this.#paged || this.#pages - this.#page > 10) return;
+    if (ahead.index !== this.#step(this.#section, 1) || this.#back?.index === ahead.index) return;
+    this.#dropBack();
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-same-origin allow-scripts");
+    frame.title = this.iframe.title;
+    frame.className = "back";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.width = this.iframe.style.width;
+    frame.style.height = this.iframe.style.height;
+    /** @type {(ok: boolean) => void} */
+    let done = () => {};
+    const ready = new Promise((resolve) => (done = resolve));
+    const back = { index: ahead.index, frame, url: "", ready, cancel: () => done(false) };
+    this.#back = back;
+    ahead.ready.then(async (loaded) => {
+      if (!loaded || this.#back !== back) return done(false);
+      back.url = URL.createObjectURL(new Blob([loaded.text], { type: loaded.type }));
+      await new Promise((resolve) => {
+        frame.onload = resolve;
+        frame.src = back.url;
+        // Added after the frame shown, so that it stays the first one.
+        this.pageBox.append(frame);
+      });
+      const doc = frame.contentDocument;
+      if (!doc || this.#back !== back) return done(false);
+      await contentReady(doc);
+      // Lays the pages out now rather than at the turn.
+      void doc.documentElement.scrollWidth;
+      done(true);
+    }).catch(() => done(false));
+  }
+
+  /** Shows the hidden frame in place of the current one. @param {{ frame: HTMLIFrameElement, url: string }} back */
+  #swapIn(back) {
+    this.#back = null;
+    const old = this.iframe;
+    const focused = this.shadowRoot?.activeElement === old;
+    const { frame } = back;
+    frame.className = "";
+    frame.removeAttribute("aria-hidden");
+    frame.removeAttribute("tabindex");
+    frame.title = old.title;
+    this.iframe = frame;
+    old.remove();
+    if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
+    this.#docUrl = back.url;
+    if (focused) this.focus({ preventScroll: true });
+  }
+
+  #dropBack() {
+    const back = this.#back;
+    if (!back) return;
+    this.#back = null;
+    back.cancel();
+    back.frame.remove();
+    if (back.url) URL.revokeObjectURL(back.url);
   }
 
   /**
@@ -1537,6 +1633,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.status.textContent = `${this.#page + 1} / ${this.#pages}` + (n > 1 ? ` · ${this.#section + 1} / ${n}` : "");
     this.dispatchEvent(new CustomEvent("fumi-relocate", { detail: this.location }));
     this.#scheduleSave();
+    this.#layAhead();
   }
 
   /** Scrolled flow: the reader scrolled; work out the page from where it is now. */
@@ -1569,6 +1666,8 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       return;
     }
     if (!this.#book || !this.iframe.contentDocument) return;
+    // The hidden frame was laid out for the old size or settings.
+    this.#dropBack();
     // Keep the first character on screen in view across the new layout.
     const anchor = this.#captureAnchor();
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
@@ -3280,12 +3379,22 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#urlGen++;
     clearTimeout(this.#aheadTimer);
     this.#ahead = null;
+    this.#dropBack();
     this.#prefill = "";
     for (const p of this.#urls.values()) p.then((u) => u && URL.revokeObjectURL(u), () => {});
     this.#urls.clear();
   }
 }
 
+
+/**
+ * Waits, briefly, for a section's fonts and images before laying it out.
+ * @param {Document} doc
+ */
+async function contentReady(doc) {
+  await Promise.race([doc.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
+  await imagesReady(doc);
+}
 
 /**
  * Waits for a document's images to load, up to a few seconds: an image from

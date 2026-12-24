@@ -105,6 +105,10 @@ const drive = async ({ url, novel, query, turns }) => {
   if (turns) {
     await r.goTo({ section: 3, page: 0 });
     await time("next chapter", () => r.goTo({ section: 4, page: 0 }));
+    // Reading on from the last page, which the next chapter is laid out for.
+    await r.goTo({ section: 5, page: "last" });
+    await new Promise((f) => setTimeout(f, 800));
+    await time("next chapter from the last page", () => r.next());
   }
   if (!r.book.fixedLayout) {
     await time("resize", () => {
