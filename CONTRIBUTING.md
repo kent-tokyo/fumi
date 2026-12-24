@@ -54,6 +54,7 @@ Large books read in parts are benchmarked by
 ```sh
 python3 test/bench/make_large.py          # 18–28 MiB books in test/fixtures/large/
 node test/bench/range.mjs [--runs 20] [--latency 20] [--json out.json]
+node test/bench/speed.mjs [--runs 7] [--latency 40]   # opening, chapter turns, search, cold start
 ```
 
 which reports, for each book read in parts (from the start and from the

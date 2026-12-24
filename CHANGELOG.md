@@ -10,6 +10,16 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Going to a search result no longer reads the whole chapter again for every
+  match, so it takes a fraction of a second instead of seconds in chapters
+  with many matches.
+- Turning into the next chapter is faster: the chapter is prepared while the
+  current one is read, and loads already paginated.
+- A book opened from a URL starts downloading while the WebAssembly modules
+  load, and an EPUB or comic is no longer copied a second time to identify it.
+
 ### Fixed
 
 - ASCII-only text in UTF-16 without a byte order mark is no longer taken for

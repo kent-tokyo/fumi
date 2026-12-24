@@ -8,6 +8,8 @@ import { fetchRange, fetchRanges, fetchRetry, contentRange, hasZipEnd, holdOnly,
 
 /** @type {Promise<unknown>} */
 const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
+// Met by whoever awaits it; opening a URL fetches before it does.
+ready.catch(() => {});
 
 /** @type {Book | null} */
 let book = null;
@@ -481,6 +483,8 @@ const handlers = {
     setRemoteSize(size);
     const isZip = first[0] === 0x50 && first[1] === 0x4b && first[2] === 3 && first[3] === 4;
     const isPdf = (!format || format === "pdf") && new TextDecoder("latin1").decode(first.subarray(0, 1024)).includes("%PDF-");
+    // The PDF module, fetched along with the rest of the file.
+    if (isPdf) loadPdf().catch(() => {});
     if (!(size > 0)) return whole();
     if (first.length >= size) return handlers.open({ bytes: first.buffer, format, name });
     if (isPdf && !(partial === "auto" && size < PARTIAL_MIN)) return openPdfInParts(url, size, first);
@@ -505,6 +509,7 @@ const handlers = {
     const chunks = new Map([[0, first]]);
     chunks.set(tail, end ?? (await fetchRange(url, tail, size)));
     holdOnly([[0, first.length], [tail, size]]);
+    await ready;
     closeBook();
     try {
       book = await openWhenLoaded(url, chunks, 8, (ranges, bytes) => Book.openSparse(size, ranges, bytes));
@@ -519,6 +524,7 @@ const handlers = {
 
   /** @param {{ bytes: ArrayBuffer, format?: string, name?: string }} msg name: file name or URL, for the title and the extension */
   async open({ bytes, format, name = "" }) {
+    await ready;
     const data = new Uint8Array(bytes);
     const kind = format || detect(data);
     closeBook();
@@ -531,9 +537,12 @@ const handlers = {
       return { id, ...pdfMetadata(pdf) };
     }
     // A fingerprint of the original file keys saved positions and bookmarks,
-    // also for books converted to EPUB.
-    const id = fingerprint(data);
+    // also for books converted to EPUB. An EPUB or comic that is a plain ZIP
+    // has it as the open book's id, without copying the file in once more.
+    const zipped = (kind === "epub" || kind === "comic" || kind === "cbz") && data[0] === 0x50 && data[1] === 0x4b && data[2] === 3 && data[3] === 4;
+    const hashed = zipped ? "" : fingerprint(data);
     const shownAs = await openBook(kind, data, name);
+    const id = hashed || need().id;
     return { id, ...metadata(need()), ...(shownAs && { format: shownAs }) };
   },
 
@@ -691,7 +700,8 @@ function need() {
 self.onmessage = async (/** @type {MessageEvent} */ e) => {
   const { id, type, ...msg } = e.data;
   try {
-    await ready;
+    // openUrl starts fetching while the core module loads, and awaits it itself.
+    if (type !== "openUrl") await ready;
     const value = await /** @type {any} */ (handlers)[type](msg);
     // A book without a title (most comics): its file name, less the extension.
     if ((type === "open" || type === "openUrl") && value && !value.title) {
