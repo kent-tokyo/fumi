@@ -385,6 +385,8 @@ struct Converter<'b> {
     current: String,
     block: Block,
     heading_count: usize,
+    /// Classes of the open `ここから…` blocks.
+    divs: Vec<&'static str>,
 }
 
 impl<'b> Converter<'b> {
@@ -394,6 +396,7 @@ impl<'b> Converter<'b> {
             current: String::new(),
             block: Block::default(),
             heading_count: 0,
+            divs: Vec::new(),
         }
     }
 
@@ -480,13 +483,33 @@ impl<'b> Converter<'b> {
             }
             BlockAlignEnd(n) => self.block.align_end = Some(n),
             BlockAlignEndEnd => self.block.align_end = None,
+            Div(class) => {
+                self.divs.push(class);
+                self.open_div(class);
+            }
+            DivEnd => {
+                if self.divs.pop().is_some() {
+                    self.current.push_str("</div>\n");
+                }
+            }
         }
     }
 
+    fn open_div(&mut self, class: &str) {
+        let _ = writeln!(self.current, "<div class=\"{class}\">");
+    }
+
+    /// Ends the section; blocks still open continue in the next one.
     fn flush(&mut self) {
         if !self.current.is_empty() {
+            for _ in &self.divs {
+                self.current.push_str("</div>\n");
+            }
             let xhtml = std::mem::take(&mut self.current);
             self.book.sections.push(Section { xhtml });
+            for class in self.divs.clone() {
+                self.open_div(class);
+            }
         }
     }
 

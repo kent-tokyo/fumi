@@ -194,6 +194,16 @@ function pdfMetadata(p) {
   };
 }
 
+/**
+ * Opens Aozora Bunko text, first turning 外字 and accent notes into their
+ * characters; the table for those is loaded only for a text that has them.
+ * @param {string} text @param {Uint8Array} [zip] the archive holding its images
+ */
+async function openAozora(text, zip) {
+  if (/※［＃[^］]*[12]-\d|〔/.test(text)) text = (await import("./gaiji.js")).replaceNotes(text);
+  return Book.openAozora(text, zip);
+}
+
 /** Whether decoded text is Japanese (opened as Aozora Bunko text). @param {string} text */
 function isJapanese(text) {
   if (text.includes("［＃")) return true;
@@ -301,12 +311,12 @@ async function openBook(kind, data, name) {
       return;
     }
     case "aozora":
-      book = Book.openAozora(decodeText(data), undefined);
+      book = await openAozora(decodeText(data));
       return;
     case "aozora-zip": {
       const text = decodeText(aozoraTextEntry(data));
       if (isJapanese(text)) {
-        book = Book.openAozora(text, data);
+        book = await openAozora(text, data);
         return;
       }
       // A zipped plain text, such as Project Gutenberg's.
@@ -317,7 +327,7 @@ async function openBook(kind, data, name) {
       if (MARKDOWN_NAME.test(name.split(/[?#]/)[0])) return openBook("markdown", data, name);
       const text = decodeText(data);
       if (isJapanese(text)) {
-        book = Book.openAozora(text, undefined);
+        book = await openAozora(text);
         return;
       }
       await openPlainText(text, name);
@@ -386,7 +396,7 @@ async function openBook(kind, data, name) {
       const legacy = await loadLegacy();
       const text = decodeText(legacy.legacyText(data));
       if (isJapanese(text)) {
-        book = Book.openAozora(text, undefined);
+        book = await openAozora(text);
         return kind;
       }
       const title = kind === "palmdoc" ? decodeText(legacy.pdbName(data)).trim() : "";

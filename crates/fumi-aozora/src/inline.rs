@@ -6,10 +6,16 @@ use std::fmt::Write as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Directive {
     PageBreak,
-    BlockIndent { first: u32, rest: u32 },
+    BlockIndent {
+        first: u32,
+        rest: u32,
+    },
     BlockIndentEnd,
     BlockAlignEnd(u32),
     BlockAlignEndEnd,
+    /// `ここから太字` … `ここで太字終わり`: a `<div>` of this class.
+    Div(&'static str),
+    DivEnd,
 }
 
 /// The result of parsing one line.
@@ -41,9 +47,11 @@ enum Node {
     Ruby {
         base: String,
         rt: String,
+        left: bool,
     },
     Wrap {
         style: Style,
+        left: bool,
         children: Vec<Node>,
     },
     Raw(String),
@@ -89,6 +97,19 @@ fn style_for(name: &str) -> Option<Style> {
         "太字" => span("futoji"),
         "斜体" => span("shatai"),
         "縦中横" => span("tcy"),
+        "罫囲み" => span("keigakomi"),
+        "割り注" => span("warichu"),
+        "横組み" => span("yokogumi"),
+        "上付き小文字" | "行右小書き" => Style {
+            tag: "sup",
+            class: "kogaki",
+            heading: None,
+        },
+        "下付き小文字" | "行左小書き" => Style {
+            tag: "sub",
+            class: "kogaki",
+            heading: None,
+        },
         "キャプション" => span("caption"),
         "大見出し" => Style {
             tag: "span",
@@ -175,7 +196,12 @@ pub(crate) fn parse_line(line: &str) -> Line {
 
     // A line that is exactly one heading becomes a heading element.
     let mut content = nodes.iter().filter(|n| !is_invisible(n));
-    if let (Some(Node::Wrap { style, children }), None) = (content.next(), content.next())
+    if let (
+        Some(Node::Wrap {
+            style, children, ..
+        }),
+        None,
+    ) = (content.next(), content.next())
         && let Some(level) = style.heading
     {
         let mut html = String::new();
@@ -270,6 +296,7 @@ fn attach_ruby(nodes: &mut Vec<Node>, rt: &str) -> bool {
         nodes.push(Node::Ruby {
             base,
             rt: rt.to_owned(),
+            left: false,
         });
         return true;
     }
@@ -293,12 +320,13 @@ fn attach_ruby(nodes: &mut Vec<Node>, rt: &str) -> bool {
     nodes.push(Node::Ruby {
         base,
         rt: rt.to_owned(),
+        left: false,
     });
     true
 }
 
 /// Wraps the trailing nodes whose plain text equals `target`.
-fn wrap_suffix(nodes: &mut Vec<Node>, target: &str, style: Style) -> bool {
+fn wrap_suffix(nodes: &mut Vec<Node>, target: &str, style: Style, left: bool) -> bool {
     if target.is_empty() {
         return false;
     }
@@ -324,7 +352,11 @@ fn wrap_suffix(nodes: &mut Vec<Node>, target: &str, style: Style) -> bool {
             from = k + 1;
         }
         let children: Vec<Node> = nodes.drain(from..).collect();
-        nodes.push(Node::Wrap { style, children });
+        nodes.push(Node::Wrap {
+            style,
+            left,
+            children,
+        });
         return true;
     }
     false
@@ -373,12 +405,30 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
             if tail.contains("底本では") || tail.contains("ママ") || tail.contains("注記") {
                 return; // editorial notes have no visual effect
             }
-            let name = tail
-                .strip_prefix("の左に")
+            let left = tail.strip_prefix("の左に");
+            // ［＃「対象」の左に「よみ」のルビ］
+            if let Some(rt) = left
+                .and_then(|t| t.strip_prefix('「'))
+                .and_then(|t| t.strip_suffix("」のルビ"))
+            {
+                if wrap_suffix(nodes, target, span(""), true)
+                    && let Some(Node::Wrap { children, .. }) = nodes.pop()
+                {
+                    let mut base = String::new();
+                    plain(&children, &mut base);
+                    nodes.push(Node::Ruby {
+                        base,
+                        rt: rt.to_owned(),
+                        left: true,
+                    });
+                }
+                return;
+            }
+            let name = left
                 .or_else(|| tail.strip_prefix('に'))
                 .or_else(|| tail.strip_prefix('は'));
             if let Some(style) = name.and_then(style_for) {
-                if !wrap_suffix(nodes, target, style) {
+                if !wrap_suffix(nodes, target, style, left.is_some()) {
                     out.warnings.push(format!("target not found: ［＃{a}］"));
                 }
                 return;
@@ -422,6 +472,19 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
         "ここで地付き終わり" | "ここで字上げ終わり" => {
             return directive(Directive::BlockAlignEndEnd, out);
         }
+        "レ" | "一" | "二" | "三" | "四" | "上" | "中" | "下" | "甲" | "乙" | "丙" | "丁"
+        | "天" | "地" | "人" | "一レ" | "上レ" => {
+            return mark(nodes, "sub", "kaeriten", a);
+        }
+        "ここで太字終わり"
+        | "ここで斜体終わり"
+        | "ここで罫囲み終わり"
+        | "ここで横組み終わり"
+        | "ここで大見出し終わり"
+        | "ここで中見出し終わり"
+        | "ここで小見出し終わり" => {
+            return directive(Directive::DivEnd, out);
+        }
         "地付き" => {
             out.align_end = Some(0);
             return;
@@ -430,7 +493,15 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
         _ => {}
     }
 
+    // Okurigana of kanbun: ［＃（ス）］.
+    if let Some(kana) = a.strip_prefix('（').and_then(|a| a.strip_suffix('）')) {
+        return mark(nodes, "sup", "okurigana", kana);
+    }
+
     if let Some(body) = a.strip_prefix("ここから") {
+        if let Some(style) = style_for(body) {
+            return directive(Directive::Div(style.class), out);
+        }
         if let Some((first, wrapped)) = body.split_once("、折り返して") {
             let first = if first == "改行天付き" {
                 Some(0)
@@ -468,7 +539,11 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
         {
             let children: Vec<Node> = nodes.drain(pos + 1..).collect();
             nodes.pop();
-            nodes.push(Node::Wrap { style, children });
+            nodes.push(Node::Wrap {
+                style,
+                left: false,
+                children,
+            });
         }
         return;
     }
@@ -479,6 +554,15 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
 
     out.warnings
         .push(format!("unsupported annotation: ［＃{a}］"));
+}
+
+/// A small mark set beside the line (返り点, 送り仮名).
+fn mark(nodes: &mut Vec<Node>, tag: &str, class: &str, text: &str) {
+    let mut html = String::new();
+    let _ = write!(html, "<{tag} class=\"{class}\">");
+    escape_into(&mut html, text);
+    let _ = write!(html, "</{tag}>");
+    nodes.push(Node::Raw(html));
 }
 
 /// `３字下げ` → 3.
@@ -551,15 +635,24 @@ fn render(nodes: &[Node], out: &mut String) {
     for n in nodes {
         match n {
             Node::Text(t) => escape_into(out, t),
-            Node::Ruby { base, rt } => {
-                out.push_str("<ruby>");
+            Node::Ruby { base, rt, left } => {
+                out.push_str(if *left {
+                    "<ruby class=\"left\">"
+                } else {
+                    "<ruby>"
+                });
                 escape_into(out, base);
                 out.push_str("<rt>");
                 escape_into(out, rt);
                 out.push_str("</rt></ruby>");
             }
-            Node::Wrap { style, children } => {
-                let _ = write!(out, "<{} class=\"{}\">", style.tag, style.class);
+            Node::Wrap {
+                style,
+                left,
+                children,
+            } => {
+                let left = if *left { " left" } else { "" };
+                let _ = write!(out, "<{} class=\"{}{left}\">", style.tag, style.class);
                 render(children, out);
                 let _ = write!(out, "</{}>", style.tag);
             }
