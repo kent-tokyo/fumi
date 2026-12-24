@@ -10,7 +10,7 @@ npm install fumi-reader
 ```
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.8/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.9/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/neko.zip" controls style="height: 80vh"></fumi-reader>
 ```
 

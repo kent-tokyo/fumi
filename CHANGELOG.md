@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.9] - 2026-12-25
+
 ### Added
 
 - Aozora Bunko 外字 given by their JIS X 0213 position (第3水準1-84-77) are
