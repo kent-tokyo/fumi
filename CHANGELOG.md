@@ -15,6 +15,10 @@ crate is at `0.0.1` in the repository.
 - Aozora Bunko 外字 given by their JIS X 0213 position (第3水準1-84-77) are
   shown as the character instead of ※, and accented letters written in 〔〕
   become the letters.
+- Aozora Bunko kanbun marks (返り点, 送り仮名), left-side 傍点・傍線・ルビ,
+  small superscripts and subscripts, 割り注, 罫囲み and `ここから` headings
+  and bold are shown. The core module grows by about 1.5 KB gzipped, and its
+  size budget goes from 150 KB to 152 KB.
 
 ### Changed
 
