@@ -213,6 +213,8 @@ export class FumiReader extends HTMLElement {
   #resize = /** @type {ResizeObserver | null} */ (null);
   // Fixed-layout (paged) state.
   #paged = false;
+  /** An EPUB holding both reflowable and fixed-layout sections: the mode follows the section shown. */
+  #mixed = false;
   /** @type {number[][]} section indices shown together, in reading order */
   #spreads = [];
   #spread = 0;
@@ -468,7 +470,7 @@ export class FumiReader extends HTMLElement {
   get position() {
     if (!this.#book) return null;
     const n = this.#book.sections.length;
-    if (this.#paged) return { section: this.#section, progress: n > 1 ? this.#section / (n - 1) : 0 };
+    if (this.#paged && !this.#mixed) return { section: this.#section, progress: n > 1 ? this.#section / (n - 1) : 0 };
     const fraction = this.#pages > 1 ? this.#page / this.#pages : 0;
     const anchor = this.#captureAnchor();
     const cfi = this.#cfiAt(this.#section, anchor && cfiSteps(anchor.node, anchor.offset));
@@ -531,7 +533,7 @@ export class FumiReader extends HTMLElement {
   get progress() {
     if (!this.#book) return 0;
     const n = this.#book.sections.length;
-    if (this.#paged) return n > 1 ? this.#section / (n - 1) : 0;
+    if (this.#paged && !this.#mixed) return n > 1 ? this.#section / (n - 1) : 0;
     const w = this.#weights();
     const total = w.reduce((a, b) => a + b, 0);
     const done = w.slice(0, this.#section).reduce((a, b) => a + b, 0);
@@ -549,7 +551,7 @@ export class FumiReader extends HTMLElement {
     this.stopSpeaking();
     const n = this.#book.sections.length;
     const p = Math.min(1, Math.max(0, progress));
-    if (this.#paged) return this.#renderSpread(this.#spreadOf(Math.round(p * (n - 1))));
+    if (this.#paged && !this.#mixed) return this.#renderSpread(this.#spreadOf(Math.round(p * (n - 1))));
     const w = this.#weights();
     let target = p * w.reduce((a, b) => a + b, 0);
     let i = 0;
@@ -961,6 +963,11 @@ export class FumiReader extends HTMLElement {
       this.#takePanelData();
       const saved = await this.#loadSaved();
       const start = this.#position(options.position) ?? saved?.position;
+      if (this.#book.format === "epub") {
+        const fixed = this.#book.sections.filter((/** @type {any} */ s) => s.fixed).length;
+        this.#book.fixedLayout = fixed === this.#book.sections.length && fixed > 0;
+        this.#mixed = fixed > 0 && !this.#book.fixedLayout;
+      }
       if (this.#book.fixedLayout) {
         await this.#startPaged(start);
         if (this.#book.format === "pdf" && this.#book.partial) this.#pdfSizes(this.#book);
@@ -1024,7 +1031,7 @@ export class FumiReader extends HTMLElement {
     if (await this.#panelStep(-1)) return;
     if (!this.#canTurn(-1)) return;
     await this.#animate(-1, async () => {
-      if (this.#paged) return this.#renderSpread(this.#spread - 1);
+      if (this.#paged) return this.#renderSpread(this.#spread - 1, "last");
       if (!this.#scrolled && this.#page > 0) return this.#show(this.#page - 1);
       await this.#render(this.#step(this.#section, -1), "last");
     });
@@ -1128,6 +1135,10 @@ export class FumiReader extends HTMLElement {
    * @param {string} [fragment]
    */
   async #render(index, page, fragment = "") {
+    if (this.#mixed) {
+      if (this.#book.sections[index]?.fixed) return this.#enterPaged(index);
+      this.#leavePaged();
+    }
     const token = ++this.#token;
     const ahead = this.#ahead?.index === index ? await this.#ahead.ready : null;
     const { text, type } = ahead ?? (await this.#load(index));
@@ -1188,7 +1199,7 @@ export class FumiReader extends HTMLElement {
     clearTimeout(this.#aheadTimer);
     this.#aheadTimer = setTimeout(() => {
       const next = this.#step(index, 1);
-      if (next < 0 || this.#ahead?.index === next) return;
+      if (next < 0 || this.#ahead?.index === next || this.#book?.sections[next]?.fixed) return;
       // A failure is left for the turn itself to meet and report.
       this.#ahead = { index: next, ready: this.#load(next).catch(() => null) };
     }, 200);
@@ -2135,12 +2146,35 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return r.width > r.height;
   }
 
+  /** Shows a fixed-layout section of a mixed book. @param {number} index */
+  async #enterPaged(index) {
+    this.#paged = true;
+    this.toggleAttribute("data-paged", true);
+    await this.#computeSpreads();
+    await this.#renderSpread(this.#spreadOf(index));
+  }
+
+  /** Back from a fixed-layout section to reflowable text. */
+  #leavePaged() {
+    if (!this.#paged) return;
+    this.#zoom = 1;
+    this.#applyZoom();
+    this.#paged = false;
+    this.removeAttribute("data-paged");
+    for (const el of [...this.spreadBox.children]) this.#dropPage(el);
+  }
+
   async #computeSpreads() {
     this.#strip.setup();
     this.#double = !this.#strip.active && this.#wantsDouble();
     const n = this.#book.sections.length;
     this.#spreads = this.#double
-      ? await this.#call("spreads", { slots: this.#book.slots, rtl: this.direction === "rtl", cover: !this.#shift })
+      ? await this.#call("spreads", {
+          // A reflowable section never shares a spread.
+          slots: this.#mixed ? this.#book.slots.map((/** @type {number} */ v, /** @type {number} */ i) => (this.#book.sections[i].fixed ? v : 3)) : this.#book.slots,
+          rtl: this.direction === "rtl",
+          cover: !this.#shift,
+        })
       : Array.from({ length: n }, (_, i) => [i]);
   }
 
@@ -2155,9 +2189,14 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     return Math.max(0, this.#spreads.findIndex((s) => s.includes(section)));
   }
 
-  /** Shows spread `index` (clamped). @param {number} index */
-  async #renderSpread(index) {
+  /**
+   * Shows spread `index` (clamped).
+   * @param {number} index
+   * @param {0 | "last"} [page] where to land in a reflowable section of a mixed book
+   */
+  async #renderSpread(index, page = 0) {
     if (index < 0 || index >= this.#spreads.length) return;
+    if (this.#mixed && !this.#book.sections[this.#spreads[index][0]].fixed) return this.#render(this.#spreads[index][0], page);
     if (this.#strip.active) return this.#strip.goTo(index);
     const token = ++this.#token;
     const pages = this.#spreads[index];
@@ -2919,6 +2958,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#zoom = 1;
     this.#applyZoom();
     this.#paged = false;
+    this.#mixed = false;
     this.removeAttribute("data-paged");
     this.#spreads = [];
     this.#spread = 0;

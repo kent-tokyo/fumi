@@ -196,13 +196,16 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
         } else {
             None
         };
-        let fixed_layout = if has("rendition:layout-pre-paginated") {
-            true
-        } else if has("rendition:layout-reflowable") {
-            false
-        } else {
-            pkg.fixed_layout
-        };
+        // Of two layout properties, the first one counts.
+        let fixed_layout = it
+            .properties
+            .iter()
+            .find_map(|p| match p.as_str() {
+                "rendition:layout-pre-paginated" => Some(true),
+                "rendition:layout-reflowable" => Some(false),
+                _ => None,
+            })
+            .unwrap_or(pkg.fixed_layout);
         pkg.spine.push(SpineItem {
             manifest,
             linear: it.linear,

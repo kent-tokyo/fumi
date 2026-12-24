@@ -32,6 +32,8 @@ crate is at `0.0.1` in the repository.
 
 ### Fixed
 
+- EPUBs that mix fixed-layout and reflowable sections show each section in
+  its own layout instead of the whole book in one.
 - Text in EUC-JP, ISO-2022-JP, HZ, windows-1251, KOI8-R, windows-1250
   (Polish, Czech, …) and windows-1254 (Turkish) is now decoded instead of
   shown garbled.
