@@ -27,6 +27,11 @@ crate is at `0.0.1` in the repository.
   with many matches.
 - Turning into the next chapter is faster: the chapter is prepared while the
   current one is read, and loads already paginated.
+- Turning from the end of a chapter into the next one is now almost instant:
+  the chapter is laid out in a hidden frame while the last pages are read.
+  `reader.iframe` can be a different element after such a turn.
+- The worker's modules and the core WebAssembly are fetched at the same time
+  as the worker, which saves round trips when a book is first opened.
 - A book opened from a URL starts downloading while the WebAssembly modules
   load, and an EPUB or comic is no longer copied a second time to identify it.
 

@@ -2026,6 +2026,51 @@ const settle = () => page.waitForTimeout(600);
   await page.evaluate(() => window.__tab.close());
 }
 
+// The next chapter is laid out in a hidden frame and swapped in.
+{
+  await page.goto(`${base}/demo/index.html`);
+  await page.evaluate(() => localStorage.clear());
+  const got = await page.evaluate(async () => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    r.setAttribute("animation", "none");
+    const chapter = `［＃改ページ］\n${"　吾輩は猫である。名前はまだ無い。\n".repeat(120)}`;
+    await r.open(new TextEncoder().encode(`題\n著者\n\n${chapter.repeat(4)}`), { format: "aozora" });
+    const root = r.shadowRoot;
+    const wait = (ms) => new Promise((f) => setTimeout(f, ms));
+    const toEnd = async (section) => {
+      await r.goTo({ section, page: "last" });
+      for (let i = 0; i < 100 && !root.querySelector("iframe.back")?.contentDocument?.body?.textContent; i++) await wait(50);
+      await wait(100);
+    };
+    await toEnd(1);
+    const back = root.querySelector("iframe.back");
+    const out = { hidden: back && getComputedStyle(back).visibility, first: root.querySelector("iframe") !== back };
+    r.focus();
+    await r.next();
+    out.swapped = root.querySelector("iframe") === back && r.iframe === back;
+    out.frames = root.querySelectorAll("iframe").length;
+    out.at = [r.location.section, r.location.page];
+    out.focus = root.activeElement === back || document.activeElement === r;
+    out.wm = getComputedStyle(r.iframe.contentDocument.body).writingMode;
+    await r.next();
+    out.turned = r.location.page;
+    // A new size drops the frame that was laid out for the old one.
+    await toEnd(2);
+    r.style.width = "600px";
+    await wait(300);
+    await r.next();
+    const doc = r.iframe.contentDocument;
+    out.resized = [r.location.section, r.location.page, Math.abs(doc.documentElement.clientWidth - r.iframe.clientWidth) <= 1];
+    r.style.width = "";
+    return out;
+  });
+  check("the next chapter is prepared out of sight", got.hidden === "hidden" && got.first, JSON.stringify(got));
+  check("turning into it swaps the frames", got.swapped && got.frames === 1 && got.at[0] === 2 && got.at[1] === 0, JSON.stringify(got));
+  check("the swapped frame keeps focus, layout and paging", got.focus && got.wm === "vertical-rl" && got.turned === 1, JSON.stringify(got));
+  check("a resize drops the prepared chapter", got.resized[0] === 3 && got.resized[1] === 0 && got.resized[2], JSON.stringify(got));
+}
+
 // The published types (dist/*.d.ts) name only members the elements have.
 {
   const members = async (file, cls) => {
