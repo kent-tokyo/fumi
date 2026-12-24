@@ -44,8 +44,9 @@ Supported now:
 - Aozora Bunko text, as `.txt` (UTF-8 or Shift_JIS) or the distributed
   `.zip` with illustrations
 - Plain text in any language, as `.txt` or a `.zip` holding one: the
-  encoding is detected (UTF-8, UTF-16, GB18030/GBK, Big5, Shift_JIS, EUC-KR
-  or windows-1252) and so is the language (Simplified or Traditional
+  encoding is detected (UTF-8, UTF-16, GB18030/GBK, HZ, Big5, Shift_JIS,
+  EUC-JP, ISO-2022-JP, EUC-KR, windows-1251, KOI8-R or windows-1250/1252/1254;
+  a few broken bytes are tolerated) and so is the language (Simplified or Traditional
   Chinese, Japanese, Korean, English and other European languages), which
   sets the typesetting. Project Gutenberg texts lose their licence header and
   footer and keep their title, author and language; hard-wrapped lines become

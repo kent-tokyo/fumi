@@ -22,6 +22,10 @@ crate is at `0.0.1` in the repository.
 
 ### Fixed
 
+- Text in EUC-JP, ISO-2022-JP, HZ, windows-1251, KOI8-R, windows-1250
+  (Polish, Czech, …) and windows-1254 (Turkish) is now decoded instead of
+  shown garbled.
+- A few broken bytes no longer make a whole UTF-8 or CJK text unreadable.
 - ASCII-only text in UTF-16 without a byte order mark is no longer taken for
   UTF-8 and shown with a stray character after every letter.
 - Chinese, Japanese and Korean text in UTF-16 without a byte order mark is
