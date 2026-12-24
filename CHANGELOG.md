@@ -10,6 +10,18 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- Opening a book from a URL on a new reader starts fetching its beginning
+  and end while the worker starts, and the WebAssembly modules of other
+  formats are fetched along with their code. A first open over a slow
+  connection is about 100 ms faster per 40 ms of latency.
+- Turning back into the chapter just read is now almost instant: its frame is
+  kept until the next one is well under way. `reader.iframe` can be a
+  different element after such a turn.
+- A chapter is styled for pages before it is first laid out, instead of being
+  laid out twice.
+
 ## [fumi-reader 0.1.9] - 2026-12-25
 
 ### Added

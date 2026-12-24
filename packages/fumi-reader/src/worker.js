@@ -4,7 +4,7 @@
 
 import init, { Book, detect, aozoraTextEntry, detectPanels, fingerprint, imageSize, pairSpreads, sortNatural, textLanguage } from "./wasm/fumi_wasm.js";
 import { decodeText } from "./decode.js";
-import { fetchRange, fetchRanges, fetchRetry, contentRange, hasZipEnd, holdOnly, missingIn, setRemoteSize } from "./range.js";
+import { PARTIAL_MIN, PROBE, fetchRange, fetchRanges, fetchRetry, contentRange, hasZipEnd, holdOnly, missingIn, setRemoteSize } from "./range.js";
 
 /** @type {Promise<unknown>} */
 const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
@@ -24,11 +24,23 @@ let pdf = null;
 /** Stand-in fonts for PDFs, by family; kept for later PDFs. @type {Map<string, Uint8Array>} */
 const pdfFonts = new Map();
 
+/**
+ * A WASM module's glue, initialised with its WebAssembly, which is fetched
+ * while the glue loads rather than after it.
+ * @template {{ default(options: { module_or_path: Promise<Response> }): Promise<unknown> }} M
+ * @param {Promise<M>} glue @param {URL} wasm
+ */
+async function loadModule(glue, wasm) {
+  const response = fetch(wasm);
+  // Met by init() below; it may fail first while the glue still loads.
+  response.catch(() => {});
+  const m = await glue;
+  await m.default({ module_or_path: response });
+  return m;
+}
+
 function loadPdf() {
-  pdfModule ??= import("./wasm/fumi_pdf_wasm.js").then(async (m) => {
-    await m.default({ module_or_path: new URL("./wasm/fumi_pdf_wasm_bg.wasm", import.meta.url) });
-    return m;
-  });
+  pdfModule ??= loadModule(import("./wasm/fumi_pdf_wasm.js"), new URL("./wasm/fumi_pdf_wasm_bg.wasm", import.meta.url));
   return pdfModule;
 }
 
@@ -40,10 +52,7 @@ function loadPdf() {
 let archiveModule = null;
 
 function loadArchive() {
-  archiveModule ??= import("./wasm/fumi_archive_wasm.js").then(async (m) => {
-    await m.default({ module_or_path: new URL("./wasm/fumi_archive_wasm_bg.wasm", import.meta.url) });
-    return m;
-  });
+  archiveModule ??= loadModule(import("./wasm/fumi_archive_wasm.js"), new URL("./wasm/fumi_archive_wasm_bg.wasm", import.meta.url));
   return archiveModule;
 }
 
@@ -61,10 +70,7 @@ let convertModule = null;
 let textModule = null;
 
 function loadText() {
-  textModule ??= import("./wasm/fumi_text_wasm.js").then(async (m) => {
-    await m.default({ module_or_path: new URL("./wasm/fumi_text_wasm_bg.wasm", import.meta.url) });
-    return m;
-  });
+  textModule ??= loadModule(import("./wasm/fumi_text_wasm.js"), new URL("./wasm/fumi_text_wasm_bg.wasm", import.meta.url));
   return textModule;
 }
 
@@ -75,10 +81,7 @@ function loadText() {
 let legacyModule = null;
 
 function loadLegacy() {
-  legacyModule ??= import("./wasm/fumi_legacy_wasm.js").then(async (m) => {
-    await m.default({ module_or_path: new URL("./wasm/fumi_legacy_wasm_bg.wasm", import.meta.url) });
-    return m;
-  });
+  legacyModule ??= loadModule(import("./wasm/fumi_legacy_wasm.js"), new URL("./wasm/fumi_legacy_wasm_bg.wasm", import.meta.url));
   return legacyModule;
 }
 
@@ -94,10 +97,7 @@ function setDecoder() {
 }
 
 function loadConvert() {
-  convertModule ??= import("./wasm/fumi_convert_wasm.js").then(async (m) => {
-    await m.default({ module_or_path: new URL("./wasm/fumi_convert_wasm_bg.wasm", import.meta.url) });
-    return m;
-  });
+  convertModule ??= loadModule(import("./wasm/fumi_convert_wasm.js"), new URL("./wasm/fumi_convert_wasm_bg.wasm", import.meta.url));
   return convertModule;
 }
 
@@ -145,13 +145,14 @@ async function openWhenLoaded(url, chunks, rounds, open) {
  * first page's boxes). Pages are fetched as they are shown; the other
  * pages' sizes come later from `pdfSizes`.
  * @param {string} url @param {number} size @param {Uint8Array} first
+ * @param {Ahead | null} [ahead] the end, fetched already
  */
-async function openPdfInParts(url, size, first) {
+async function openPdfInParts(url, size, first, ahead = null) {
   const m = await loadPdf();
   /** @type {Map<number, Uint8Array>} */
   const chunks = new Map([[0, first]]);
   const tailAt = Math.max(first.length, size - PROBE);
-  const tail = await fetchRange(url, tailAt, size);
+  const tail = ahead?.at === tailAt ? ahead.bytes : await fetchRange(url, tailAt, size);
   chunks.set(tailAt, tail);
   holdOnly([[0, first.length], [tailAt, size]]);
   closeBook();
@@ -165,6 +166,11 @@ async function openPdfInParts(url, size, first) {
   end.set(tail.subarray(tail.length - end.length));
   return { id: m.pdfId(size, first.subarray(0, 1024), end), ...pdfMetadata(p), partial: true };
 }
+
+/**
+ * The end of a file, fetched by the page while the worker started.
+ * @typedef {{ at: number, bytes: Uint8Array }} Ahead
+ */
 
 /** Landscape pages stand alone in two-page view. @param {ArrayLike<number>} sizes */
 function pdfSlots(sizes) {
@@ -252,11 +258,6 @@ function metadata(b) {
 }
 
 // ---- Loading EPUB and CBZ in parts, with HTTP range requests ----
-
-/** Files at least this large are read in parts when the server allows it. */
-const PARTIAL_MIN = 16 << 20;
-/** The first request: the start of the file, and whether ranges work. */
-const PROBE = 64 << 10;
 
 /** The URL of the book being read in parts, if any. @type {string | null} */
 let remote = null;
@@ -466,9 +467,11 @@ const handlers = {
    * Opens a book from a URL. A large EPUB or CBZ, from a server that answers
    * range requests, is read in parts: the directory and package first, then
    * each section and image as it is shown. Anything else is downloaded.
-   * @param {{ url: string, format?: string, partial?: boolean | "auto" }} msg
+   * `head` (the answer to the first request) and `tail` may have been
+   * fetched already.
+   * @param {{ url: string, format?: string, partial?: boolean | "auto", head?: { status: number, contentRange: string | null, bytes: ArrayBuffer }, tail?: { at: number, bytes: ArrayBuffer } }} msg
    */
-  async openUrl({ url, format, partial = "auto" }) {
+  async openUrl({ url, format, partial = "auto", head: early, tail: earlyTail }) {
     const name = fileName(url);
     const whole = async () => {
       const res = await fetchRetry(url);
@@ -477,17 +480,24 @@ const handlers = {
     };
     const zipKind = !format || format === "epub" || format === "comic" || format === "cbz";
     if (partial === false || !(zipKind || format === "pdf")) return whole();
-    const head = await fetchRetry(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
-    if (!head.ok) throw new Error(`${head.status} ${head.statusText}`);
-    if (head.status !== 206) return handlers.open({ bytes: await head.arrayBuffer(), format, name });
-    const cr = contentRange(head.headers.get("Content-Range"));
-    // Not the start of the file after all: read it whole.
-    if (!cr || cr[0] !== 0) {
-      await head.body?.cancel().catch(() => {});
-      return whole();
+    let head = early;
+    if (!head) {
+      const res = await fetchRetry(url, { headers: { Range: `bytes=0-${PROBE - 1}` } });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const header = res.headers.get("Content-Range");
+      const range = contentRange(header);
+      // Not the start of the file after all: read it whole.
+      if (res.status === 206 && (!range || range[0] !== 0)) {
+        await res.body?.cancel().catch(() => {});
+        return whole();
+      }
+      head = { status: res.status, contentRange: header, bytes: await res.arrayBuffer() };
     }
+    if (head.status !== 206) return handlers.open({ bytes: head.bytes, format, name });
+    const cr = contentRange(head.contentRange);
+    if (!cr || cr[0] !== 0) return whole();
     const size = cr[2];
-    let first = new Uint8Array(await head.arrayBuffer());
+    let first = new Uint8Array(head.bytes);
     // Only the bytes Content-Range vouches for (a short body is fine: the rest is fetched later).
     if (first.length > cr[1] + 1) first = first.subarray(0, cr[1] + 1);
     setRemoteSize(size);
@@ -497,11 +507,13 @@ const handlers = {
     if (isPdf) loadPdf().catch(() => {});
     if (!(size > 0)) return whole();
     if (first.length >= size) return handlers.open({ bytes: first.buffer, format, name });
-    if (isPdf && !(partial === "auto" && size < PARTIAL_MIN)) return openPdfInParts(url, size, first);
+    const ahead = earlyTail ? { at: earlyTail.at, bytes: new Uint8Array(earlyTail.bytes) } : null;
+    if (isPdf && !(partial === "auto" && size < PARTIAL_MIN)) return openPdfInParts(url, size, first, ahead);
     const tail = Math.max(first.length, size - PROBE);
     const inParts = !(partial === "auto" && size < PARTIAL_MIN);
     // A ZIP after other bytes is found by its end record instead.
-    const end = inParts && !isZip && !isPdf && zipKind ? await fetchRange(url, tail, size) : null;
+    const fetched = ahead?.at === tail ? ahead.bytes : null;
+    const end = inParts && !isZip && !isPdf && zipKind ? (fetched ?? (await fetchRange(url, tail, size))) : null;
     if (!inParts || !(isZip || (end && hasZipEnd(end)))) {
       // Not worth reading in parts: fetch the rest.
       const all = new Uint8Array(size);
@@ -517,7 +529,7 @@ const handlers = {
     // The start, the end (the central directory), then whatever opening asks for.
     /** @type {Map<number, Uint8Array>} */
     const chunks = new Map([[0, first]]);
-    chunks.set(tail, end ?? (await fetchRange(url, tail, size)));
+    chunks.set(tail, end ?? fetched ?? (await fetchRange(url, tail, size)));
     holdOnly([[0, first.length], [tail, size]]);
     await ready;
     closeBook();

@@ -7,7 +7,7 @@ export const STYLE = `
 .page { position: absolute; inset: var(--fumi-margin, 32px 40px); }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
 /* The next section, laid out out of sight. */
-iframe.back { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+iframe.back, iframe.kept { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
 .status { position: absolute; inset: auto 0 8px 0; text-align: center; pointer-events: none;
   font: 12px/1 system-ui, sans-serif; color: var(--fumi-muted, #6b6b6b); }
 :host([no-status]) .status { display: none; }
