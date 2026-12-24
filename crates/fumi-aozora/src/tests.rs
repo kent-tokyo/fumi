@@ -280,3 +280,23 @@ fn gutenberg_wrapped_aozora_text() {
         assert!(!body.contains(gone), "{gone}");
     }
 }
+
+#[test]
+fn kanbun_left_side_and_block_annotations() {
+    let book = parse_text(
+        "t\na\n\n不［＃レ］知［＃（ル）］\n傍［＃「傍」の左に傍点］と訓［＃「訓」の左に「くん」のルビ］\nH2［＃「2」は下付き小文字］\n［＃ここから罫囲み］\n一\n［＃改ページ］\n二\n［＃ここで罫囲み終わり］\n",
+    );
+    let s = &book.sections[0].xhtml;
+    for part in [
+        "<sub class=\"kaeriten\">レ</sub>",
+        "<sup class=\"okurigana\">ル</sup>",
+        "<em class=\"sesame_dot left\">傍</em>",
+        "<ruby class=\"left\">訓<rt>くん</rt></ruby>",
+        "<sub class=\"kogaki\">2</sub>",
+        "<div class=\"keigakomi\">\n<p>一</p>\n</div>",
+    ] {
+        assert!(s.contains(part), "{part}: {s}");
+    }
+    assert_eq!(book.sections[1].xhtml, "<div class=\"keigakomi\">\n<p>二</p>\n</div>\n");
+    assert!(book.warnings.is_empty(), "{:?}", book.warnings);
+}

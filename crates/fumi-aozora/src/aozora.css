@@ -28,5 +28,13 @@ em.underline_double { text-decoration-style: double; }
 em.underline_dotted { text-decoration-style: dotted; }
 em.underline_dashed { text-decoration-style: dashed; }
 em.underline_wave { text-decoration-style: wavy; }
+.left { text-emphasis-position: under left; text-underline-position: left; ruby-position: under; }
+sup.kogaki, sub.kogaki, sup.okurigana, sub.kaeriten { font-size: 0.6em; line-height: 0; }
+.warichu { font-size: 0.55em; }
+.keigakomi { border: 1px solid; padding: 0.2em; }
+.yokogumi { writing-mode: horizontal-tb; display: inline-block; }
+div.o-midashi { font-size: 1.4em; font-weight: bold; }
+div.naka-midashi { font-size: 1.2em; font-weight: bold; }
+div.ko-midashi { font-weight: bold; }
 .colophon { margin-block-start: 3em; font-size: 0.85em; }
 .colophon p { margin: 0; }
