@@ -2104,6 +2104,53 @@ const settle = () => page.waitForTimeout(600);
   check("typed members exist on the elements", missing.length === 0, missing.join(", "));
 }
 
+// Markup crafted to get past the sanitizer.
+{
+  // Only requests the page's policy lets out reach the route.
+  const away = [];
+  const elsewhere = "http://book.invalid/**";
+  await page.route(elsewhere, (route) => {
+    away.push(route.request().url());
+    return route.fulfill({ contentType: "image/gif", body: Buffer.from("R0lGODlhAQABAAAAACw=", "base64") });
+  });
+  const before = errors.length;
+  await open("crafted.epub");
+  const current = () => page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    const doc = r.iframe.contentDocument;
+    const handlers = [...doc.querySelectorAll("*")].flatMap((el) => Element.prototype.getAttributeNames.call(el)).filter((n) => /^on/i.test(n));
+    return { handlers, csp: doc.head.firstElementChild?.getAttribute("content") ?? "", url: r.iframe.src };
+  });
+  const first = await current();
+  check("HTML that changes when read again keeps no handler", first.handlers.length === 0 && first.csp.includes("script-src 'none'"), JSON.stringify(first));
+  await page.evaluate(() => document.querySelector("fumi-reader").goTo({ section: 1, page: 0 }));
+  const second = await current();
+  check("a control named attributes hides no handler", second.handlers.length === 0, JSON.stringify(second));
+  await page.evaluate(() => {
+    const doc = document.querySelector("fumi-reader").iframe.contentDocument;
+    doc.getElementById("svglink").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(300);
+  const after = await current();
+  check("an SVG link does not move the frame", after.url === second.url, after.url);
+  check("remote images load by default", away.includes("http://book.invalid/pixel.png"), away.join(" "));
+  away.length = 0;
+  await page.evaluate(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    r.setAttribute("remote-content", "block");
+    await r.open(src);
+    await r.goTo({ section: 1, page: 0 });
+  }, `${base}/test/fixtures/crafted.epub`);
+  await page.waitForTimeout(300);
+  check("remote-content=block loads nothing from outside", away.length === 0, away.join(" "));
+  const ran = await page.evaluate(() => window.__pwned ?? null);
+  check("the crafted book ran nothing", ran === null, String(ran));
+  await page.unroute(elsewhere);
+  // Blocked loads are logged as errors: those are the point.
+  const rest = errors.splice(before).filter((e) => !/Content Security Policy/.test(e));
+  errors.push(...rest);
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

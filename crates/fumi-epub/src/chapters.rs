@@ -53,6 +53,10 @@ fn is_chapter(line: &str, alone: bool) -> bool {
 /// At most this many chapters are listed.
 const MAX: usize = 2000;
 
+/// The most text searched for chapters: a spine can name one large document
+/// over and over.
+const MAX_BYTES: usize = 64 << 20;
+
 /// Whether the book's contents list no chapters of the book itself: none, or
 /// only Project Gutenberg's licence and header.
 pub(crate) fn is_trivial(toc: &[NavPoint]) -> bool {
@@ -83,6 +87,7 @@ pub(crate) fn find<D: AsRef<[u8]>>(
 ) -> (Vec<NavPoint>, Vec<(String, Anchors)>) {
     let mut out: Vec<NavPoint> = Vec::new();
     let mut anchors: Vec<(String, Anchors)> = Vec::new();
+    let mut room = MAX_BYTES;
     for item in &package.spine {
         let Some(m) = package.manifest.get(item.manifest) else {
             continue;
@@ -93,6 +98,10 @@ pub(crate) fn find<D: AsRef<[u8]>>(
         let Ok(text) = archive.read_to_string(&m.path) else {
             continue;
         };
+        let Some(left) = room.checked_sub(text.len()) else {
+            break;
+        };
+        room = left;
         let mut here = Anchors::new();
         scan(&text, &m.path, &mut out, &mut here);
         if !here.is_empty() {

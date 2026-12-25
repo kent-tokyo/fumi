@@ -206,7 +206,7 @@ function pdfMetadata(p) {
  * @param {string} text @param {Uint8Array} [zip] the archive holding its images
  */
 async function openAozora(text, zip) {
-  if (/※［＃[^］]*[12]-\d|〔/.test(text)) text = (await import("./gaiji.js")).replaceNotes(text);
+  if (/※［＃[^［］]{0,200}[12]-\d|〔/.test(text)) text = (await import("./gaiji.js")).replaceNotes(text);
   return Book.openAozora(text, zip);
 }
 

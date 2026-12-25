@@ -4,7 +4,8 @@
 import { PAIRS, RUNS } from "./gaiji-table.js";
 
 /** ※［＃「…」、第3水準1-85-54］, also without the 水準 for signs. */
-const GAIJI = /※［＃[^［］]*?(?:水準|、)([12])-(\d{1,2})-(\d{1,2})(?![\d-])[^［］]*］/g;
+// (Spans are bounded so that unclosed notes cannot take quadratic time.)
+const GAIJI = /※［＃[^［］]{0,200}?(?:水準|、)([12])-(\d{1,2})-(\d{1,2})(?![\d-])[^［］]{0,200}］/g;
 
 /**
  * The character at a JIS X 0213 position (面区点), or "".

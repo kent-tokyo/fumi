@@ -42,7 +42,7 @@ import { stringsOf, translator } from "./i18n.js";
 import { STYLE, THEMES, MARGINS, typographyCss } from "./styles.js";
 import { findMatches, nodePath, nodeAt, cfiSteps, cfiSplit, cfiParse, cfiResolve, rangeText } from "./positions.js";
 import { glyphAt, spanRects, spanText, wordAt, GENERIC_PDF_FONT, SEPARATORS } from "./pdf-text.js";
-import { safeBlob, sanitizeDocument } from "./sanitize.js";
+import { safeBlob, sanitizeDocument, emptyNoscripts, addPolicy, serializeHtml } from "./sanitize.js";
 import { isNoteref, noteOf, sanitizeNote } from "./footnotes.js";
 import { ReadAloud } from "./read-aloud.js";
 import { Strip } from "./strip.js";
@@ -172,11 +172,16 @@ const IMAGE_NAME = /\.(?:jpe?g|png|gif|webp|avif|bmp)$/i;
 /** How many spreads to keep decoded on each side of the current one. */
 const KEEP = 3;
 
+const CSP = "script-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
+/** Added for `remote-content="block"`: nothing from outside the book loads. */
+const CSP_LOCAL = "default-src blob: data:; style-src blob: data: 'unsafe-inline'";
+/** Links in a section, SVG `xlink:href` ones included. */
+const LINKS = "a[*|href], area[href]";
 const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
-const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g;
+const CSS_URL = /url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s'"()]+))\s*\)|@import\s+(['"])([^'"\n]+)\4/g;
 
 export class FumiReader extends HTMLElement {
-  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "hyphens", "direction", "spread", "theme", "controls", "pdf-font", "panel-view"];
+  static observedAttributes = ["src", "flow", "writing-mode", "font-size", "font-family", "line-height", "margin", "text-align", "hyphens", "direction", "spread", "theme", "controls", "pdf-font", "panel-view", "remote-content"];
 
   /** The theme in effect: `auto` resolved against the system setting. */
   get resolvedTheme() {
@@ -442,6 +447,8 @@ export class FumiReader extends HTMLElement {
       this.#panel = -1;
       return;
     }
+    // Read as each section is prepared: set it before opening a book.
+    if (name === "remote-content") return;
     if (name === "margin") this.#applyMargin();
     if (name === "src" && value) this.open(value).catch(() => {});
     else if (this.#book && this.#paged && (name === "direction" || name === "spread" || name === "flow")) this.#repaginate();
@@ -1396,7 +1403,7 @@ export class FumiReader extends HTMLElement {
     sanitizeDocument(doc);
     // Parsed here with scripting off, a <noscript> holds markup; the frame
     // reads it as raw text, which its own contents could end early.
-    if (type === "text/html") for (const n of doc.querySelectorAll("noscript")) n.replaceChildren();
+    if (type === "text/html") emptyNoscripts(doc);
     // Lazy images (saved web pages) would load only once scrolled into view,
     // which pages never are: their size is needed for the layout.
     for (const img of doc.querySelectorAll("img[loading], iframe[loading]")) img.removeAttribute("loading");
@@ -1448,11 +1455,10 @@ export class FumiReader extends HTMLElement {
       root.setAttribute("lang", lang);
       if (type !== "text/html") root.setAttributeNS(XML_NS, "xml:lang", lang);
     }
-    const head = doc.head || doc.documentElement.insertBefore(doc.createElementNS(XHTML_NS, "head"), doc.documentElement.firstChild);
-    const csp = doc.createElementNS(XHTML_NS, "meta");
-    csp.setAttribute("http-equiv", "Content-Security-Policy");
-    csp.setAttribute("content", "script-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'");
-    head.insertBefore(csp, head.firstChild);
+    let csp = CSP;
+    if (this.getAttribute("remote-content") === "block") csp += `; ${CSP_LOCAL}`;
+    addPolicy(doc, csp);
+    const head = /** @type {Element} */ (doc.head || doc.documentElement.firstElementChild);
     const style = doc.createElementNS(XHTML_NS, "style");
     style.setAttribute("id", "fumi-layout");
     style.textContent = layout;
@@ -1461,10 +1467,7 @@ export class FumiReader extends HTMLElement {
     theme.setAttribute("id", "fumi-theme");
     head.appendChild(theme);
 
-    const text =
-      type === "text/html"
-        ? `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`
-        : new XMLSerializer().serializeToString(doc);
+    const text = type === "text/html" ? serializeHtml(doc, csp) : new XMLSerializer().serializeToString(doc);
     return { text, type };
   }
 
@@ -1492,11 +1495,12 @@ export class FumiReader extends HTMLElement {
     /** @type {Map<string, string>} */
     const found = new Map();
     for (const m of css.matchAll(CSS_URL)) {
-      const href = m[2] ?? m[4];
+      const href = m[1] ?? m[2] ?? m[3] ?? m[5];
       if (href && !ABSOLUTE.test(href)) found.set(href, "");
     }
     await Promise.all([...found.keys()].map(async (h) => found.set(h, await this.#resourceUrl(base, h))));
-    return css.replace(CSS_URL, (all, _q, u, _q2, imp) => {
+    return css.replace(CSS_URL, (all, double, single, bare, _q, imp) => {
+      const u = double ?? single ?? bare;
       const href = u ?? imp;
       const blob = found.get(href);
       if (!blob) return all;
@@ -1525,7 +1529,7 @@ export class FumiReader extends HTMLElement {
     if (mode === "vertical") css += "html, body { writing-mode: vertical-rl !important; }\n";
     if (mode === "horizontal") css += "html, body { writing-mode: horizontal-tb !important; }\n";
     const size = this.getAttribute("font-size");
-    if (size) css += `html { font-size: ${size} !important; }\n`;
+    if (size && CSS.supports("font-size", size)) css += `html { font-size: ${size} !important; }\n`;
     css += typographyCss(this);
     css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
@@ -1794,10 +1798,10 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    * @param {{ target: EventTarget | null, clientX: number, clientY: number, preventDefault(): void }} e
    */
   #onDocTap(doc, e) {
-    const link = /** @type {Element} */ (e.target).closest?.("a[href]");
+    const link = /** @type {Element} */ (e.target).closest?.(LINKS);
     if (link) {
       e.preventDefault();
-      const href = link.getAttribute("href") || "";
+      const href = link.getAttribute("href") ?? link.getAttributeNS(XLINK_NS, "href") ?? "";
       if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
         if (isNoteref(link)) this.#footnote(link, href);
         else this.#follow(href);
@@ -1853,7 +1857,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
       if (target.nodeType === Node.DOCUMENT_NODE && this.#touch.n === 1 && !te.touches.length && Math.hypot(dx, dy) < 10 && dt < 500) {
         const el = /** @type {Element} */ (te.target);
         // Links keep their own click (iOS sends one for them).
-        if (el?.closest?.("a[href]") || this.#zoom > 1) return;
+        if (el?.closest?.(LINKS) || this.#zoom > 1) return;
         this.#tapped = performance.now();
         this.#tapPoint = { x: t.clientX, y: t.clientY };
         this.#onDocTap(/** @type {Document} */ (target), { target: el, clientX: t.clientX, clientY: t.clientY, preventDefault() {} });

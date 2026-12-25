@@ -95,6 +95,9 @@ pub const PANELS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// header of a PNG, GIF or WebP, or of a JPEG without large metadata.
 const FIRST_BYTES: usize = 16 * 1024;
 
+/// The most that is read in whole just to learn page sizes.
+const MAX_SIZING_BYTES: u64 = 256 << 20;
+
 /// Whether an archive path looks like a page image (and not OS metadata).
 pub fn is_page_image(path: &str) -> bool {
     !path.starts_with("__MACOSX/")
@@ -144,6 +147,15 @@ impl<D: AsRef<[u8]>> Comic<D> {
         }
         names.sort_by(|a, b| fumi_core::natural_cmp(a, b));
 
+        let mut doubles = vec![false; names.len()];
+        for p in info.pages.iter().filter(|p| p.double) {
+            if let Some(d) = doubles.get_mut(p.image) {
+                *d = true;
+            }
+        }
+        // What may be unpacked in whole to find sizes: entries can overlap,
+        // so their number times their size is not bounded by the archive's.
+        let mut room = MAX_SIZING_BYTES;
         let pages = names
             .iter()
             .enumerate()
@@ -159,8 +171,12 @@ impl<D: AsRef<[u8]>> Comic<D> {
                 let absent = matches!(prefix, Err(ZipError::Missing(_)));
                 let size = prefix.ok().and_then(|b| image_size(&b)).or_else(|| {
                     // Large metadata before the frame header: read it all.
-                    (!absent && entry.uncompressed_size > HEADER_BYTES as u64)
-                        .then(|| archive.read_entry(entry).ok())
+                    let len = entry.uncompressed_size;
+                    (!absent && len > HEADER_BYTES as u64 && len <= room)
+                        .then(|| {
+                            room -= len;
+                            archive.read_entry(entry).ok()
+                        })
                         .flatten()
                         .and_then(|b| image_size(&b))
                 });
@@ -169,7 +185,7 @@ impl<D: AsRef<[u8]>> Comic<D> {
                     .map(|s| s.format)
                     .or_else(|| ImageFormat::from_name(name))
                     .unwrap_or(ImageFormat::Jpeg);
-                let double = info.pages.iter().any(|p| p.image == i && p.double);
+                let double = doubles[i];
                 let slot = if double || width > height {
                     Slot::Alone
                 } else {

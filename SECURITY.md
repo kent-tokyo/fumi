@@ -17,6 +17,9 @@ Please do not open a public issue. Report privately through GitHub:
 Include the affected crate or package, a description, and if possible a
 file that reproduces the problem. You should hear back within a week.
 
+A book's images, styles and fonts may be links to the web, which are
+loaded unless the reader has `remote-content="block"`.
+
 Examples of what is in scope:
 
 - Crashes, hangs or unbounded memory use on crafted files (ZIP bombs,

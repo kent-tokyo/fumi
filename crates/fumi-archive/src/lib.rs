@@ -162,12 +162,21 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
     let mut files = Vec::new();
     let mut room = MAX_TOTAL;
     let mut too_large = false;
+    let mut skip_room = 4 * MAX_TOTAL as u64;
     reader
         .for_each_entries(|entry, r| {
             let name = normalize(entry.name());
             if entry.is_directory() || !entry.has_stream() || !wanted(&name) {
                 // Solid blocks still need the bytes consumed to reach later entries.
-                std::io::copy(r, &mut std::io::sink())?;
+                let skipped = std::io::copy(
+                    &mut Read::take(&mut *r, skip_room + 1),
+                    &mut std::io::sink(),
+                )?;
+                let Some(left) = skip_room.checked_sub(skipped) else {
+                    too_large = true;
+                    return Ok(false);
+                };
+                skip_room = left;
                 return Ok(true);
             }
             let mut buf = Vec::with_capacity(entry.size().min(1 << 20) as usize);

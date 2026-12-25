@@ -204,28 +204,33 @@ fn blocks(body: &str, cjk: bool) -> Vec<Block> {
 /// A bare chapter number (`第四回`) followed by a short line of its own is
 /// that chapter's title: one heading of two lines.
 fn merge_chapter_titles(blocks: &mut Vec<Block>) {
-    let mut k = 0;
-    while k + 1 < blocks.len() {
-        let bare = matches!(&blocks[k], Block::Heading { lines, .. }
-            if lines.len() == 1 && lines[0].starts_with('第') && width(&lines[0]) <= 12);
-        let title = match &blocks[k + 1] {
-            Block::Para(p) => Some(p.clone()),
-            Block::Heading { lines, .. } if lines.len() == 1 => Some(lines[0].clone()),
-            _ => None,
+    // Rebuilt rather than removed from in place, which would be quadratic.
+    let mut rest = std::mem::take(blocks).into_iter().peekable();
+    while let Some(mut block) = rest.next() {
+        if let Block::Heading { lines, .. } = &mut block
+            && lines.len() == 1
+            && lines[0].starts_with('第')
+            && width(&lines[0]) <= 12
+            && let Some(title) = rest.peek().and_then(chapter_title)
+        {
+            lines.push(title);
+            rest.next();
         }
-        .filter(|t| {
-            heading_level(t).is_none()
-                && width(t) <= 50
-                && !t.contains(['。', '．', '，', '、', '「', '“', '.', ','])
-        });
-        if bare && let Some(t) = title {
-            if let Block::Heading { lines, .. } = &mut blocks[k] {
-                lines.push(t.trim().trim_start_matches('\u{3000}').to_owned());
-            }
-            blocks.remove(k + 1);
-        }
-        k += 1;
+        blocks.push(block);
     }
+}
+
+/// The text of a block that can be the title of a bare chapter number.
+fn chapter_title(block: &Block) -> Option<String> {
+    let t = match block {
+        Block::Para(p) => p,
+        Block::Heading { lines, .. } if lines.len() == 1 => &lines[0],
+        _ => return None,
+    };
+    (heading_level(t).is_none()
+        && width(t) <= 50
+        && !t.contains(['。', '．', '，', '、', '「', '“', '.', ',']))
+    .then(|| t.trim().trim_start_matches('\u{3000}').to_owned())
 }
 
 /// Turns a run of non-blank lines into paragraphs or verse.

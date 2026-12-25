@@ -144,7 +144,8 @@ const names = (v) => (v == null ? [] : (Array.isArray(v) ? v : [v]).map((a) => (
 /** @param {any[]} links @param {string} base @returns {Link[]} */
 const jsonLinks = (links, base) =>
   (Array.isArray(links) ? links : []).map((l) => ({
-    href: l.templated ? String(l.href ?? "") : abs(String(l.href ?? ""), base),
+    // A template is kept as written, if what it makes is one to follow.
+    href: l.templated ? (abs(String(l.href ?? "").replace(/\{[^{}]*\}/g, ""), base) ? String(l.href ?? "") : "") : abs(String(l.href ?? ""), base),
     type: String(l.type ?? ""),
     rel: Array.isArray(l.rel) ? l.rel.join(" ") : String(l.rel ?? ""),
     title: str(l.title),
@@ -155,18 +156,18 @@ const jsonLinks = (links, base) =>
 function jsonPublication(p, base) {
   const m = p.metadata ?? {};
   const links = jsonLinks(p.links, base);
-  const images = jsonLinks(p.images, base);
+  const images = jsonLinks(p.images, base).filter((l) => !(/** @type {any} */ (l).templated));
   const small = images.slice().sort((a, b) => Number(/** @type {any} */ (a).width ?? 0) - Number(/** @type {any} */ (b).width ?? 0));
   return {
     id: String(m.identifier ?? ""),
     title: str(m.title),
     authors: names(m.author),
-    summary: String(m.description ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+    summary: String(m.description ?? "").replace(/<[^<>]*>/g, " ").replace(/\s+/g, " ").trim(),
     language: Array.isArray(m.language) ? m.language.join(", ") : String(m.language ?? ""),
     published: String(m.published ?? ""),
     cover: images[0]?.href ?? "",
     thumbnail: small[0]?.href ?? "",
-    acquisitions: links.filter((l) => l.rel.split(" ").some(isAcquisition)),
+    acquisitions: links.filter((l) => !(/** @type {any} */ (l).templated) && l.rel.split(" ").some(isAcquisition)),
     links,
   };
 }
@@ -235,13 +236,13 @@ export async function loadCatalog(url, init = {}) {
 function expand(template, terms, base) {
   const q = encodeURIComponent(terms);
   const out = template
-    .replace(/\{\?([^}]+)\}/g, (_, vars) => {
+    .replace(/\{\?([^{}]+)\}/g, (_, vars) => {
       const parts = String(vars).split(",").filter((v) => v === "query" || v === "searchTerms").map((v) => `${v}=${q}`);
       return parts.length ? `?${parts.join("&")}` : "";
     })
     .replace(/\{(searchTerms|query)\??\}/g, q)
-    .replace(/\{[^}]*\?\}/g, "")
-    .replace(/\{[^}]*\}/g, "");
+    .replace(/\{[^{}]*\?\}/g, "")
+    .replace(/\{[^{}]*\}/g, "");
   return abs(out, base);
 }
 

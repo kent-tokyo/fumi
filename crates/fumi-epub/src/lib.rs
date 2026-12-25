@@ -59,6 +59,9 @@ impl From<ZipError> for Error {
     }
 }
 
+/// The longest manifest `fallback` chain followed.
+const MAX_FALLBACKS: usize = 32;
+
 /// Dublin Core metadata.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
@@ -363,7 +366,7 @@ impl<D: AsRef<[u8]>> Epub<D> {
         if !foreign(&manifest[at]) {
             return path;
         }
-        for _ in 0..manifest.len() {
+        for _ in 0..manifest.len().min(MAX_FALLBACKS) {
             let Some(next) = manifest[at].fallback.as_deref() else {
                 break;
             };

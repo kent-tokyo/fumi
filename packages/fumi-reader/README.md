@@ -112,6 +112,7 @@ Supported now:
 | `theme` | `light` (default), `sepia`, `dark`, or `auto` to follow the system's light/dark setting (and its changes); see [Themes](#themes) |
 | `pdf-colors` | `theme` (default: PDF pages follow the theme) or `original` (pages keep their own colours) |
 | `animation` | `slide` (default) or `none`; page turns never animate when the system asks for reduced motion |
+| `remote-content` | `block`: images, styles, fonts and media that a book links to on the web are not loaded, so that opening it tells no server who is reading. Set it before opening a book. By default they load (without a referrer) |
 | `pdf-font` | URL of a TrueType/OpenType font for PDF text in fonts the file does not embed (see [PDF fonts](#pdf-fonts)) |
 | `speech-rate` | Read-aloud speed, `1` = normal (0.3–4) |
 | `dictionary-url` | Look-up URL for selected text in the built-in menu; `{text}` is replaced by the selection, e.g. `https://jisho.org/search/{text}` |

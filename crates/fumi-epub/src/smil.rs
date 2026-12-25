@@ -72,7 +72,7 @@ pub fn clock(v: &str) -> Option<u64> {
         let mut parts = v.rsplit(':');
         let mut total = decimal(parts.next()?, 1000)?;
         for (part, unit) in parts.zip([60_000, 3_600_000]) {
-            total += decimal(part, unit)?;
+            total = total.saturating_add(decimal(part, unit)?);
         }
         return Some(total);
     }
