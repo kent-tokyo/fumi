@@ -53,6 +53,8 @@ enum Node {
         style: Style,
         left: bool,
         children: Vec<Node>,
+        /// Levels of `Wrap` in this node, at most [`MAX_DEPTH`].
+        depth: u8,
     },
     Raw(String),
     /// `｜`: explicit start of a ruby base.
@@ -224,7 +226,7 @@ fn is_invisible(n: &Node) -> bool {
 }
 
 fn has_text(nodes: &[Node]) -> bool {
-    nodes.iter().any(|n| !is_invisible(n))
+    nodes.iter().rev().take(MAX_BACK).any(|n| !is_invisible(n))
 }
 
 fn push_text(nodes: &mut Vec<Node>, s: &str) {
@@ -241,6 +243,42 @@ fn push_text(nodes: &mut Vec<Node>, s: &str) {
 /// The longest ruby or annotation looked for, in characters: unclosed ones
 /// would otherwise each search the rest of the line.
 const MAX_SPAN: usize = 2000;
+
+/// How many nodes back a `｜`, a range start or an annotation's target is
+/// looked for, so that a long line of them stays linear.
+const MAX_BACK: usize = 1000;
+
+/// The deepest nesting of styles: rendering recurses once per level.
+const MAX_DEPTH: u8 = 32;
+
+/// The position of the last node matching `f` within [`MAX_BACK`].
+fn last_within(nodes: &[Node], f: impl Fn(&Node) -> bool) -> Option<usize> {
+    let back = nodes.iter().rev().take(MAX_BACK).position(f)?;
+    Some(nodes.len() - 1 - back)
+}
+
+/// Wraps the nodes from `from` on, unless that would nest too deeply.
+fn wrap_from(nodes: &mut Vec<Node>, from: usize, style: Style, left: bool) -> bool {
+    let depth = nodes[from..]
+        .iter()
+        .map(|n| match n {
+            Node::Wrap { depth, .. } => *depth,
+            _ => 0,
+        })
+        .max()
+        .unwrap_or(0);
+    if depth >= MAX_DEPTH {
+        return false;
+    }
+    let children: Vec<Node> = nodes.drain(from..).collect();
+    nodes.push(Node::Wrap {
+        style,
+        left,
+        children,
+        depth: depth + 1,
+    });
+    true
+}
 
 /// Finds the `］` closing an annotation, allowing nested `［…］`.
 fn matching_close(s: &str) -> Option<usize> {
@@ -285,7 +323,7 @@ fn class(c: char) -> Option<Class> {
 
 /// Attaches ruby text to the explicit (`｜`) or implicit base before it.
 fn attach_ruby(nodes: &mut Vec<Node>, rt: &str) -> bool {
-    if let Some(mark) = nodes.iter().rposition(|n| matches!(n, Node::Mark)) {
+    if let Some(mark) = last_within(nodes, |n| matches!(n, Node::Mark)) {
         let taken: Vec<Node> = nodes.drain(mark + 1..).collect();
         nodes.pop(); // the mark
         let mut base = String::new();
@@ -325,39 +363,56 @@ fn attach_ruby(nodes: &mut Vec<Node>, rt: &str) -> bool {
     true
 }
 
+/// Matches the end of `target` against the text of `n`: what is left to
+/// match before it, and whether `n` has more text before the match. Stops
+/// at the first difference.
+fn strip_end<'t>(n: &Node, mut target: &'t str) -> Option<(&'t str, bool)> {
+    let text = match n {
+        Node::Text(t) => t,
+        Node::Ruby { base, .. } => base,
+        Node::Wrap { children, .. } => {
+            for c in children.iter().rev() {
+                let (left, over) = strip_end(c, target)?;
+                if over {
+                    return Some((left, over));
+                }
+                target = left;
+            }
+            return Some((target, false));
+        }
+        Node::Raw(_) | Node::Mark | Node::Open(_) => return Some((target, false)),
+    };
+    if text.ends_with(target) {
+        Some(("", text.len() > target.len()))
+    } else {
+        Some((target.strip_suffix(text.as_str())?, false))
+    }
+}
+
 /// Wraps the trailing nodes whose plain text equals `target`.
 fn wrap_suffix(nodes: &mut Vec<Node>, target: &str, style: Style, left: bool) -> bool {
     if target.is_empty() {
         return false;
     }
-    let mut acc = String::new();
-    for k in (0..nodes.len()).rev() {
-        let mut p = String::new();
-        plain(std::slice::from_ref(&nodes[k]), &mut p);
-        acc.insert_str(0, &p);
-        if acc.len() < target.len() {
+    let mut remaining = target;
+    for k in (nodes.len().saturating_sub(MAX_BACK)..nodes.len()).rev() {
+        let Some((next, over)) = strip_end(&nodes[k], remaining) else {
+            return false;
+        };
+        if !next.is_empty() {
+            remaining = next;
             continue;
         }
-        if !acc.ends_with(target) {
-            return false;
-        }
-        let extra = acc.len() - target.len();
         let mut from = k;
-        if extra > 0 {
+        if over {
             let Node::Text(t) = &mut nodes[k] else {
                 return false;
             };
-            let tail = t.split_off(extra);
+            let tail = t.split_off(t.len() - remaining.len());
             nodes.insert(k + 1, Node::Text(tail));
             from = k + 1;
         }
-        let children: Vec<Node> = nodes.drain(from..).collect();
-        nodes.push(Node::Wrap {
-            style,
-            left,
-            children,
-        });
-        return true;
+        return wrap_from(nodes, from, style, left);
     }
     false
 }
@@ -533,17 +588,9 @@ fn annotation(a: &str, nodes: &mut Vec<Node>, out: &mut Line, text_before: bool)
     if let Some(name) = a.strip_suffix("終わり")
         && let Some(style) = style_for(name)
     {
-        if let Some(pos) = nodes
-            .iter()
-            .rposition(|n| matches!(n, Node::Open(s) if *s == style))
-        {
-            let children: Vec<Node> = nodes.drain(pos + 1..).collect();
-            nodes.pop();
-            nodes.push(Node::Wrap {
-                style,
-                left: false,
-                children,
-            });
+        if let Some(pos) = last_within(nodes, |n| matches!(n, Node::Open(s) if *s == style)) {
+            nodes.remove(pos);
+            wrap_from(nodes, pos, style, false);
         }
         return;
     }
@@ -650,6 +697,7 @@ fn render(nodes: &[Node], out: &mut String) {
                 style,
                 left,
                 children,
+                ..
             } => {
                 let left = if *left { " left" } else { "" };
                 let _ = write!(out, "<{} class=\"{}{left}\">", style.tag, style.class);

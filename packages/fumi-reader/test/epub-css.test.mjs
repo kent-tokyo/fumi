@@ -27,3 +27,10 @@ test("leaves the rest alone", () => {
   assert.equal(epubCss(css), css);
   assert.equal(epubCss("p { color: red }"), "p { color: red }");
 });
+
+test("selectors are no declarations, and long unclosed values stay quick", () => {
+  assert.equal(epubCss("p { a:-webkit-hyphens: auto {} }"), "p { a:-webkit-hyphens: auto {} }");
+  const start = Date.now();
+  for (const part of ["-epub-word-break:a ", "-epub-word-break: ", "text-transform:-webkit-", " "]) epubCss(`-webkit-${part.repeat(20000)}`);
+  assert.ok(Date.now() - start < 2000);
+});

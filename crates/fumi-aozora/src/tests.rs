@@ -303,3 +303,40 @@ fn kanbun_left_side_and_block_annotations() {
     );
     assert!(book.warnings.is_empty(), "{:?}", book.warnings);
 }
+
+#[test]
+fn crafted_lines_neither_overflow_nor_hang() {
+    let nested = format!("t\n\nx{}", "［＃「x」に傍点］".repeat(20_000));
+    let html = &parse_text(&nested).sections[0].xhtml;
+    assert_eq!(html.matches("<em").count(), 32);
+
+    let ranges = format!(
+        "t\n\n{}x{}",
+        "［＃傍点］".repeat(20_000),
+        "［＃傍点終わり］".repeat(20_000)
+    );
+    assert!(parse_text(&ranges).sections[0].xhtml.matches("<em").count() <= 32);
+
+    let markers = "*** START OF THE PROJECT GUTENBERG EBOOK X ***\n".repeat(20_000);
+    let _ = parse_text(&markers);
+
+    let blocks = "［＃ここから太字］\n".repeat(1_000) + "x\n［＃改ページ］\ny\n";
+    let book = parse_text(&format!("t\n\n{blocks}"));
+    assert_eq!(book.sections[1].xhtml.matches("<div").count(), 16);
+
+    let _ = parse_xhtml(&format!(
+        "<div class=\"main_text\">{}",
+        "<div>".repeat(200_000)
+    ));
+}
+
+#[test]
+fn annotation_targets_span_nodes() {
+    let book = parse_text("t\n\nあ漢字《かんじ》だ［＃「漢字だ」に傍点］\n");
+    assert_eq!(
+        book.sections[0].xhtml,
+        "<p>あ<em class=\"sesame_dot\"><ruby>漢字<rt>かんじ</rt></ruby>だ</em></p>\n"
+    );
+    let book = parse_text("t\n\n漢字《かんじ》［＃「字」に傍点］\n");
+    assert!(!book.sections[0].xhtml.contains("<em"));
+}

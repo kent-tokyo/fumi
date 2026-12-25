@@ -84,6 +84,8 @@ export interface FumiReaderAttributes {
   "no-status"?: boolean;
   "no-persist"?: boolean;
   "panel-view"?: boolean;
+  /** `block`: load nothing from outside the book. Set before opening. */
+  "remote-content"?: "block";
 }
 
 // ---- Opening books ----

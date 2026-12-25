@@ -37,23 +37,15 @@ fn div_contents<'a>(html: &'a str, open: &str) -> &'a str {
         return "";
     };
     let mut depth = 0usize;
-    let mut i = start;
-    while let Some(off) = html[i..]
-        .find("<div")
-        .into_iter()
-        .chain(html[i..].find("</div>"))
-        .min()
-    {
-        let at = i + off;
-        if html[at..].starts_with("</div>") {
+    for (off, _) in html[start..].match_indices('<') {
+        let tag = &html[start + off..];
+        if tag.starts_with("</div>") {
             if depth == 0 {
-                return &html[start..at];
+                return &html[start..start + off];
             }
             depth -= 1;
-            i = at + "</div>".len();
-        } else {
+        } else if tag.starts_with("<div") {
             depth += 1;
-            i = at + "<div".len();
         }
     }
     &html[start..]

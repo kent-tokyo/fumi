@@ -10,6 +10,24 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- `remote-content="block"` on `<fumi-reader>`: images, styles, fonts and
+  media that a book links to on the web are not loaded.
+
+### Security
+
+- HTML chapters are checked again after being written out, so that markup
+  which parses differently the second time cannot keep an event handler, and
+  form controls can no longer hide attributes from the sanitizer.
+- SVG `xlink:href`, `<area>` and MathML links can no longer replace the page
+  shown with another site; what a book loads is sent no referrer.
+- Crafted Aozora Bunko texts no longer overflow the stack; several parsers,
+  the CSS rewriting and OPDS parsing no longer take quadratic time on crafted
+  input; EPUB, comic and 7z opening bound what they read again and again.
+- XML media types are never given to a book's blob URLs as such, and
+  templated OPDS links must make web addresses.
+
 ### Changed
 
 - Opening a book from a URL on a new reader starts fetching its beginning

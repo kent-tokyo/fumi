@@ -87,12 +87,13 @@ fn tags(s: &str) -> Vec<TagPos> {
         i = end;
         if raw && !self_closing {
             // Skip to the matching end tag.
-            let lower = s[i..].to_ascii_lowercase();
-            if let Some(e) = lower.find(&format!("</{name}")) {
-                i += e;
-            } else {
-                i = s.len();
-            }
+            // (Searched in place: a lowercased copy per element would be
+            // quadratic.)
+            let end_tag = s[i..].match_indices("</").find(|&(p, _)| {
+                b.get(i + p + 2..i + p + 2 + name.len())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name.as_bytes()))
+            });
+            i = end_tag.map_or(s.len(), |(p, _)| i + p);
         }
     }
     out
@@ -141,7 +142,7 @@ fn unescape(s: &str) -> String {
     while let Some(amp) = rest.find('&') {
         out.push_str(&rest[..amp]);
         let after = &rest[amp + 1..];
-        let semi = after.find(';').filter(|&n| n <= 10);
+        let semi = after.bytes().take(11).position(|b| b == b';');
         let c = semi.and_then(|n| {
             let name = &after[..n];
             match name {
@@ -302,29 +303,37 @@ struct Split {
     pieces: Vec<String>,
 }
 
-/// Finds the end-tag index matching start tag `i`, by depth.
-fn matching_end(tags: &[TagPos], i: usize) -> Option<usize> {
-    let name = &tags[i].name;
-    let mut depth = 0i32;
-    for (k, t) in tags.iter().enumerate().skip(i) {
-        if t.name != *name || t.self_closing {
+/// The index of the end tag matching each start tag, by depth, in one pass
+/// (a search from each start tag would be quadratic).
+fn matching_ends(tags: &[TagPos]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tags.len()];
+    let mut open: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (k, t) in tags.iter().enumerate() {
+        if t.self_closing {
             continue;
         }
-        if t.closing {
-            depth -= 1;
-            if depth == 0 {
-                return Some(k);
-            }
-        } else {
-            depth += 1;
+        let stack = open.entry(&t.name).or_default();
+        if !t.closing {
+            stack.push(k);
+        } else if let Some(start) = stack.pop() {
+            ends[start] = Some(k);
         }
     }
-    None
+    ends
 }
+
+/// The most markup between a heading and a subtitle heading of one chapter.
+const MAX_TITLE_GAP: usize = 4096;
+
+/// The longest heading listed in the contents, in bytes of markup.
+const MAX_HEADING: usize = 8192;
+
+/// The most bytes that splitting into chapters may add to a book.
+const MAX_REPEATED: usize = 16 << 20;
 
 /// Splits a body (the text between `<body …>` and `</body>`) into chapters
 /// at its headings, re-opening the elements that wrap them.
-fn split_body(body: &str) -> Split {
+fn split_body(body: &str, overhead: usize) -> Split {
     let tags = tags(body);
     // Depth of every start tag; elements are nested well enough when every
     // end tag matches the innermost open element.
@@ -409,6 +418,7 @@ fn split_body(body: &str) -> Split {
     for &p in &points {
         let at = tags[p].start;
         if let Some(&last) = cuts.last()
+            && at - last < MAX_TITLE_GAP
             && text_of(&body[last..at]).chars().count() < 40
             && !body[last..at].contains("<p")
         {
@@ -427,6 +437,10 @@ fn split_body(body: &str) -> Split {
         .rev()
         .map(|t| format!("</{}>", t.name))
         .collect();
+    // The head and the wrappers are repeated in every piece.
+    if cuts.len().saturating_mul(overhead + 2 * opens.len()) > MAX_REPEATED {
+        return whole();
+    }
     let mut pieces = Vec::new();
     let mut prev = 0;
     for (n, &c) in cuts.iter().enumerate() {
@@ -461,6 +475,7 @@ fn strip_boilerplate(body: &str) -> String {
 /// tag)` picks.
 fn strip_elements(body: &str, drop: impl Fn(&str, &str) -> bool) -> String {
     let t = tags(body);
+    let ends = matching_ends(&t);
     let mut cut: Vec<(usize, usize)> = Vec::new();
     let mut k = 0;
     while k < t.len() {
@@ -468,7 +483,7 @@ fn strip_elements(body: &str, drop: impl Fn(&str, &str) -> bool) -> String {
             let end = if t[k].self_closing || VOID.contains(&t[k].name.as_str()) {
                 Some(k)
             } else {
-                matching_end(&t, k)
+                ends[k]
             };
             if let Some(e) = end {
                 cut.push((t[k].start, t[e].end));
@@ -509,6 +524,7 @@ fn is_mediawiki(doc: &str) -> bool {
 /// or from the book: `(body, page title)`.
 fn mediawiki(doc: &str, body: &str) -> (String, String) {
     let t = tags(body);
+    let ends = matching_ends(&t);
     let class_of = |k: usize| {
         attr(&body[t[k].start..t[k].end], "class")
             .unwrap_or("")
@@ -524,12 +540,12 @@ fn mediawiki(doc: &str, body: &str) -> (String, String) {
                 && x.name == "h1"
                 && attr(&body[x.start..x.end], "id") == Some("firstHeading")
         })
-        .and_then(|(k, _)| matching_end(&t, k).map(|e| (k, e)));
+        .and_then(|(k, _)| ends[k].map(|e| (k, e)));
     let mut title = heading.map_or_else(String::new, |(k, e)| text_of(&body[t[k].end..t[e].start]));
     let mut out = String::new();
     if let Some(k) =
         (0..t.len()).find(|&k| !t[k].closing && has_class(&class_of(k), "mw-parser-output"))
-        && let Some(e) = matching_end(&t, k)
+        && let Some(e) = ends[k]
     {
         // The heading goes inside the article, so that chapters split at
         // the article's own headings.
@@ -680,7 +696,7 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
     if language.is_empty() {
         guess_language(&text_of(&body)).clone_into(&mut language);
     }
-    let Split { pieces } = split_body(&body);
+    let Split { pieces } = split_body(&body, head.len() + body_tag.len());
     let path = |i: usize| format!("{dir}fumi-section-{i}.xhtml");
     let rel = |i: usize| format!("fumi-section-{i}.xhtml");
 
@@ -691,6 +707,7 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
     let mut n = 0usize;
     for (i, piece) in pieces.iter_mut().enumerate() {
         let t = tags(piece);
+        let ends = matching_ends(&t);
         let mut out = String::with_capacity(piece.len() + 64);
         let mut at = 0;
         for (k, tag) in t.iter().enumerate() {
@@ -709,7 +726,8 @@ fn convert(doc: &str, name: &str, dir: &str, file: &str) -> Package {
                 .and_then(|d| d.parse::<u8>().ok())
                 .filter(|_| tag.name.len() == 2)
             {
-                let label = matching_end(&t, k)
+                let label = ends[k]
+                    .filter(|&e| t[e].start - tag.end <= MAX_HEADING)
                     .map(|e| text_of(&piece[tag.end..t[e].start]))
                     .unwrap_or_default();
                 if label.is_empty() {
@@ -913,7 +931,31 @@ mod split_tests {
 
     #[test]
     fn headings_inside_headings() {
-        split_body("<h1><div><h1>a</h1><h1>b</h1></div></h1>");
-        split_body(&"<div><h1>a</h1>".repeat(10_000));
+        split_body("<h1><div><h1>a</h1><h1>b</h1></div></h1>", 0);
+        split_body(&"<div><h1>a</h1>".repeat(10_000), 0);
+    }
+
+    #[test]
+    fn crafted_documents_stay_linear() {
+        for doc in [
+            "<h1>".repeat(100_000),
+            "<h1></h1>".repeat(50_000),
+            format!("{}{}", "<h1>a".repeat(20_000), "</h1>".repeat(20_000)),
+            "<title></title>".repeat(20_000),
+            "<style></STYLE>".repeat(20_000),
+            "&".repeat(200_000),
+        ] {
+            assert!(!html_to_epub(&doc, "x").is_empty());
+        }
+    }
+
+    #[test]
+    fn repeated_head_is_capped() {
+        let doc = format!(
+            "<html><head><style>{}</style></head><body>{}</body></html>",
+            "a".repeat(100_000),
+            format!("<div><h1>t</h1><p>{}</p></div>", "b".repeat(50)).repeat(500)
+        );
+        assert!(html_to_epub(&doc, "x").len() < 2 << 20);
     }
 }

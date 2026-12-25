@@ -134,6 +134,22 @@ with zipfile.ZipFile(out / "hostile.epub", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("e.svg", evil_svg)
     z.writestr("e.html", f"<script>{pwn % 'html'}</script>")
 
+# Markup written to get past the sanitizer: HTML that changes when written out
+# and read again, a form control that hides the form's attributes, links the
+# reader's click handling could miss, and a remote image.
+mxss = ('<!DOCTYPE html><html><head><title>m</title></head><body><p>a<br>'
+        f'<form><math><mtext></form><form><mglyph><style></math><img src=x onerror="{pwn % "mxss"}"></body></html>')
+links = (f'<html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink"><head><title>l</title></head><body>'
+         f'<form id="f" onclick="{pwn % "clobber"}"><input name="attributes"/></form>'
+         '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><a id="svglink" xlink:href="http://book.invalid/away"><rect width="200" height="60"/></a></svg>'
+         '<p><img id="remote" src="http://book.invalid/pixel.png" alt="remote"/></p></body></html>')
+with zipfile.ZipFile(out / "crafted.epub", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+    z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>')
+    z.writestr("b.opf", '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Crafted</dc:title><dc:language>en</dc:language></metadata><manifest><item id="m" href="m.html" media-type="application/xhtml+xml"/><item id="l" href="l.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="m"/><itemref idref="l"/></spine></package>')
+    z.writestr("m.html", mxss)
+    z.writestr("l.xhtml", links)
+
 # A small PDF (3 pages, the last landscape, with an outline).
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/sample.pdf", out / "sample.pdf")
 shutil.copy(pathlib.Path(__file__).parents[3] / "crates/fumi-pdf/tests/data/box.ttf", out / "box.ttf")

@@ -97,7 +97,7 @@ fn unescape_into(out: &mut String, s: &str) {
     while let Some(amp) = rest.find('&') {
         out.push_str(&rest[..amp]);
         let after = &rest[amp + 1..];
-        let Some(semi) = after.find(';').filter(|&n| n <= 10) else {
+        let Some(semi) = after.bytes().take(11).position(|b| b == b';') else {
             out.push('&');
             rest = after;
             continue;
@@ -215,9 +215,11 @@ pub fn parse_zip(data: &[u8]) -> Result<AozoraBook, Error> {
 
 /// Converts Aozora Bunko text (already decoded) into XHTML sections.
 pub fn parse_text(text: &str) -> AozoraBook {
-    if let Some(book) = parse_gutenberg(text) {
-        return book;
-    }
+    parse_gutenberg(text).unwrap_or_else(|| parse_plain(text))
+}
+
+/// [`parse_text`] without looking for a Project Gutenberg wrapper.
+fn parse_plain(text: &str) -> AozoraBook {
     let lines: Vec<&str> = text.lines().collect();
     let mut book = AozoraBook::default();
 
@@ -363,14 +365,16 @@ fn parse_gutenberg(text: &str) -> Option<AozoraBook> {
         synthesized.push_str(l);
         synthesized.push('\n');
     }
-    // No START marker in the synthesized text: no recursion.
-    Some(parse_text(&synthesized))
+    // Not `parse_text`: a second START marker must not recurse.
+    Some(parse_plain(&synthesized))
 }
 
 fn is_rule(line: &str) -> bool {
     let t = line.trim();
     t.len() >= 10 && t.chars().all(|c| c == '-' || c == '－' || c == '―')
 }
+
+const MAX_DIVS: usize = 16;
 
 /// Line-level layout state shared across lines.
 #[derive(Default, Clone, Copy)]
@@ -483,10 +487,12 @@ impl<'b> Converter<'b> {
             }
             BlockAlignEnd(n) => self.block.align_end = Some(n),
             BlockAlignEndEnd => self.block.align_end = None,
-            Div(class) => {
+            // Capped: every section reopens the blocks still open.
+            Div(class) if self.divs.len() < MAX_DIVS => {
                 self.divs.push(class);
                 self.open_div(class);
             }
+            Div(_) => {}
             DivEnd => {
                 if self.divs.pop().is_some() {
                     self.current.push_str("</div>\n");

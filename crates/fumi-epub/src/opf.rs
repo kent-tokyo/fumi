@@ -182,6 +182,8 @@ pub(crate) fn parse(opf: &str, opf_path: &str) -> Result<Package, Error> {
         .position(|m| m.properties.iter().any(|p| p == "cover-image"))
         .or_else(|| cover_id.and_then(|id| pkg.manifest.iter().position(|m| m.id == id)));
 
+    // Each entry searches the manifest, so bound the product of their sizes.
+    itemrefs.truncate(((1 << 26) / pkg.manifest.len().max(1)).max(1024));
     for it in itemrefs {
         let Some(manifest) = spine_target(&pkg.manifest, &it.idref) else {
             continue;
@@ -243,7 +245,7 @@ fn spine_target(manifest: &[ManifestItem], idref: &str) -> Option<usize> {
         return Some(first);
     }
     let mut at = first;
-    for _ in 0..manifest.len() {
+    for _ in 0..manifest.len().min(crate::MAX_FALLBACKS) {
         let next = manifest[at].fallback.as_deref()?;
         at = manifest.iter().position(|m| m.id == next)?;
         if showable(&manifest[at].media_type) {
