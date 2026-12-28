@@ -600,6 +600,7 @@ dependencies = [
  "fumi-core",
  "fumi-epub",
  "fumi-text",
+ "miniz_oxide",
 ]
 
 [[package]]

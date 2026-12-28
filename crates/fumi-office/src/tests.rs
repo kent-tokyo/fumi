@@ -231,3 +231,109 @@ fn rtf_link_across_a_paragraph_break() {
     let rtf = br#"{\rtf1 a{\field{\*\fldinst HYPERLINK "u"}{\fldrslt \par \'e9}}\par}"#;
     fumi_epub::Epub::open(rtf_to_epub(rtf, &|_, _| String::new())).unwrap();
 }
+
+const HEADINGS_DOC: &[u8] = include_bytes!("../testdata/headings.doc");
+const NOTES_DOC: &[u8] = include_bytes!("../testdata/notes.doc");
+const REPORT_HWP: &[u8] = include_bytes!("../testdata/report.hwp");
+const NEWS_HWP: &[u8] = include_bytes!("../testdata/news.hwp");
+
+fn no_decode(_: &str, b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// The XHTML of every section and of the notes, joined.
+fn body(epub: Vec<u8>) -> (String, fumi_epub::Epub<Vec<u8>>) {
+    let epub = fumi_epub::Epub::open(epub).unwrap();
+    let text = spine(&epub).concat();
+    (text, epub)
+}
+
+#[test]
+fn doc_headings_tables_and_formats() {
+    assert_eq!(compound_kind(HEADINGS_DOC), "doc");
+    let (text, epub) = body(doc_to_epub(HEADINGS_DOC, &no_decode).unwrap());
+    let meta = &epub.package.metadata;
+    assert_eq!(meta.title, "銀河鉄道の夜");
+    assert_eq!(meta.language, "ja");
+    assert!(text.contains("<h1 id=\"fumi-h1\">第一章 午後の授業</h1>"));
+    assert!(text.contains("<h2 id=\"fumi-h2\">第二節 활판소</h2>"));
+    assert!(text.contains("<b>太字</b><i>斜体</i><u>下線</u>"));
+    assert!(text.contains("𠮷野家"));
+    assert!(text.contains(
+        "<table><tr><td><p>甲</p></td><td><p>乙</p></td></tr><tr><td><p>丙</p></td><td><p>丁</p></td></tr></table>"
+    ));
+    // The link's field instruction is not shown.
+    assert!(text.contains("最後の段落リンク。") && !text.contains("HYPERLINK"));
+}
+
+#[test]
+fn doc_notes_pictures_and_page_breaks() {
+    let (text, epub) = body(doc_to_epub(NOTES_DOC, &no_decode).unwrap());
+    assert!(text.contains("href=\"fumi-notes.xhtml#fn2\""));
+    assert!(text.contains("脚注の内容") && text.contains("文末注"));
+    assert!(text.contains("<img src=\"images/1.png\""));
+    assert!(epub.read("images/1.png").unwrap().starts_with(b"\x89PNG"));
+    assert!(spine(&epub).len() >= 3);
+}
+
+#[test]
+fn hwp_report_and_newsletter() {
+    assert_eq!(compound_kind(REPORT_HWP), "hwp");
+    let (text, epub) = body(hwp_to_epub(REPORT_HWP, &no_decode).unwrap());
+    assert_eq!(
+        epub.package.metadata.title,
+        "2027년 문서 데이터 연구 계획서"
+    );
+    assert_eq!(epub.package.metadata.language, "ko");
+    assert!(text.contains("<table><tr><td>"));
+    assert!(text.contains("<b>2027년 문서 데이터"));
+    let (text, _) = body(hwp_to_epub(NEWS_HWP, &no_decode).unwrap());
+    assert!(text.contains("리다 소식 제1호"));
+}
+
+#[test]
+fn hwpx_book() {
+    let hpf = r#"<opf:package xmlns:opf="http://www.idpf.org/2007/opf/"><opf:metadata><opf:title>계획서</opf:title><opf:language>ko</opf:language><opf:meta name="creator" content="text">홍길동</opf:meta></opf:metadata><opf:manifest><opf:item id="image1" href="BinData/image1.png" media-type="image/png"/></opf:manifest></opf:package>"#;
+    let head = r#"<hh:head xmlns:hh="h"><hh:refList><hh:charProperties><hh:charPr id="0"/><hh:charPr id="1"><hh:bold/><hh:underline type="BOTTOM"/></hh:charPr></hh:charProperties><hh:styles><hh:style id="0" name="바탕글" engName="Normal"/><hh:style id="1" name="개요 1" engName="Outline 1"/></hh:styles></hh:refList></hh:head>"#;
+    let section = r#"<hs:sec xmlns:hs="s" xmlns:hp="p" xmlns:hc="c"><hp:p styleIDRef="1"><hp:run charPrIDRef="0"><hp:secPr/><hp:t>서론</hp:t></hp:run></hp:p><hp:p styleIDRef="0"><hp:run charPrIDRef="1"><hp:t>굵게<hp:lineBreak/>다음</hp:t></hp:run><hp:run charPrIDRef="0"><hp:footNote><hp:subList><hp:p><hp:run><hp:t>각주</hp:t></hp:run></hp:p></hp:subList></hp:footNote><hp:pic><hc:img binaryItemIDRef="image1"/></hp:pic><hp:equation><hp:script>x over 2</hp:script></hp:equation></hp:run></hp:p><hp:p pageBreak="1"><hp:run><hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>칸</hp:t></hp:run></hp:p></hp:subList><hp:cellSpan colSpan="2" rowSpan="1"/></hp:tc></hp:tr></hp:tbl></hp:run></hp:p></hs:sec>"#;
+    let data = zip(&[
+        ("mimetype", b"application/hwp+zip"),
+        ("Contents/content.hpf", hpf.as_bytes()),
+        ("Contents/header.xml", head.as_bytes()),
+        ("Contents/section0.xml", section.as_bytes()),
+        ("BinData/image1.png", b"\x89PNG\r\n\x1a\n"),
+    ]);
+    assert!(is_hwpx(
+        &fumi_core::zip::ZipArchive::new(&data[..]).unwrap()
+    ));
+    let (text, epub) = body(hwpx_to_epub(&data).unwrap());
+    assert_eq!(epub.package.metadata.title, "계획서");
+    assert!(text.contains("<h1 id=\"fumi-h1\">서론</h1>"));
+    assert!(text.contains("<b><u>굵게<br/>다음</u></b>"));
+    assert!(text.contains("각주") && text.contains("<img src=\"images/image1.png\""));
+    assert!(text.contains("<code class=\"equation\">x over 2</code>"));
+    assert!(text.contains("<td colspan=\"2\"><p>칸</p></td>"));
+}
+
+#[test]
+fn damaged_compound_files_do_not_panic() {
+    assert_eq!(compound_kind(b"not a compound file"), "");
+    for data in [HEADINGS_DOC, NOTES_DOC, REPORT_HWP] {
+        let convert = |d: &[u8]| {
+            let _ = compound_kind(d);
+            let _ = doc_to_epub(d, &no_decode);
+            let _ = hwp_to_epub(d, &no_decode);
+        };
+        for end in (0..data.len()).step_by(251) {
+            convert(&data[..end]);
+        }
+        let mut broken = data.to_vec();
+        for at in (8..data.len()).step_by(97) {
+            for value in [0x00, 0xFF, 0x7F] {
+                let was = std::mem::replace(&mut broken[at], value);
+                convert(&broken);
+                broken[at] = was;
+            }
+        }
+    }
+}

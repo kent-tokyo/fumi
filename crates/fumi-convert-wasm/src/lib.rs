@@ -63,7 +63,8 @@ pub fn odt_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
 #[wasm_bindgen]
 extern "C" {
     /// `globalThis.fumiDecode(label, bytes)`: decodes text in a legacy code
-    /// page with `TextDecoder`. Set by the worker before calling `rtfToEpub`.
+    /// page with `TextDecoder`. Set by the worker before calling `rtfToEpub`,
+    /// `docToEpub` or `hwpToEpub`.
     #[wasm_bindgen(js_namespace = globalThis, js_name = fumiDecode)]
     fn fumi_decode(label: &str, bytes: &[u8]) -> String;
 }
@@ -75,7 +76,31 @@ pub fn rtf_to_epub(bytes: &[u8]) -> Vec<u8> {
     fumi_office::rtf_to_epub(bytes, &|label, data| fumi_decode(label, data))
 }
 
-/// `"docx"`, `"odt"` or `""`: what kind of word-processor document a ZIP is.
+/// Converts a Word 97-2003 document (DOC) to an EPUB 3.
+#[wasm_bindgen(js_name = docToEpub)]
+pub fn doc_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_office::doc_to_epub(bytes, &|label, data| fumi_decode(label, data)).map_err(js)
+}
+
+/// Converts a Hangul document (HWP 5) to an EPUB 3.
+#[wasm_bindgen(js_name = hwpToEpub)]
+pub fn hwp_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_office::hwp_to_epub(bytes, &|label, data| fumi_decode(label, data)).map_err(js)
+}
+
+/// Converts a Hangul document in its XML form (HWPX) to an EPUB 3.
+#[wasm_bindgen(js_name = hwpxToEpub)]
+pub fn hwpx_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_office::hwpx_to_epub(bytes).map_err(js)
+}
+
+/// `"doc"`, `"hwp"` or `""`: what kind of document a compound (OLE2) file is.
+#[wasm_bindgen(js_name = compoundKind)]
+pub fn compound_kind(bytes: &[u8]) -> String {
+    fumi_office::compound_kind(bytes).into()
+}
+
+/// `"docx"`, `"odt"`, `"hwpx"` or `""`: what kind of word-processor document a ZIP is.
 #[wasm_bindgen(js_name = officeKind)]
 pub fn office_kind(bytes: &[u8]) -> String {
     let Ok(zip) = ZipArchive::new(bytes) else {
@@ -85,6 +110,8 @@ pub fn office_kind(bytes: &[u8]) -> String {
         "docx".into()
     } else if fumi_office::is_odt(&zip) {
         "odt".into()
+    } else if fumi_office::is_hwpx(&zip) {
+        "hwpx".into()
     } else {
         String::new()
     }

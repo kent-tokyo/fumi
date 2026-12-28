@@ -66,6 +66,11 @@ Supported now:
   and vertical writing (Word `tbRl` sections, ODT `tb-rl` pages) are kept;
   RTF text in legacy code pages (GBK, Big5, Shift_JIS…) is decoded.
   Converted by the module that converts FB2 and MOBI
+- Word 97-2003 (`.doc`) documents (headings, formatting, tables, inline
+  pictures, footnotes and vertical text) and Hangul documents (`.hwp` 5.0 and
+  `.hwpx`: outline headings, formatting, tables, pictures, footnotes, and
+  equations shown as their script), by the same module. Encrypted and
+  distribution-only documents are not opened
 - Older formats, converted by a module fetched only when one is opened:
   CHM (compiled HTML help: its pages, images and styles, in the order and
   with the contents of its table of contents, legacy encodings decoded), UMD
@@ -142,7 +147,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "docx" | "odt" | "rtf" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }

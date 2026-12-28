@@ -12,6 +12,9 @@ crate is at `0.0.1` in the repository.
 
 ### Added
 
+- Word 97-2003 (`.doc`) and Hangul (`.hwp` 5.0, `.hwpx`) documents, converted
+  to EPUB by the module fetched for other documents. Headings, formatting,
+  tables, pictures, footnotes and page breaks are kept.
 - `remote-content="block"` on `<fumi-reader>`: images, styles, fonts and
   media that a book links to on the web are not loaded.
 

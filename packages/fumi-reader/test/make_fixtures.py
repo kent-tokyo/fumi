@@ -887,3 +887,14 @@ for book in ("vertical", "zh-vertical", "horizontal", "big"):
         (out / f"prefixed-{kind}-{book}.epub").write_bytes(prefix + data)
 data = (out / "vertical.epub").read_bytes()
 (out / "broken.epub").write_bytes(data[: len(data) // 2])
+
+# Word 97-2003 and Hangul documents, from the converter crate's test data,
+# and a small HWPX (whose ZIP also has the META-INF/container.xml of an EPUB).
+office_data = pathlib.Path(__file__).resolve().parents[3] / "crates/fumi-office/testdata"
+for name in ["headings.doc", "report.hwp"]:
+    (out / name).write_bytes((office_data / name).read_bytes())
+with zipfile.ZipFile(out / "plan.hwpx", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr(zipfile.ZipInfo("mimetype"), "application/hwp+zip")
+    z.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/></rootfiles></container>')
+    z.writestr("Contents/content.hpf", '<opf:package xmlns:opf="http://www.idpf.org/2007/opf/"><opf:metadata><opf:title>연구 계획서</opf:title><opf:language>ko</opf:language></opf:metadata><opf:manifest/></opf:package>')
+    z.writestr("Contents/section0.xml", '<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:run><hp:t>한글 문서의 첫 문단입니다.</hp:t></hp:run></hp:p></hs:sec>')

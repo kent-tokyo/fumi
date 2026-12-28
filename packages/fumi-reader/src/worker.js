@@ -57,7 +57,7 @@ function loadArchive() {
 }
 
 /**
- * Converters from other e-book formats (FB2, MOBI, AZW3, DOCX, ODT, RTF) to EPUB, in their own WASM
+ * Converters from other e-book formats (FB2, MOBI, AZW3, DOC, DOCX, ODT, RTF, HWP, HWPX) to EPUB, in their own WASM
  * module as well.
  * @type {Promise<typeof import("./wasm/fumi_convert_wasm.js")> | null}
  */
@@ -376,6 +376,18 @@ async function openBook(kind, data, name) {
       book = Book.openEpub(m.rtfToEpub(data));
       return kind;
     }
+    case "doc":
+    case "hwp": {
+      const m = await loadConvert();
+      setDecoder();
+      book = Book.openEpub(kind === "doc" ? m.docToEpub(data) : m.hwpToEpub(data));
+      return kind;
+    }
+    case "hwpx": {
+      const m = await loadConvert();
+      book = Book.openEpub(m.hwpxToEpub(data));
+      return kind;
+    }
     case "mobi":
     case "azw3":
     case "azw": {
@@ -405,8 +417,34 @@ async function openBook(kind, data, name) {
       return kind;
     }
     default:
-      throw new Error(kind === "zip" ? "not a readable book: a damaged ZIP, or one that holds no book" : `unsupported format: ${kind}`);
+      throw new Error(kind === "zip"
+        ? "not a readable book: a damaged ZIP, or one that holds no book"
+        : kind === "compound"
+          ? "not a readable book: not a Word or Hangul document"
+          : `unsupported format: ${kind}`);
   }
+}
+
+/**
+ * The formats recognised here rather than by the core module, which is kept
+ * small: compound files (DOC, HWP) and HWPX, whose ZIP also has the
+ * `META-INF/container.xml` of an EPUB.
+ * @param {Uint8Array} data @returns {Promise<string>} "" when it is neither
+ */
+async function sniff(data) {
+  if (isHwpx(data)) return "hwpx";
+  if (!COMPOUND.every((b, i) => data[i] === b)) return "";
+  const m = await loadConvert();
+  return m.compoundKind(data) || "compound";
+}
+
+const COMPOUND = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+/** A ZIP whose first entry, stored, is the HWPX `mimetype`. @param {Uint8Array} data */
+function isHwpx(data) {
+  if (data[0] !== 0x50 || data[1] !== 0x4b || data[2] !== 3 || data[3] !== 4) return false;
+  const head = new TextDecoder("latin1").decode(data.subarray(30, 90));
+  return head.startsWith("mimetype") && head.includes("application/hwp+zip");
 }
 
 /** @param {string} text @param {string} name */
@@ -502,6 +540,8 @@ const handlers = {
     if (first.length > cr[1] + 1) first = first.subarray(0, cr[1] + 1);
     setRemoteSize(size);
     const isZip = first[0] === 0x50 && first[1] === 0x4b && first[2] === 3 && first[3] === 4;
+    // Converted, not read in parts, though it looks like an EPUB.
+    if (!format && isHwpx(first)) return whole();
     const isPdf = (!format || format === "pdf") && new TextDecoder("latin1").decode(first.subarray(0, 1024)).includes("%PDF-");
     // The PDF module, fetched along with the rest of the file.
     if (isPdf) loadPdf().catch(() => {});
@@ -548,7 +588,7 @@ const handlers = {
   async open({ bytes, format, name = "" }) {
     await ready;
     const data = new Uint8Array(bytes);
-    const kind = format || detect(data);
+    const kind = format || (await sniff(data)) || detect(data);
     closeBook();
     if (kind === "pdf") {
       const m = await loadPdf();
