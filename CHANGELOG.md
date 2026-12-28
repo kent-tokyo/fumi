@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.11] - 2026-12-28
+
 ### Added
 
 - CBT (tar) and LZH comics, saved web pages (MHTML), flat OpenDocument
