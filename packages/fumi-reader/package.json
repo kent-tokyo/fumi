@@ -1,7 +1,7 @@
 {
   "name": "fumi-reader",
-  "version": "0.1.9",
-  "description": "Fast, embeddable e-book and comic reader web component with first-class CJK typography: vertical writing, ruby, right-to-left books and spreads.",
+  "version": "0.1.10",
+  "description": "Embeddable e-book and comic reader web component for EPUB, PDF, CBZ/CBR, MOBI, FB2, Aozora Bunko and more, with CJK typography: vertical writing, ruby, right-to-left books.",
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "repository": {
@@ -11,13 +11,39 @@
   },
   "keywords": [
     "epub",
-    "aozora",
+    "epub-reader",
+    "epub-viewer",
+    "ebook",
+    "ebook-reader",
+    "pdf",
+    "pdf-viewer",
+    "cbz",
+    "cbr",
     "comic",
-    "reader",
+    "comic-reader",
+    "manga",
+    "manga-reader",
+    "mobi",
+    "azw3",
+    "fb2",
+    "aozora",
+    "opds",
     "web-component",
+    "custom-element",
+    "wasm",
+    "reader",
+    "cjk",
     "vertical-text",
+    "vertical-writing",
+    "tategaki",
     "ruby",
-    "opds"
+    "furigana",
+    "japanese",
+    "chinese",
+    "korean",
+    "縦書き",
+    "電子書籍",
+    "青空文庫"
   ],
   "main": "./dist/fumi-reader.js",
   "module": "./dist/fumi-reader.js",
@@ -36,9 +62,10 @@
   "files": [
     "dist",
     "LICENSE-MIT",
-    "LICENSE-APACHE"
+    "LICENSE-APACHE",
+    "llms.txt"
   ],
-  "homepage": "https://github.com/kent-tokyo/fumi#readme",
+  "homepage": "https://kent-tokyo.github.io/fumi/",
   "bugs": {
     "url": "https://github.com/kent-tokyo/fumi/issues"
   },

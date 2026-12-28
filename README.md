@@ -4,8 +4,16 @@
 [![codecov](https://codecov.io/gh/kent-tokyo/fumi/graph/badge.svg)](https://codecov.io/gh/kent-tokyo/fumi)
 [![npm](https://img.shields.io/npm/v/fumi-reader)](https://www.npmjs.com/package/fumi-reader)
 
-A fast, embeddable e-book and comic reader for every language, with
-**first-class CJK typography**.
+English · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [한국어](README.ko.md)
+
+**fumi** is an open-source web component (`<fumi-reader>`, npm package
+[`fumi-reader`](https://www.npmjs.com/package/fumi-reader)) that opens EPUB,
+PDF, comic archives and many other e-book formats in the browser, with
+**first-class CJK typography**. No server-side conversion is needed: books are
+parsed in the browser by Rust compiled to WebAssembly.
+
+[Live demo](https://kent-tokyo.github.io/fumi/demo.html) · [Website](https://kent-tokyo.github.io/fumi/) ·
+[API](packages/fumi-reader/README.md) · [llms.txt](llms.txt)
 
 fumi reads ordinary horizontal, left-to-right books just as well, but it is
 built to get Chinese, Japanese and Korean right, where most readers fall short:
@@ -41,12 +49,41 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 - **Embeddable**: drop it into any web page from a CDN.
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.9/dist/fumi-reader.js"></script>
-<fumi-reader src="/books/sample.epub"></fumi-reader>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.10/dist/fumi-reader.js"></script>
+<fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>
 ```
 
 Attributes, the JavaScript API, events, PDF fonts and styling are documented
 in the [`fumi-reader` README](packages/fumi-reader/README.md).
+
+## What fumi does not do
+
+- It does not open DRM-protected books (including Adobe DRM, LCP and Kindle DRM).
+- It is a reader component, not a library manager or a book editor.
+- It runs in the browser; import it on the client, not during server-side rendering.
+- PDF text in fonts the file does not embed needs a font you supply.
+
+## FAQ
+
+### How do I show an EPUB on a web page?
+
+Load fumi-reader.js as a module and add `<fumi-reader src="book.epub" controls></fumi-reader>` with a height. The quick start above is a complete example.
+
+### Can it display Japanese vertical text with ruby?
+
+Yes. It follows the writing mode of the book, and `writing-mode="vertical"` forces vertical writing.
+
+### Does it work with React, Vue or Svelte?
+
+It is a standard custom element, so it works wherever HTML elements do. Call its methods such as open() through an element reference.
+
+### Are the reader's files uploaded anywhere?
+
+No. A file the visitor picks is read in the browser.
+
+### Which browsers are tested?
+
+Chromium, WebKit and Firefox, including touch tests for phones.
 
 ## Workspace
 
