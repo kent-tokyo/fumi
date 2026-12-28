@@ -76,6 +76,9 @@ function warmWorker() {
   }
 }
 
+/** Whether a format is shown as rendered pages with a text layer. @param {string | undefined} format */
+const paged = (format) => format === "pdf" || format === "djvu";
+
 let warmedPdf = false;
 
 /** Starts fetching the PDF module, for a book that looks like a PDF. */
@@ -473,7 +476,7 @@ export class FumiReader extends HTMLElement {
 
   /** Fetches fonts for families already reported missing, now that some are set. */
   #retryFonts() {
-    if (this.#book?.format !== "pdf" || !this.#reportedFonts.size) return;
+    if (!paged(this.#book?.format) || !this.#reportedFonts.size) return;
     const families = [...this.#reportedFonts];
     this.#reportedFonts.clear();
     this.#needFonts(families);
@@ -710,7 +713,7 @@ export class FumiReader extends HTMLElement {
    * `{ text, rect }` with the rect relative to the reader element.
    */
   get selection() {
-    if (this.#book?.format === "pdf") return this.#pdfSelection();
+    if (paged(this.#book?.format)) return this.#pdfSelection();
     const range = this.#liveSelection() ?? this.#selRange;
     if (!range) return null;
     const text = rangeText(range);
@@ -749,7 +752,7 @@ export class FumiReader extends HTMLElement {
    *   HIGHLIGHT_COLORS (default "yellow")
    */
   async addHighlight({ color = "yellow", note = "" } = {}) {
-    if (this.#book?.format === "pdf") return this.#addPdfHighlight(color, note);
+    if (paged(this.#book?.format)) return this.#addPdfHighlight(color, note);
     const doc = this.iframe.contentDocument;
     const range = this.#liveSelection() ?? this.#selRange;
     if (!this.#book || !doc?.body || !range) return null;
@@ -808,7 +811,7 @@ export class FumiReader extends HTMLElement {
   async #highlightsChanged() {
     const doc = this.iframe.contentDocument;
     if (doc && !this.#paged) this.#paintHighlights(doc);
-    if (this.#book?.format === "pdf") this.#repaintPdf();
+    if (paged(this.#book?.format)) this.#repaintPdf();
     this.dispatchEvent(new CustomEvent("fumi-highlights", { detail: this.highlights }));
     clearTimeout(this.#saveTimer);
     await this.#save();
@@ -949,7 +952,7 @@ export class FumiReader extends HTMLElement {
    * @param {{ format?: string, position?: any, partial?: boolean | "auto", panels?: unknown }} [options] panels: author-defined
    *   comic panels, as for `panelData` (default: the book's fumi-panels.json, if any); format: "epub" |
    *   "fb2" | "fb2-zip" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "aozora" | "aozora-zip" | "text" | "markdown" | "html" | "html-zip" | "comic" |
-   *   "cbr" | "cb7" | "pdf" (default: detected from the contents and the file name); position: where to start (default: the
+   *   "cbr" | "cb7" | "pdf" | "djvu" (default: detected from the contents and the file name); position: where to start (default: the
    *   saved position, else the beginning); partial: for a URL, read an EPUB or
    *   CBZ in parts with range requests ("auto": when it is 16 MiB or more)
    */
@@ -1019,7 +1022,7 @@ export class FumiReader extends HTMLElement {
       }
       if (this.#book.fixedLayout) {
         await this.#startPaged(start);
-        if (this.#book.format === "pdf" && this.#book.partial) this.#pdfSizes(this.#book);
+        if (paged(this.#book.format) && this.#book.partial) this.#pdfSizes(this.#book);
       } else if (start && this.#book.sections[start.section]) {
         await this.#render(start.section, start);
       } else {
@@ -2033,7 +2036,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** @param {number} index @param {number} width */
   async #makeThumbnail(index, width) {
     let blob = null;
-    if (this.#book.format === "pdf") {
+    if (paged(this.#book.format)) {
       const px = Math.round(width * Math.min(2, globalThis.devicePixelRatio || 1));
       blob = (await this.#call("thumbnail", { index, width: px, height: px * 2 })).blob;
     } else if (this.#files) {
@@ -2235,7 +2238,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
     this.#applyZoom();
     // Sharper PDF pages once the zoom settles.
     clearTimeout(this.#zoomTimer);
-    if (this.#book?.format === "pdf") this.#zoomTimer = window.setTimeout(() => this.#refreshPdf(), 200);
+    if (paged(this.#book?.format)) this.#zoomTimer = window.setTimeout(() => this.#refreshPdf(), 200);
   }
 
   /** @param {number} dx @param {number} dy */
@@ -2419,7 +2422,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    */
   async #pageElement(index) {
     const box = this.spreadBox;
-    if (this.#book.format === "pdf") return this.#pdfPage(index);
+    if (paged(this.#book.format)) return this.#pdfPage(index);
     if (this.#files || this.#book.format === "comic") {
       const img = new Image();
       img.className = "pending";
@@ -3046,7 +3049,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
 
   /** Warms up neighbouring spreads and releases distant ones. @param {number} index */
   #prefetch(index) {
-    if (this.#book.format === "pdf") return this.#prefetchPdf(index);
+    if (paged(this.#book.format)) return this.#prefetchPdf(index);
     if (!(this.#files || this.#book.format === "comic")) return;
     const keep = new Set();
     for (let i = Math.max(0, index - KEEP); i <= Math.min(this.#spreads.length - 1, index + KEEP); i++) {
@@ -3167,7 +3170,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /** Comics, image folders and PDF scroll as a strip; fixed-layout EPUB keeps pages. */
   #wantsStrip() {
     const f = this.#book?.format;
-    return this.#paged && this.getAttribute("flow") === "scrolled" && (f === "comic" || f === "images" || f === "pdf");
+    return this.#paged && this.getAttribute("flow") === "scrolled" && (f === "comic" || f === "images" || paged(f));
   }
 
   #createStrip() {

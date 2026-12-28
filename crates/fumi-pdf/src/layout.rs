@@ -67,26 +67,3 @@ fn is_cjk(c: char) -> bool {
         0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7FF
         | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
 }
-
-/// Rectangles covering glyphs `from..=to`: one box per line.
-pub(crate) fn span_rects(glyphs: &[Glyph], from: usize, to: usize) -> Vec<[f32; 4]> {
-    let mut out: Vec<[f32; 4]> = Vec::new();
-    let mut cur: Option<[f32; 4]> = None;
-    for (i, g) in glyphs.iter().enumerate().take(to + 1).skip(from) {
-        let [x, y, w, h] = g.rect;
-        let (x1, y1) = (x + w, y + h);
-        cur = Some(match cur {
-            Some([cx, cy, cw, ch]) if i > from && g.sep != "\n" => {
-                let (l, t) = (cx.min(x), cy.min(y));
-                [l, t, (cx + cw).max(x1) - l, (cy + ch).max(y1) - t]
-            }
-            Some(r) => {
-                out.push(r);
-                g.rect
-            }
-            None => g.rect,
-        });
-    }
-    out.extend(cur);
-    out
-}

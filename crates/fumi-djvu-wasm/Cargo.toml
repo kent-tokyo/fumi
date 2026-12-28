@@ -1,0 +1,24 @@
+[package]
+name = "fumi-djvu-wasm"
+description = "WebAssembly bindings for DjVu in the fumi reader, loaded only when a DjVu file is opened."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["djvu", "reader", "wasm"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+fumi-core.workspace = true
+fumi-djvu.workspace = true
+wasm-bindgen = "0.2"

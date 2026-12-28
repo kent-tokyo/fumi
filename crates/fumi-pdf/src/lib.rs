@@ -8,6 +8,8 @@
 use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use fumi_core::glyph;
+pub use fumi_core::glyph::Glyph;
 use fumi_core::search::{self, Hit};
 use harumi::{
     ChunkedSource, Document, FontFallbacks, LazyDocument, RangeSource, RenderCache, RenderOptions,
@@ -19,7 +21,7 @@ mod fonts;
 mod layout;
 
 pub use fonts::Family;
-use layout::{span_rects, to_glyphs};
+use layout::to_glyphs;
 
 /// An error opening or reading a PDF.
 #[derive(Debug)]
@@ -150,21 +152,6 @@ pub struct Pdf {
     fonts: FontFallbacks,
     outline: OnceLock<Vec<OutlineItem>>,
     glyphs: Vec<OnceLock<Vec<Glyph>>>,
-}
-
-/// One glyph of a page's text, for search, selection and highlights.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Glyph {
-    /// What comes between the previous glyph and this one in the page's
-    /// text: `""`, a word space `" "` or a line break `"\n"`.
-    pub sep: &'static str,
-    /// Its text: usually one character (a ligature gives its letters).
-    pub text: String,
-    /// Its box as fractions of the page: `[left, top, width, height]`,
-    /// origin top-left.
-    pub rect: [f32; 4],
-    /// Set for glyphs of vertical writing.
-    pub vertical: bool,
 }
 
 /// A link on a page.
@@ -507,12 +494,7 @@ impl Pdf {
     /// The text of a page, in content order, with word spaces and line
     /// breaks between glyphs where the layout has them.
     pub fn text(&self, page: usize) -> String {
-        let mut out = String::new();
-        for g in self.glyphs(page) {
-            out.push_str(g.sep);
-            out.push_str(&g.text);
-        }
-        out
+        glyph::text(self.glyphs(page))
     }
 
     /// Searches a page's text (case and full-/half-width insensitive).
@@ -524,73 +506,18 @@ impl Pdf {
     /// page (`[left, top, width, height]`, origin top-left): one per line
     /// a match runs over.
     pub fn match_rects(&self, page: usize, query: &str) -> Vec<[f32; 4]> {
-        let needle: Vec<char> = query.chars().map(search::fold).collect();
-        if needle.is_empty() {
-            return Vec::new();
-        }
-        let glyphs = self.glyphs(page);
-        // Every character of the page text with the glyph it belongs to
-        // (none for separators).
-        let mut chars = Vec::new();
-        for (gi, g) in glyphs.iter().enumerate() {
-            chars.extend(g.sep.chars().map(|c| (search::fold(c), None)));
-            chars.extend(g.text.chars().map(|c| (search::fold(c), Some(gi))));
-        }
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i + needle.len() <= chars.len() {
-            let window = &chars[i..i + needle.len()];
-            if window.iter().zip(&needle).all(|(a, b)| a.0 == *b) {
-                let mut first = None;
-                let mut last = None;
-                for gi in window.iter().filter_map(|c| c.1) {
-                    if last == Some(gi) {
-                        continue;
-                    }
-                    first.get_or_insert(gi);
-                    last = Some(gi);
-                }
-                if let (Some(a), Some(b)) = (first, last) {
-                    out.extend(span_rects(glyphs, a, b));
-                }
-                i += needle.len();
-            } else {
-                i += 1;
-            }
-        }
-        out
+        glyph::match_rects(self.glyphs(page), query)
     }
 
     /// Rectangles covering glyphs `from..=to` of a page, one per line, as
     /// page fractions.
     pub fn span_rects(&self, page: usize, from: usize, to: usize) -> Vec<[f32; 4]> {
-        let glyphs = self.glyphs(page);
-        if glyphs.is_empty() {
-            return Vec::new();
-        }
-        let to = to.min(glyphs.len() - 1);
-        if from > to {
-            return Vec::new();
-        }
-        span_rects(glyphs, from, to)
+        glyph::span_rects(self.glyphs(page), from, to)
     }
 
     /// The text of glyphs `from..=to` of a page.
     pub fn span_text(&self, page: usize, from: usize, to: usize) -> String {
-        let glyphs = self.glyphs(page);
-        let mut out = String::new();
-        for (i, g) in glyphs
-            .iter()
-            .enumerate()
-            .take(to.saturating_add(1))
-            .skip(from)
-        {
-            if i > from {
-                out.push_str(g.sep);
-            }
-            out.push_str(&g.text);
-        }
-        out
+        glyph::span_text(self.glyphs(page), from, to)
     }
 
     /// The links of a page: web addresses and places in this document.

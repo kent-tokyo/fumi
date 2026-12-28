@@ -279,6 +279,8 @@ export async function searchCatalog(catalog, terms, init = {}) {
 const FORMATS = /** @type {Record<string, string>} */ ({
   "application/epub+zip": "epub",
   "application/pdf": "pdf",
+  "image/vnd.djvu": "djvu",
+  "image/x-djvu": "djvu",
   "application/x-cbz": "comic",
   "application/vnd.comicbook+zip": "comic",
   "application/x-cbr": "cbr",
@@ -325,7 +327,7 @@ export function formatOf(type) {
  * @param {Publication} pub
  */
 export function bestAcquisition(pub) {
-  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "html", "docx", "odt", "hwpx", "hwp", "doc", "rtf", "chm", "umd", "palmdoc", "text", "markdown"];
+  const order = ["epub", "fb2", "mobi", "comic", "cbr", "cb7", "pdf", "djvu", "html", "docx", "odt", "hwpx", "hwp", "doc", "rtf", "chm", "umd", "palmdoc", "text", "markdown"];
   const rank = (/** @type {Link} */ l) => {
     const f = formatOf(l.type);
     const i = f ? order.indexOf(f) : -1;

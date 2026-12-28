@@ -1,0 +1,22 @@
+[package]
+name = "fumi-djvu"
+description = "DjVu page sizes, outline, text with glyph boxes, links and rendering for the fumi reader (on djvu-rs)."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+# djvu-rs needs 1.89.
+rust-version = "1.89"
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords = ["djvu", "reader", "cjk"]
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fumi-core.workspace = true
+# A release candidate: pinned until 1.0.
+djvu-rs = "=1.0.0-rc.3"

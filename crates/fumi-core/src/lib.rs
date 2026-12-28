@@ -9,6 +9,7 @@
 mod compat_ideographs;
 pub mod epub;
 mod fingerprint;
+pub mod glyph;
 pub mod gutenberg;
 pub mod heading;
 pub mod image;

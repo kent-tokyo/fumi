@@ -1615,6 +1615,15 @@ const settle = () => page.waitForTimeout(600);
   check("hwpx is not read as an EPUB", hwpx.meta.format === "hwpx" && hwpx.meta.title === "연구 계획서" && /첫 문단/.test((await textOf()) || ""), JSON.stringify({ format: hwpx.meta.format, title: hwpx.meta.title }));
 }
 
+// 22b3c. DjVu: rendered pages with a text layer, like a PDF.
+{
+  const djvu = await open("scan.djvu");
+  check("djvu metadata, pages and outline", djvu.meta.format === "djvu" && djvu.meta.title === "銀河鉄道の夜" && djvu.meta.sections.length === 2 && djvu.meta.toc.map((t) => t.label).join("|") === "第一章|第二章", JSON.stringify({ format: djvu.meta.format, title: djvu.meta.title, pages: djvu.meta.sections.length }));
+  await page.waitForFunction(() => document.querySelector("fumi-reader").shadowRoot.querySelector(".pdf-page:not(.pending) canvas"), null, { timeout: 10000 });
+  const hits = await reader(() => document.querySelector("fumi-reader").search("鉄道"));
+  check("djvu text is searchable", hits.length === 1 && hits[0].section === 0, JSON.stringify(hits));
+}
+
 // 22b4. Older formats: PalmDOC, TCR, UMD and CHM, by the legacy module.
 {
   const pdb = await open("expectations.pdb");
