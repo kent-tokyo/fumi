@@ -1,8 +1,10 @@
-//! RAR (`.cbr`) and 7z (`.cb7`) comic archives.
+//! RAR (`.cbr`), 7z (`.cb7`), tar (`.cbt`) and LZH comic archives.
 //!
 //! Page images, `ComicInfo.xml` and the panel sidecar are extracted in a single pass (solid
 //! archives decode front to back) and repacked as an uncompressed ZIP, which
 //! [`fumi_comic::Comic`] opens like any CBZ.
+
+mod tar;
 
 use std::cell::{Cell, RefCell};
 use std::io::{Cursor, Read, Write};
@@ -15,6 +17,10 @@ pub enum Kind {
     Rar,
     /// 7z (`.cb7`).
     SevenZ,
+    /// tar (`.cbt`).
+    Tar,
+    /// LZH / LHA (`.lzh`), common for Japanese comics.
+    Lzh,
 }
 
 /// Errors while repacking.
@@ -35,7 +41,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unsupported => f.write_str("not a RAR or 7z archive"),
+            Self::Unsupported => f.write_str("not a RAR, 7z, tar or LZH archive"),
             Self::Encrypted => f.write_str("the archive is password protected"),
             Self::NoPages => f.write_str("no page images in the archive"),
             Self::TooLarge => f.write_str("the archive is too large"),
@@ -52,9 +58,18 @@ pub fn detect(data: &[u8]) -> Option<Kind> {
         Some(Kind::Rar)
     } else if data.starts_with(b"7z\xbc\xaf\x27\x1c") {
         Some(Kind::SevenZ)
+    } else if tar::is_tar(data) {
+        Some(Kind::Tar)
+    } else if is_lzh(data) {
+        Some(Kind::Lzh)
     } else {
         None
     }
+}
+
+/// An LHA header names its method (`-lh5-`) at offset 2.
+fn is_lzh(data: &[u8]) -> bool {
+    matches!(data.get(2..7), Some([b'-', b'l', b'h' | b'z', _, b'-']))
 }
 
 /// Whether a member is worth keeping: a page image or the comic metadata.
@@ -77,6 +92,8 @@ pub fn to_zip(data: &[u8]) -> Result<Vec<u8>, Error> {
     let files = match detect(data).ok_or(Error::Unsupported)? {
         Kind::Rar => rar(data)?,
         Kind::SevenZ => sevenz(data)?,
+        Kind::Tar => tar_files(data),
+        Kind::Lzh => lzh(data)?,
     };
     if !files.iter().any(|(n, _)| fumi_comic::is_page_image(n)) {
         return Err(Error::NoPages);
@@ -199,6 +216,44 @@ fn sevenz(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
     Ok(files)
 }
 
+fn tar_files(data: &[u8]) -> Vec<(String, Vec<u8>)> {
+    // Members are stored as they are: the total is at most the file's size.
+    tar::members(data)
+        .map(|(n, b)| (normalize(&n), b))
+        .filter(|(n, _)| wanted(n))
+        .map(|(n, b)| (n, b.to_vec()))
+        .collect()
+}
+
+fn lzh(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let unreadable = |e: String| Error::Archive(e);
+    let mut reader =
+        delharc::LhaDecodeReader::new(Cursor::new(data)).map_err(|e| unreadable(e.to_string()))?;
+    let mut files = Vec::new();
+    let mut room = MAX_TOTAL;
+    loop {
+        let header = reader.header();
+        // Japanese archives store names in Shift_JIS; page order and the
+        // image type only need the ASCII parts, which survive.
+        let name = normalize(&header.parse_pathname().to_string_lossy());
+        if !header.is_directory() && wanted(&name) {
+            if !reader.is_decoder_supported() {
+                return Err(unreadable("unsupported compression".into()));
+            }
+            let mut buf = Vec::new();
+            Read::take(&mut reader, room as u64 + 1)
+                .read_to_end(&mut buf)
+                .map_err(|e| unreadable(e.to_string()))?;
+            room = room.checked_sub(buf.len()).ok_or(Error::TooLarge)?;
+            reader.crc_check().map_err(|e| unreadable(e.to_string()))?;
+            files.push((name, buf));
+        }
+        if !reader.next_file().map_err(|e| unreadable(e.to_string()))? {
+            return Ok(files);
+        }
+    }
+}
+
 fn zip(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Error> {
     fumi_core::zip::write_stored(files).ok_or(Error::TooLarge)
 }
@@ -276,6 +331,33 @@ mod tests {
         let data = w.finish().unwrap().into_inner();
         assert_eq!(detect(&data), Some(Kind::SevenZ));
         check(&to_zip(&data).unwrap());
+    }
+
+    /// A ustar entry, after a GNU long-name record when `long`.
+    fn tar_entry(name: &str, data: &[u8], kind: u8) -> Vec<u8> {
+        let mut h = vec![0u8; 512];
+        h[..name.len().min(100)].copy_from_slice(&name.as_bytes()[..name.len().min(100)]);
+        h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        h[156] = kind;
+        h[257..262].copy_from_slice(b"ustar");
+        h.extend_from_slice(data);
+        h.resize(512 + data.len().next_multiple_of(512), 0);
+        h
+    }
+
+    #[test]
+    fn tar_archive() {
+        let mut data = tar_entry("ComicInfo.xml", INFO, b'0');
+        data.extend(tar_entry("././@LongLink", b"neko/p10.png\0", b'L'));
+        data.extend(tar_entry("truncated", &png(600, 450), b'0'));
+        data.extend(tar_entry("neko/fumi-panels.json", PANELS.as_bytes(), b'0'));
+        data.extend(tar_entry("neko/p2.png", &png(300, 450), b'0'));
+        data.extend([0u8; 1024]);
+        assert_eq!(detect(&data), Some(Kind::Tar));
+        check(&to_zip(&data).unwrap());
+        for end in (0..data.len()).step_by(100) {
+            let _ = to_zip(&data[..end]);
+        }
     }
 
     #[test]

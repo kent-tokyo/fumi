@@ -245,6 +245,26 @@ pub(crate) fn book_text(records: &[&[u8]], h: &Header) -> Result<Vec<u8>, Error>
     Ok(out)
 }
 
+/// The PDF inside a Kindle "Print Replica" book (AZW4): its text is a
+/// `%MOP` table followed by the PDF. `None` for other books.
+#[must_use]
+pub fn print_replica(bytes: &[u8]) -> Option<Vec<u8>> {
+    let records = records(bytes).ok()?;
+    let header = Header::parse(records.first()?, 0).ok()?;
+    // Look at the first text record before unpacking the whole book (PalmDOC
+    // compression leaves this ASCII as it is).
+    if !records.get(1)?.starts_with(b"%MOP") {
+        return None;
+    }
+    let text = book_text(&records, &header).ok()?;
+    if !text.starts_with(b"%MOP") {
+        return None;
+    }
+    let start = text.windows(5).position(|w| w == b"%PDF-")?;
+    let end = text.windows(5).rposition(|w| w == b"%%EOF")? + 5;
+    Some(text.get(start..end)?.to_vec())
+}
+
 /// Decodes UTF-8 or Windows-1252 text.
 pub(crate) fn decode(bytes: &[u8], utf8: bool) -> String {
     if utf8 {

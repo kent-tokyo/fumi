@@ -900,3 +900,43 @@ with zipfile.ZipFile(out / "plan.hwpx", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("Contents/section0.xml", '<hs:sec xmlns:hs="s" xmlns:hp="p"><hp:p><hp:run><hp:t>한글 문서의 첫 문단입니다.</hp:t></hp:run></hp:p></hs:sec>')
 
 (out / "scan.djvu").write_bytes((pathlib.Path(__file__).resolve().parents[3] / "crates/fumi-djvu/testdata/scan.djvu").read_bytes())
+
+# CBT, LZH, MHTML, FODT and AZW4 (Kindle Print Replica).
+import tarfile, io as _io
+with zipfile.ZipFile(out / "manga.cbz") as z:
+    pages = [(n, z.read(n)) for n in z.namelist() if not n.endswith("/")]
+with tarfile.open(out / "manga.cbt", "w", format=tarfile.USTAR_FORMAT) as t:
+    for name, data in pages:
+        info = tarfile.TarInfo(name)
+        info.size = len(data)
+        t.addfile(info, _io.BytesIO(data))
+def crc16(data):
+    c = 0
+    for b in data:
+        c ^= b
+        for _ in range(8):
+            c = (c >> 1) ^ 0xA001 if c & 1 else c >> 1
+    return c
+lzh = b""
+for name, data in pages:
+    n = name.encode()
+    head = b"-lh0-" + struct.pack("<LLL", len(data), len(data), 0) + bytes([0x20, 0, len(n)]) + n + struct.pack("<H", crc16(data))
+    lzh += bytes([len(head), sum(head) & 0xFF]) + head + data
+(out / "manga.lzh").write_bytes(lzh + b"\0")
+
+dot = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DwHwwZGP7/Z2AAACnkBfuGw/N5AAAAAElFTkSuQmCC"
+html = '<html lang="zh-Hans"><head><title>网页存档</title></head><body><h1>第一章</h1><p>保存的网页。</p><img src="http://book.invalid/dot.png?a=1&amp;b=2"></body></html>'
+quoted = "".join(f"={b:02X}" if b > 126 or b == 61 else chr(b) for b in html.encode("utf-8"))
+(out / "saved.mhtml").write_bytes((
+    "From: <Saved by Blink>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; type=\"text/html\"; boundary=\"----b\"\r\n\r\n"
+    "------b\r\nContent-Type: text/html; charset=\"utf-8\"\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Location: http://book.invalid/\r\n\r\n"
+    + quoted + "\r\n------b\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: http://book.invalid/dot.png?a=1&b=2\r\n\r\n"
+    + dot + "\r\n------b--\r\n").encode("latin-1"))
+
+(out / "notes.fodt").write_text('<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:h text:outline-level="1">第一章</text:h><text:p>単一ファイルの文書。</text:p><text:p><draw:frame><draw:image><office:binary-data>' + dot + '</office:binary-data></draw:image></draw:frame></text:p></office:text></office:body></office:document>', encoding="utf-8")
+
+pdf_bytes = (pathlib.Path(__file__).resolve().parents[3] / "crates/fumi-pdf/tests/data/sample.pdf").read_bytes()
+mop = b"%MOP\r\n" + struct.pack(">LLLL", 1, 8, 0, len(pdf_bytes)) + pdf_bytes
+chunks = [mop[i:i + 4096] for i in range(0, len(mop), 4096)]
+mobi_head = struct.pack(">HHLHHL", 1, 0, len(mop), len(chunks), 4096, 0) + b"MOBI" + struct.pack(">LLL", 232, 2, 65001) + bytes(200)
+(out / "replica.azw4").write_bytes(palmdb(b"BOOKMOBI", [mobi_head] + chunks))

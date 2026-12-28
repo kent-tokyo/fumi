@@ -12,6 +12,8 @@ crate is at `0.0.1` in the repository.
 
 ### Added
 
+- CBT (tar) and LZH comics, saved web pages (MHTML), flat OpenDocument
+  (`.fodt`) and Kindle Print Replica (AZW4) books.
 - DjVu scans, shown like a PDF: outline, search, selection, highlights and
   links from the text layer. The DjVu module is fetched only when one is
   opened.

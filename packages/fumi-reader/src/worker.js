@@ -318,7 +318,9 @@ async function openBook(kind, data, name) {
       book = Book.openComic(data);
       return;
     case "cbr":
-    case "cb7": {
+    case "cb7":
+    case "cbt":
+    case "lzh": {
       const m = await loadArchive();
       book = Book.openComic(m.toZip(data));
       return;
@@ -356,6 +358,11 @@ async function openBook(kind, data, name) {
       book = Book.openEpub(m.htmlToEpub(decodeText(data, m.htmlCharset(data)), name));
       return "html";
     }
+    case "mhtml": {
+      const m = await loadText();
+      await openBook("html-zip", m.mhtmlToZip(data), name);
+      return "mhtml";
+    }
     case "html-zip": {
       const m = await loadText();
       const path = m.htmlZipPath(data);
@@ -376,11 +383,12 @@ async function openBook(kind, data, name) {
       book = Book.openEpub(m.fb2ToEpub(text));
       return "fb2";
     }
+    case "fodt":
     case "docx":
     case "odt": {
       const m = await loadConvert();
       book = Book.openEpub(kind === "docx" ? m.docxToEpub(data) : m.odtToEpub(data));
-      return kind;
+      return kind === "docx" ? kind : "odt";
     }
     case "rtf": {
       const m = await loadConvert();
@@ -445,6 +453,12 @@ async function openBook(kind, data, name) {
  */
 async function sniff(data) {
   if (isDjvu(data)) return "djvu";
+  const ascii = (/** @type {number} */ from, /** @type {number} */ to) => new TextDecoder("latin1").decode(data.subarray(from, to));
+  if (ascii(257, 262) === "ustar") return "cbt";
+  if (/^-l[hz].-$/.test(ascii(2, 7))) return "lzh";
+  const head = ascii(0, 4096);
+  if (/^mime-version:/im.test(head) && /^content-type:\s*multipart\/related/im.test(head)) return "mhtml";
+  if (head.includes("<office:document ") && head.includes("application/vnd.oasis.opendocument.text")) return "fodt";
   if (isHwpx(data)) return "hwpx";
   if (!COMPOUND.every((b, i) => data[i] === b)) return "";
   const m = await loadConvert();
@@ -604,13 +618,25 @@ const handlers = {
   async open({ bytes, format, name = "" }) {
     await ready;
     const data = new Uint8Array(bytes);
-    const kind = format || (await sniff(data)) || detect(data);
+    let kind = format || (await sniff(data)) || detect(data);
     closeBook();
+    // A Kindle Print Replica book is a PDF in a MOBI wrapper.
+    let replica = null;
+    if (kind === "mobi" || kind === "azw4") {
+      const pdfBytes = (await loadConvert()).printReplica(data);
+      if (pdfBytes.length) {
+        replica = pdfBytes;
+        kind = "pdf";
+      } else {
+        kind = "mobi";
+      }
+    }
     if (kind === "pdf") {
       const m = await loadPdf();
+      const source = replica ?? data;
       // From the start and end only, as for a PDF read in parts.
-      const id = m.pdfId(data.length, data.subarray(0, 1024), data.subarray(Math.max(0, data.length - 2048)));
-      pdf = m.PdfBook.open(data);
+      const id = m.pdfId(source.length, source.subarray(0, 1024), source.subarray(Math.max(0, source.length - 2048)));
+      pdf = m.PdfBook.open(source);
       for (const [family, bytes] of pdfFonts) pdf.setFont(family, bytes);
       return { id, ...pdfMetadata(pdf) };
     }

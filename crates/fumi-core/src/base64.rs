@@ -1,6 +1,7 @@
-//! Base64 decoding of `<binary>` contents (whitespace ignored).
+//! Base64 decoding (whitespace ignored), for FB2, flat ODT and MHTML.
 
-pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
+#[must_use]
+pub fn decode(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() * 3 / 4);
     let mut acc = 0u32;
     let mut bits = 0u32;

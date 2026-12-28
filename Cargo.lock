@@ -396,6 +396,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "delharc"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3658b90877f637514897c3dcbd628e0d290bcc7fee551a398b3994ebdc62d51e"
+dependencies = [
+ "bitflags",
+ "chrono",
+ "memchr",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -593,6 +604,7 @@ dependencies = [
 name = "fumi-archive"
 version = "0.0.1"
 dependencies = [
+ "delharc",
  "fumi-comic",
  "fumi-core",
  "rars",

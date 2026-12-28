@@ -515,3 +515,21 @@ fn mediawiki_page() {
     assert_eq!(labels, ["Symbols", "Greek letters"]);
     assert!(epub.package.spine.len() >= 3);
 }
+
+#[test]
+fn mhtml_parts_are_repacked_and_relinked() {
+    let mht = b"MIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/html; charset=\"gbk\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<img src=3D\"http://a/x.png\"><img src=3D'cid:y@z'>ab=\r\ncd\r\n--b\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: http://a/x.png\r\n\r\naGVsbG8=\r\n--b\r\nContent-Type: image/gif\r\nContent-ID: <y@z>\r\n\r\nGIF\r\n--b--\r\n";
+    assert!(crate::is_mhtml(mht));
+    let zip = crate::mhtml_to_zip(mht).unwrap();
+    let zip = fumi_core::zip::ZipArchive::new(&zip[..]).unwrap();
+    assert_eq!(
+        zip.read_to_string("index.html").unwrap(),
+        "<meta charset=\"gbk\"><img src=\"res/1.png\"><img src='res/2.gif'>abcd"
+    );
+    assert_eq!(&*zip.read("res/1.png").unwrap(), b"hello");
+    assert_eq!(&*zip.read("res/2.gif").unwrap(), b"GIF");
+    assert!(crate::mhtml_to_zip(b"MIME-Version: 1.0\r\n\r\nplain").is_none());
+    for end in 0..mht.len() {
+        let _ = crate::mhtml_to_zip(&mht[..end]);
+    }
+}

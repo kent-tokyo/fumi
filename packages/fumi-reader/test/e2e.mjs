@@ -1624,6 +1624,25 @@ const settle = () => page.waitForTimeout(600);
   check("djvu text is searchable", hits.length === 1 && hits[0].section === 0, JSON.stringify(hits));
 }
 
+// 22b3d. CBT and LZH comics, a saved web page (MHTML), flat ODT and a Kindle
+// Print Replica book (AZW4).
+{
+  const bodyText = () => reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body.textContent);
+  const cbz = await open("manga.cbz");
+  for (const file of ["manga.cbt", "manga.lzh"]) {
+    const comic = await open(file);
+    check(`${file} opens with the pages of the CBZ`, comic.meta.sections.length === cbz.meta.sections.length && comic.meta.sizes.join() === cbz.meta.sizes.join(), JSON.stringify({ format: comic.meta.format, pages: comic.meta.sections.length }));
+  }
+  const mht = await open("saved.mhtml");
+  const mf = await frame();
+  check("mhtml title, text and picture", mht.meta.format === "mhtml" && mht.meta.title === "网页存档" && /保存的网页/.test((await bodyText()) || "") && mf.imgs.length === 1 && mf.imgs[0].ok, JSON.stringify({ format: mht.meta.format, title: mht.meta.title, imgs: mf.imgs }));
+  const fodt = await open("notes.fodt");
+  const ff = await frame();
+  check("fodt text and inline picture", fodt.meta.format === "odt" && /単一ファイルの文書/.test((await bodyText()) || "") && ff.imgs.length === 1 && ff.imgs[0].ok, JSON.stringify({ format: fodt.meta.format, imgs: ff.imgs }));
+  const azw4 = await open("replica.azw4");
+  check("azw4 opens as its PDF", azw4.meta.format === "pdf" && azw4.meta.sections.length === 3, JSON.stringify({ format: azw4.meta.format, pages: azw4.meta.sections.length }));
+}
+
 // 22b4. Older formats: PalmDOC, TCR, UMD and CHM, by the legacy module.
 {
   const pdb = await open("expectations.pdb");

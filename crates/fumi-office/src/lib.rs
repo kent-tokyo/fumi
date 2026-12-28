@@ -25,7 +25,7 @@ pub use doc::doc_to_epub;
 pub use docx::{docx_to_epub, is_docx};
 pub use hwp::hwp_to_epub;
 pub use hwpx::{hwpx_to_epub, is_hwpx};
-pub use odt::{is_odt, odt_to_epub};
+pub use odt::{is_fodt, is_odt, odt_to_epub};
 pub use rtf::{is_rtf, rtf_to_epub};
 
 /// Errors from the converters.

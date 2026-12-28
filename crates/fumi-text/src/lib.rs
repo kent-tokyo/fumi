@@ -16,6 +16,7 @@ mod html;
 mod lang;
 #[cfg(feature = "markdown")]
 mod markdown;
+mod mhtml;
 mod plain;
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ pub use html::{html_charset, html_to_epub, html_zip_entry, html_zip_to_epub};
 pub use lang::{guess_language, is_cjk_language};
 #[cfg(feature = "markdown")]
 pub use markdown::{MarkdownBook, markdown_to_epub, parse_markdown};
+pub use mhtml::{is_mhtml, mhtml_to_zip};
 pub use plain::{PlainBook, parse_plain, plain_to_epub};
 
 /// The file name of a path or URL without its directory and extension, as a

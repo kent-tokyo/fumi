@@ -92,6 +92,7 @@ struct Ctx<'a> {
     zip: &'a ZipArchive<&'a [u8]>,
     styles: Styles,
     notes: usize,
+    pictures: usize,
 }
 
 /// Appends text with ODF whitespace rules: runs of spaces collapse.
@@ -176,6 +177,22 @@ impl Ctx<'_> {
             }
             "frame" => {
                 for img in c.elements().filter(|i| i.name == "image") {
+                    // Flat documents keep pictures inline, in base64.
+                    if let Some(data) = img
+                        .child("binary-data")
+                        .and_then(|d| fumi_core::base64::decode(&d.text()))
+                    {
+                        let ext = match data.get(..4) {
+                            Some([0x89, b'P', b'N', b'G']) => "png",
+                            Some([0xFF, 0xD8, 0xFF, _]) => "jpg",
+                            Some(b"GIF8") => "gif",
+                            _ => continue,
+                        };
+                        self.pictures += 1;
+                        let p = b.resource(&format!("images/{}.{ext}", self.pictures), data);
+                        out.push_str(&format!("<img src=\"{p}\" alt=\"\"/>"));
+                        break;
+                    }
                     let Some(href) = img.attr("href") else {
                         continue;
                     };
@@ -345,12 +362,31 @@ impl Ctx<'_> {
     }
 }
 
-/// Converts an ODT document to an EPUB 3.
+/// Whether a file is a flat (single XML file) OpenDocument text (`.fodt`).
+#[must_use]
+pub fn is_fodt(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+    head.contains("<office:document ") && head.contains("application/vnd.oasis.opendocument.text")
+}
+
+/// Converts an ODT document, zipped or flat (FODT), to an EPUB 3.
 pub fn odt_to_epub(bytes: &[u8]) -> Result<Vec<u8>, Error> {
-    let zip = ZipArchive::new(bytes).map_err(|e| Error::Archive(e.to_string()))?;
-    let content = read_xml(&zip, "content.xml").ok_or(Error::Missing("content.xml"))?;
+    let flat = is_fodt(bytes);
+    // A flat document holds everything in one tree; a zipped one splits it
+    // into parts, and keeps pictures as files.
+    let zip = ZipArchive::new(if flat { &EMPTY_ZIP[..] } else { bytes })
+        .map_err(|e| Error::Archive(e.to_string()))?;
+    let (content, styles_xml, meta_xml) = if flat {
+        let root = tree::parse(&String::from_utf8_lossy(bytes)).map_err(Error::Archive)?;
+        (root, None, None)
+    } else {
+        (
+            read_xml(&zip, "content.xml").ok_or(Error::Missing("content.xml"))?,
+            read_xml(&zip, "styles.xml"),
+            read_xml(&zip, "meta.xml"),
+        )
+    };
     let mut styles = Styles::default();
-    let styles_xml = read_xml(&zip, "styles.xml");
     if let Some(s) = &styles_xml {
         styles.read(s);
     }
@@ -359,15 +395,14 @@ pub fn odt_to_epub(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     // Vertical page layouts (縦書き).
     b.vertical = styles_xml
         .as_ref()
-        .and_then(|s| s.find("page-layout-properties"))
+        .unwrap_or(&content)
+        .find("page-layout-properties")
         .and_then(|p| p.attr("writing-mode"))
         .is_some_and(|w| w.starts_with("tb"));
-    if let Some(meta) = read_xml(&zip, "meta.xml").and_then(|m| {
-        m.find("meta").map(|x| {
-            x.elements()
-                .map(|e| (e.name.clone(), e.text()))
-                .collect::<Vec<_>>()
-        })
+    if let Some(meta) = meta_xml.as_ref().unwrap_or(&content).find("meta").map(|x| {
+        x.elements()
+            .map(|e| (e.name.clone(), e.text()))
+            .collect::<Vec<_>>()
     }) {
         for (name, text) in meta {
             let t = text.trim().to_owned();
@@ -390,7 +425,13 @@ pub fn odt_to_epub(bytes: &[u8]) -> Result<Vec<u8>, Error> {
         zip: &zip,
         styles,
         notes: 0,
+        pictures: 0,
     };
     ctx.blocks(&mut b, text, true);
     Ok(b.finish().to_epub())
 }
+
+/// An end-of-central-directory record alone.
+const EMPTY_ZIP: [u8; 22] = [
+    b'P', b'K', 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
