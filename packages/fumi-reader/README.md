@@ -5,12 +5,20 @@ first-class CJK typography (vertical writing, ruby, right-to-left books).
 Parsing runs in Rust compiled to WebAssembly, in a worker. Source, the Rust
 crates and the changelog: [github.com/kent-tokyo/fumi](https://github.com/kent-tokyo/fumi).
 
+[Live demo](https://kent-tokyo.github.io/fumi/demo.html) · [日本語](https://kent-tokyo.github.io/fumi/ja.html) ·
+[简体中文](https://kent-tokyo.github.io/fumi/zh-hans.html) · [繁體中文](https://kent-tokyo.github.io/fumi/zh-hant.html) ·
+[한국어](https://kent-tokyo.github.io/fumi/ko.html)
+
+Use it when a web page needs to show a book file (EPUB, PDF, CBZ, MOBI,
+Aozora Bunko and more) without converting it on a server. It does not open
+DRM-protected books, and it must be imported on the client.
+
 ```sh
 npm install fumi-reader
 ```
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.9/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.10/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/neko.zip" controls style="height: 80vh"></fumi-reader>
 ```
 

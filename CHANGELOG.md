@@ -10,8 +10,13 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.10] - 2026-12-28
+
 ### Added
 
+- A public site with descriptions in English, Japanese, Chinese and Korean and
+  a live demo (https://kent-tokyo.github.io/fumi/), translated READMEs,
+  `llms.txt` (also in the npm package), `AGENTS.md` and `context7.json`.
 - `remote-content="block"` on `<fumi-reader>`: images, styles, fonts and
   media that a book links to on the web are not loaded.
 
