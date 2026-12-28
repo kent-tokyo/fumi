@@ -9,7 +9,7 @@ fumi（npm パッケージ名は fumi-reader）は、自分のサイトに本を
 ## 使い方
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.10/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.11/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>
 ```
 

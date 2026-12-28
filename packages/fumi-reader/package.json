@@ -1,6 +1,6 @@
 {
   "name": "fumi-reader",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "description": "Embeddable e-book and comic reader web component for EPUB, PDF, CBZ/CBR, MOBI, FB2, Aozora Bunko and more, with CJK typography: vertical writing, ruby, right-to-left books.",
   "type": "module",
   "license": "MIT OR Apache-2.0",

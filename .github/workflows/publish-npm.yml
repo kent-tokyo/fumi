@@ -60,7 +60,7 @@ jobs:
                    pdf-text.js footnotes.js sanitize.js speech.js read-aloud.js strip.js \
                    wasm/fumi_wasm_bg.wasm wasm/fumi_pdf_wasm_bg.wasm \
                    wasm/fumi_archive_wasm_bg.wasm wasm/fumi_convert_wasm_bg.wasm \
-                   wasm/fumi_text_wasm_bg.wasm wasm/fumi_legacy_wasm_bg.wasm; do
+                   wasm/fumi_text_wasm_bg.wasm wasm/fumi_legacy_wasm_bg.wasm wasm/fumi_djvu_wasm_bg.wasm; do
             grep -q "dist/$f" pack.txt || { echo "missing dist/$f"; exit 1; }
           done
           rm pack.txt
