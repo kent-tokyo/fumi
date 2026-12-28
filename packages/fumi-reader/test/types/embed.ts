@@ -56,7 +56,7 @@ async function main(file: File) {
   await reader.open(file);
   await reader.open(new Uint8Array(8), { format: "aozora" });
   // @ts-expect-error not a format
-  await reader.open(file, { format: "doc" });
+  await reader.open(file, { format: "lit" });
 
   const book: Book | null = reader.book;
   if (book) {

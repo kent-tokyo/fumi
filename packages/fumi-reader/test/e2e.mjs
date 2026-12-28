@@ -1604,6 +1604,17 @@ const settle = () => page.waitForTimeout(600);
   check("rtf paragraph decoded with bold", /^话说天下大势，分久必合，合久必分。 ?bold$/.test(p.text || "") && p.bold === "bold", JSON.stringify(p));
 }
 
+// 22b3b. Word 97-2003 (.doc) and Hangul (.hwp, .hwpx) documents.
+{
+  const textOf = () => reader(() => document.querySelector("fumi-reader").shadowRoot.querySelector("iframe:not(.back, .kept)").contentDocument.body.textContent);
+  const doc = await open("headings.doc");
+  check("doc metadata and chapters", doc.meta.format === "doc" && doc.meta.title === "銀河鉄道の夜" && doc.meta.language === "ja" && doc.meta.toc[0]?.label === "第一章 午後の授業", JSON.stringify({ format: doc.meta.format, title: doc.meta.title, language: doc.meta.language, toc: doc.meta.toc }));
+  const hwp = await open("report.hwp");
+  check("hwp metadata and text", hwp.meta.format === "hwp" && hwp.meta.language === "ko" && /2027년 문서 데이터/.test((await textOf()) || ""), JSON.stringify({ format: hwp.meta.format, title: hwp.meta.title, language: hwp.meta.language }));
+  const hwpx = await open("plan.hwpx");
+  check("hwpx is not read as an EPUB", hwpx.meta.format === "hwpx" && hwpx.meta.title === "연구 계획서" && /첫 문단/.test((await textOf()) || ""), JSON.stringify({ format: hwpx.meta.format, title: hwpx.meta.title }));
+}
+
 // 22b4. Older formats: PalmDOC, TCR, UMD and CHM, by the legacy module.
 {
   const pdb = await open("expectations.pdb");

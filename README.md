@@ -38,8 +38,8 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 - **Formats**: EPUB 2/3 (reflowable and fixed layout), FB2, MOBI / AZW3, CBZ / CBR / CB7 and image folders,
   PDF (via [harumi](https://github.com/kent-tokyo/harumi)), Aozora Bunko
   (青空文庫) text/XHTML, plain text, HTML and Markdown in any language
-  (Project Gutenberg texts, Chinese GBK/Big5 novels…), and Word (DOCX),
-  OpenDocument (ODT) and RTF documents, and older formats: CHM, UMD,
+  (Project Gutenberg texts, Chinese GBK/Big5 novels…), Word (DOC and DOCX),
+  OpenDocument (ODT), RTF and Hangul (HWP, HWPX) documents, and older formats: CHM, UMD,
   PalmDOC / zTXT (`.pdb`) and TCR.
 - **Layout**: follows each book's own writing mode and page direction:
   horizontal or vertical text, left- or right-bound, single pages or spreads.
@@ -96,14 +96,14 @@ Chromium, WebKit and Firefox, including touch tests for phones.
 | [`fumi-archive`](crates/fumi-archive) | RAR (CBR) and 7z (CB7) comics, repacked for `fumi-comic` |
 | [`fumi-fb2`](crates/fumi-fb2) | FictionBook (FB2) to EPUB 3 |
 | [`fumi-mobi`](crates/fumi-mobi) | MOBI / AZW / AZW3 (KF8, DRM-free) to EPUB 3 |
-| [`fumi-office`](crates/fumi-office) | Word (DOCX), OpenDocument (ODT) and RTF to EPUB 3 |
+| [`fumi-office`](crates/fumi-office) | Word (DOC, DOCX), OpenDocument (ODT), RTF and Hangul (HWP, HWPX) to EPUB 3 |
 | [`fumi-legacy`](crates/fumi-legacy) | CHM and UMD to EPUB 3; PalmDOC / zTXT and TCR text |
 | [`fumi-text`](crates/fumi-text) | Plain text (Project Gutenberg, Chinese `.txt`), Markdown and HTML to EPUB 3; language guessing |
 | [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text with glyph boxes, links and rendering (on harumi) |
 | [`fumi-wasm`](crates/fumi-wasm) | WebAssembly bindings |
 | [`fumi-pdf-wasm`](crates/fumi-pdf-wasm) | WebAssembly bindings for PDF, loaded only when a PDF is opened |
 | [`fumi-archive-wasm`](crates/fumi-archive-wasm) | WebAssembly bindings for CBR / CB7, loaded only when one is opened |
-| [`fumi-convert-wasm`](crates/fumi-convert-wasm) | WebAssembly FB2 / MOBI / AZW3 / DOCX / ODT / RTF to EPUB converters, loaded only when one is opened |
+| [`fumi-convert-wasm`](crates/fumi-convert-wasm) | WebAssembly FB2 / MOBI / AZW3 / DOC / DOCX / ODT / RTF / HWP / HWPX to EPUB converters, loaded only when one is opened |
 | [`fumi-text-wasm`](crates/fumi-text-wasm) | WebAssembly plain text / Markdown / HTML to EPUB converters, loaded only when one is opened |
 | [`fumi-legacy-wasm`](crates/fumi-legacy-wasm) | WebAssembly CHM / UMD / PalmDOC / zTXT / TCR converters, loaded only when one is opened |
 | [`packages/fumi-reader`](packages/fumi-reader) | `<fumi-reader>` web component (npm: `fumi-reader`) |

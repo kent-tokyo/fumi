@@ -1,6 +1,6 @@
 # fumi (fumi-reader)
 
-> Open-source web component that opens e-books and comics in the browser: EPUB, PDF, CBZ / CBR / CB7, MOBI / AZW3, FB2, Aozora Bunko, plain text, HTML, Markdown, DOCX, ODT, RTF, CHM and more. First-class CJK typography (vertical writing, ruby, right-to-left books). Rust compiled to WebAssembly. MIT or Apache-2.0.
+> Open-source web component that opens e-books and comics in the browser: EPUB, PDF, CBZ / CBR / CB7, MOBI / AZW3, FB2, Aozora Bunko, plain text, HTML, Markdown, DOC, DOCX, ODT, RTF, HWP, HWPX, CHM and more. First-class CJK typography (vertical writing, ruby, right-to-left books). Rust compiled to WebAssembly. MIT or Apache-2.0.
 
 Use it when a web page needs to display a book file without server-side conversion, especially Japanese, Chinese or Korean books. It does not open DRM-protected books, and it must be imported on the client (it defines a custom element).
 

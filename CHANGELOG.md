@@ -10,6 +10,12 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- Word 97-2003 (`.doc`) and Hangul (`.hwp` 5.0, `.hwpx`) documents, converted
+  to EPUB by the module fetched for other documents. Headings, formatting,
+  tables, pictures, footnotes and page breaks are kept.
+
 ## [fumi-reader 0.1.10] - 2026-12-28
 
 ### Added

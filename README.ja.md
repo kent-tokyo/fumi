@@ -30,7 +30,7 @@ npm install fumi-reader
 
 ## 対応形式
 
-EPUB 2/3, PDF, CBZ, CBR, CB7, MOBI, AZW3, FB2, TXT, HTML, Markdown, DOCX, ODT, RTF, CHM, UMD, PalmDOC, TCR, Aozora Bunko
+EPUB 2/3, PDF, CBZ, CBR, CB7, MOBI, AZW3, FB2, TXT, HTML, Markdown, DOC, DOCX, ODT, RTF, HWP, HWPX, CHM, UMD, PalmDOC, TCR, Aozora Bunko
 
 ## できないこと
 
