@@ -1,0 +1,263 @@
+[
+ {
+  "path": "index.html",
+  "lang": "en",
+  "name": "English",
+  "title": "fumi — embeddable EPUB, PDF and comic reader with vertical writing and ruby",
+  "description": "fumi is an open-source web component that opens EPUB, PDF, CBZ and many other e-book formats in the browser, with first-class Chinese, Japanese and Korean typography. Rust and WebAssembly, MIT / Apache-2.0.",
+  "h1": "fumi: an embeddable e-book and comic reader with first-class CJK typography",
+  "intro": "fumi (the fumi-reader package on npm) is an open-source web component for web developers who want to show books inside their own site. One HTML tag opens EPUB, PDF, comic archives and more. Books are parsed in the browser with Rust compiled to WebAssembly, so no server-side conversion is needed.",
+  "demo": "Live demo",
+  "docs": "API documentation",
+  "quickstart": "Quick start",
+  "features_title": "Features",
+  "features": [
+   "Vertical writing (tategaki), upright numerals (tate-chu-yoko) and emphasis marks",
+   "Ruby annotations (furigana, zhuyin)",
+   "Right-to-left page progression and two-page spreads for manga",
+   "Legacy CJK encodings: Shift_JIS, GBK / GB18030, Big5, EUC-JP, EUC-KR",
+   "Aozora Bunko text and ZIP files",
+   "Search, bookmarks, highlights, notes, read-aloud, themes and OPDS catalogs",
+   "No framework dependency; TypeScript types included",
+   "Core WebAssembly module under 152 KB gzipped; other formats load only when needed"
+  ],
+  "formats_title": "Supported formats",
+  "limits_title": "What fumi does not do",
+  "limits": [
+   "It does not open DRM-protected books (including Adobe DRM, LCP and Kindle DRM).",
+   "It is a reader component, not a library manager or a book editor.",
+   "It runs in the browser; import it on the client, not during server-side rendering.",
+   "PDF text in fonts the file does not embed needs a font you supply."
+  ],
+  "faq": [
+   [
+    "How do I show an EPUB on a web page?",
+    "Load fumi-reader.js as a module and add <fumi-reader src=\"book.epub\" controls></fumi-reader> with a height. The quick start above is a complete example."
+   ],
+   [
+    "Can it display Japanese vertical text with ruby?",
+    "Yes. It follows the writing mode of the book, and writing-mode=\"vertical\" forces vertical writing."
+   ],
+   [
+    "Does it work with React, Vue or Svelte?",
+    "It is a standard custom element, so it works wherever HTML elements do. Call its methods such as open() through an element reference."
+   ],
+   [
+    "Are the reader's files uploaded anywhere?",
+    "No. A file the visitor picks is read in the browser."
+   ],
+   [
+    "Which browsers are tested?",
+    "Chromium, WebKit and Firefox, including touch tests for phones."
+   ],
+   [
+    "What is the license?",
+    "MIT or Apache-2.0, at your option."
+   ]
+  ],
+  "keywords": "EPUB reader, web component, PDF viewer, CBZ, manga reader, vertical writing, ruby, CJK"
+ },
+ {
+  "path": "ja.html",
+  "lang": "ja",
+  "name": "日本語",
+  "title": "fumi — 縦書き・ルビ対応の埋め込み型 EPUB / PDF / コミックリーダー",
+  "description": "fumi は、EPUB・PDF・CBZ・青空文庫などをブラウザで開けるオープンソースの Web コンポーネントです。縦書き、ルビ、右綴じに対応。Rust と WebAssembly 製、MIT / Apache-2.0。",
+  "h1": "fumi：縦書き・ルビに強い、埋め込み型の電子書籍・コミックリーダー",
+  "intro": "fumi（npm パッケージ名は fumi-reader）は、自分のサイトに本を表示したい開発者向けのオープンソース Web コンポーネントです。HTML タグ 1 つで EPUB、PDF、コミックなどを開けます。解析は Rust を WebAssembly にしてブラウザ内で行うため、サーバー側の変換は不要です。",
+  "demo": "動くデモ",
+  "docs": "API ドキュメント（英語）",
+  "quickstart": "使い方",
+  "features_title": "特徴",
+  "features": [
+   "縦書き、縦中横、傍点",
+   "ルビ（ふりがな）",
+   "右綴じと見開き表示（漫画向け）",
+   "Shift_JIS、EUC-JP、GB18030、Big5、EUC-KR などの文字コード",
+   "青空文庫のテキストと ZIP",
+   "検索、しおり、ハイライト、メモ、読み上げ、テーマ、OPDS カタログ",
+   "フレームワーク不要、TypeScript の型定義つき",
+   "コアの WebAssembly は gzip で 152 KB 未満。ほかの形式は必要なときだけ読み込み"
+  ],
+  "formats_title": "対応形式",
+  "limits_title": "できないこと",
+  "limits": [
+   "DRM がかかった本（Adobe DRM、LCP、Kindle の DRM など）は開けません。",
+   "本を表示する部品です。蔵書管理や編集の機能はありません。",
+   "ブラウザで動きます。サーバーサイドレンダリングではなくクライアント側で読み込んでください。",
+   "PDF に埋め込まれていないフォントの文字は、フォントを指定しないと表示されません。"
+  ],
+  "faq": [
+   [
+    "Web ページに EPUB を表示するには？",
+    "fumi-reader.js をモジュールとして読み込み、高さを指定した <fumi-reader src=\"book.epub\" controls></fumi-reader> を置きます。上の「使い方」がそのまま動く例です。"
+   ],
+   [
+    "ルビつきの縦書きを表示できますか？",
+    "できます。本の指定に従い、writing-mode=\"vertical\" で縦書きを強制することもできます。"
+   ],
+   [
+    "青空文庫のファイルは読めますか？",
+    "読めます。配布されている ZIP、テキスト、XHTML に対応しています。"
+   ],
+   [
+    "React や Vue で使えますか？",
+    "標準のカスタム要素なので、HTML 要素が使える環境で使えます。open() などは要素の参照から呼び出します。"
+   ],
+   [
+    "選んだファイルはアップロードされますか？",
+    "されません。ブラウザ内で読み込みます。"
+   ],
+   [
+    "ライセンスは？",
+    "MIT と Apache-2.0 のどちらかを選べます。"
+   ]
+  ],
+  "keywords": "EPUB ビューア, 電子書籍リーダー, 縦書き, ルビ, 青空文庫, 漫画ビューア, PDF ビューア"
+ },
+ {
+  "path": "zh-hans.html",
+  "lang": "zh-Hans",
+  "name": "简体中文",
+  "title": "fumi — 支持竖排和注音的可嵌入 EPUB / PDF / 漫画阅读器",
+  "description": "fumi 是开源的 Web 组件，可在浏览器中打开 EPUB、PDF、CBZ 等电子书，支持竖排、注音和从右向左翻页。基于 Rust 和 WebAssembly，MIT / Apache-2.0。",
+  "h1": "fumi：重视中日韩排版的可嵌入电子书与漫画阅读器",
+  "intro": "fumi（npm 包名 fumi-reader）是开源的 Web 组件，供开发者在自己的网站中展示书籍。一个 HTML 标签即可打开 EPUB、PDF、漫画压缩包等。解析在浏览器内由 Rust 编译的 WebAssembly 完成，无需服务器端转换。",
+  "demo": "在线演示",
+  "docs": "API 文档（英文）",
+  "quickstart": "快速开始",
+  "features_title": "特点",
+  "features": [
+   "竖排、纵中横、着重号",
+   "注音与 ruby 标注",
+   "从右向左翻页与双页显示",
+   "GBK / GB18030、Big5、Shift_JIS、EUC-KR 等编码",
+   "按章节标题切分中文 TXT 小说（第…回、第…章、卷…）",
+   "搜索、书签、高亮、笔记、朗读、主题、OPDS 目录",
+   "不依赖框架，附带 TypeScript 类型",
+   "核心 WebAssembly 模块 gzip 后小于 152 KB，其他格式按需加载"
+  ],
+  "formats_title": "支持的格式",
+  "limits_title": "不支持的内容",
+  "limits": [
+   "无法打开带 DRM 的书籍。",
+   "它是阅读组件，不是书库管理或编辑工具。",
+   "在浏览器中运行，请在客户端加载。",
+   "PDF 中未嵌入字体的文字需要另行提供字体。"
+  ],
+  "faq": [
+   [
+    "如何在网页中显示 EPUB？",
+    "以模块方式加载 fumi-reader.js，并放置设置了高度的 <fumi-reader src=\"book.epub\" controls></fumi-reader>。"
+   ],
+   [
+    "能打开 GBK 编码的 TXT 小说吗？",
+    "可以。编码和语言会自动检测。"
+   ],
+   [
+    "选择的文件会被上传吗？",
+    "不会，文件在浏览器内读取。"
+   ],
+   [
+    "许可证是什么？",
+    "MIT 或 Apache-2.0，任选其一。"
+   ]
+  ],
+  "keywords": "EPUB 阅读器, 竖排, 注音, 电子书, 漫画阅读器, PDF 阅读器"
+ },
+ {
+  "path": "zh-hant.html",
+  "lang": "zh-Hant",
+  "name": "繁體中文",
+  "title": "fumi — 支援直排與注音的可嵌入 EPUB / PDF / 漫畫閱讀器",
+  "description": "fumi 是開源的 Web 元件，可在瀏覽器中開啟 EPUB、PDF、CBZ 等電子書，支援直排、注音與由右向左翻頁。以 Rust 與 WebAssembly 打造，MIT / Apache-2.0。",
+  "h1": "fumi：重視中日韓排版的可嵌入電子書與漫畫閱讀器",
+  "intro": "fumi（npm 套件名稱 fumi-reader）是開源的 Web 元件，讓開發者在自己的網站中呈現書籍。一個 HTML 標籤即可開啟 EPUB、PDF、漫畫壓縮檔等。解析由 Rust 編譯的 WebAssembly 在瀏覽器內完成，不需伺服器端轉換。",
+  "demo": "線上展示",
+  "docs": "API 文件（英文）",
+  "quickstart": "快速開始",
+  "features_title": "特色",
+  "features": [
+   "直排、縱中橫、著重號",
+   "注音與 ruby 標註",
+   "由右向左翻頁與雙頁顯示",
+   "Big5、GBK / GB18030、Shift_JIS、EUC-KR 等編碼",
+   "依章節標題分割中文 TXT 小說",
+   "搜尋、書籤、螢光標示、筆記、朗讀、主題、OPDS 目錄",
+   "不依賴框架，附 TypeScript 型別",
+   "核心 WebAssembly 模組 gzip 後小於 152 KB，其他格式按需載入"
+  ],
+  "formats_title": "支援格式",
+  "limits_title": "不支援的項目",
+  "limits": [
+   "無法開啟帶 DRM 的書籍。",
+   "它是閱讀元件，不是藏書管理或編輯工具。",
+   "在瀏覽器中執行，請於用戶端載入。",
+   "PDF 中未內嵌字型的文字需另行提供字型。"
+  ],
+  "faq": [
+   [
+    "如何在網頁中顯示 EPUB？",
+    "以模組方式載入 fumi-reader.js，並放置設定了高度的 <fumi-reader src=\"book.epub\" controls></fumi-reader>。"
+   ],
+   [
+    "支援直排嗎？",
+    "支援。依書籍設定顯示，也可用 writing-mode=\"vertical\" 強制直排。"
+   ],
+   [
+    "選取的檔案會上傳嗎？",
+    "不會，檔案在瀏覽器內讀取。"
+   ],
+   [
+    "授權條款是什麼？",
+    "MIT 或 Apache-2.0，任選其一。"
+   ]
+  ],
+  "keywords": "EPUB 閱讀器, 直排, 注音, 電子書, 漫畫閱讀器, PDF 閱讀器"
+ },
+ {
+  "path": "ko.html",
+  "lang": "ko",
+  "name": "한국어",
+  "title": "fumi — 세로쓰기와 루비를 지원하는 임베드형 EPUB / PDF / 만화 뷰어",
+  "description": "fumi는 브라우저에서 EPUB, PDF, CBZ 등 전자책을 여는 오픈소스 웹 컴포넌트입니다. 세로쓰기, 루비, 오른쪽에서 왼쪽 넘김을 지원합니다. Rust와 WebAssembly, MIT / Apache-2.0.",
+  "h1": "fumi: 한중일 조판에 강한 임베드형 전자책·만화 리더",
+  "intro": "fumi(npm 패키지 fumi-reader)는 자신의 사이트에 책을 보여 주려는 개발자를 위한 오픈소스 웹 컴포넌트입니다. HTML 태그 하나로 EPUB, PDF, 만화 압축 파일 등을 엽니다. Rust를 WebAssembly로 컴파일해 브라우저에서 해석하므로 서버 변환이 필요 없습니다.",
+  "demo": "데모",
+  "docs": "API 문서(영어)",
+  "quickstart": "빠른 시작",
+  "features_title": "특징",
+  "features": [
+   "세로쓰기, 가로중세로(縦中横), 강조점",
+   "루비 주석",
+   "오른쪽에서 왼쪽으로 넘기기와 두 쪽 보기",
+   "EUC-KR, Shift_JIS, GB18030, Big5 등 인코딩",
+   "검색, 책갈피, 하이라이트, 메모, 읽어주기, 테마, OPDS 카탈로그",
+   "프레임워크 불필요, TypeScript 타입 포함",
+   "핵심 WebAssembly 모듈은 gzip 152 KB 미만, 다른 형식은 필요할 때만 로드"
+  ],
+  "formats_title": "지원 형식",
+  "limits_title": "지원하지 않는 것",
+  "limits": [
+   "DRM이 적용된 책은 열 수 없습니다.",
+   "리더 컴포넌트이며 서재 관리나 편집 도구가 아닙니다.",
+   "브라우저에서 동작하므로 클라이언트에서 불러와야 합니다.",
+   "PDF에 내장되지 않은 글꼴의 글자는 글꼴을 지정해야 합니다."
+  ],
+  "faq": [
+   [
+    "웹 페이지에 EPUB을 표시하려면?",
+    "fumi-reader.js를 모듈로 불러오고 높이를 지정한 <fumi-reader src=\"book.epub\" controls></fumi-reader>를 배치합니다."
+   ],
+   [
+    "선택한 파일이 업로드되나요?",
+    "아니요. 브라우저 안에서 읽습니다."
+   ],
+   [
+    "라이선스는?",
+    "MIT 또는 Apache-2.0 중에서 선택합니다."
+   ]
+  ],
+  "keywords": "EPUB 뷰어, 전자책 리더, 세로쓰기, 루비, 만화 뷰어, PDF 뷰어"
+ }
+]

@@ -5,3 +5,5 @@
 /packages/*/test/fixtures
 /packages/*/LICENSE-*
 /packages/*/test/w3c/results
+/site/_site
+/packages/fumi-reader/llms.txt
