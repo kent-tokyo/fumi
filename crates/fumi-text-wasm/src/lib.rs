@@ -31,6 +31,13 @@ pub fn html_to_epub(text: &str, name: &str) -> Vec<u8> {
     fumi_text::html_to_epub(text, name)
 }
 
+/// An MHTML file repacked as a ZIP holding an HTML book, for the
+/// `htmlZip…` functions.
+#[wasm_bindgen(js_name = mhtmlToZip)]
+pub fn mhtml_to_zip(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    fumi_text::mhtml_to_zip(bytes).ok_or_else(|| JsError::new("not an MHTML file"))
+}
+
 /// The encoding an HTML document declares, or `""`.
 #[wasm_bindgen(js_name = htmlCharset)]
 pub fn html_charset(bytes: &[u8]) -> String {

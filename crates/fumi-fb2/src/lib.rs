@@ -10,7 +10,6 @@
 
 #![forbid(unsafe_code)]
 
-mod base64;
 mod epub;
 
 pub use epub::to_epub;
@@ -148,7 +147,7 @@ pub fn parse(xml: &str) -> Result<Fb2Book, Error> {
         book.id = text_of(id);
     }
     for b in root.children_named("binary") {
-        let (Some(id), Some(data)) = (b.attr("id"), base64::decode(&text_of(b))) else {
+        let (Some(id), Some(data)) = (b.attr("id"), fumi_core::base64::decode(&text_of(b))) else {
             continue;
         };
         book.binaries.push(Binary {

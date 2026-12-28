@@ -87,10 +87,13 @@ Supported now:
   with the contents of its table of contents, legacy encodings decoded), UMD
   (Chinese mobile books: title, author, chapters and cover), and the text of
   PalmDOC / zTXT `.pdb` books and TCR files, read like a plain text file
+- MHTML (web pages saved in one file), Word templates and macro documents
+  (`.dotx`, `.docm`), flat OpenDocument (`.fodt`) and Kindle Print Replica
+  (AZW4, shown as its PDF)
 - Plain text, HTML and Markdown are converted to EPUB by a module of their
   own, fetched only when one is opened
-- Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR)
-  and CB7 (7z, decoded by a separate WASM module fetched only when one is
+- Comics: CBZ / ZIP of images (JPEG, PNG, GIF, WebP, AVIF, BMP), CBR (RAR),
+  CBT (tar), LZH and CB7 (7z, decoded by a separate WASM module fetched only when one is
   opened), or a folder of image files. Pages are in natural order (`p2` before `p10`); the
   cover and landscape (already two-page) scans are shown alone; right-to-left
   reading comes from `ComicInfo.xml` (`Manga` = `YesAndRightToLeft`) or the
@@ -158,7 +161,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" | "djvu" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" | "djvu" | "mhtml" | "cbt" | "lzh" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }

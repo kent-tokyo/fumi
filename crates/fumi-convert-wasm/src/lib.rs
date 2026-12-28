@@ -48,6 +48,18 @@ pub fn mobi_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
     fumi_mobi::to_epub(bytes).map_err(js)
 }
 
+/// Whether a file is a flat OpenDocument text (FODT).
+#[wasm_bindgen(js_name = isFodt)]
+pub fn is_fodt(bytes: &[u8]) -> bool {
+    fumi_office::is_fodt(bytes)
+}
+
+/// The PDF inside a Kindle Print Replica book (AZW4), or an empty array.
+#[wasm_bindgen(js_name = printReplica)]
+pub fn print_replica(bytes: &[u8]) -> Vec<u8> {
+    fumi_mobi::print_replica(bytes).unwrap_or_default()
+}
+
 /// Converts a Word document (DOCX) to an EPUB 3.
 #[wasm_bindgen(js_name = docxToEpub)]
 pub fn docx_to_epub(bytes: &[u8]) -> Result<Vec<u8>, JsError> {

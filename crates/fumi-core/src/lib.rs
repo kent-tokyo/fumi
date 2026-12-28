@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod base64;
 mod compat_ideographs;
 pub mod epub;
 mod fingerprint;

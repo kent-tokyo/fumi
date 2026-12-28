@@ -35,9 +35,9 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 
 ## Goals
 
-- **Formats**: EPUB 2/3 (reflowable and fixed layout), FB2, MOBI / AZW3, CBZ / CBR / CB7 and image folders,
+- **Formats**: EPUB 2/3 (reflowable and fixed layout), FB2, MOBI / AZW3, CBZ / CBR / CB7 / CBT / LZH and image folders,
   PDF (via [harumi](https://github.com/kent-tokyo/harumi)), DjVu, Aozora Bunko
-  (青空文庫) text/XHTML, plain text, HTML and Markdown in any language
+  (青空文庫) text/XHTML, plain text, HTML, MHTML and Markdown in any language
   (Project Gutenberg texts, Chinese GBK/Big5 novels…), Word (DOC and DOCX),
   OpenDocument (ODT), RTF and Hangul (HWP, HWPX) documents, and older formats: CHM, UMD,
   PalmDOC / zTXT (`.pdb`) and TCR.

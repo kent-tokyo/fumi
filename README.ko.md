@@ -29,7 +29,7 @@ npm install fumi-reader
 
 ## 지원 형식
 
-EPUB 2/3, PDF, DjVu, CBZ, CBR, CB7, MOBI, AZW3, FB2, TXT, HTML, Markdown, DOC, DOCX, ODT, RTF, HWP, HWPX, CHM, UMD, PalmDOC, TCR, Aozora Bunko
+EPUB 2/3, PDF, DjVu, CBZ, CBR, CB7, CBT, LZH, MOBI, AZW3, AZW4, FB2, TXT, HTML, MHTML, Markdown, DOC, DOCX, ODT, FODT, RTF, HWP, HWPX, CHM, UMD, PalmDOC, TCR, Aozora Bunko
 
 ## 지원하지 않는 것
 
