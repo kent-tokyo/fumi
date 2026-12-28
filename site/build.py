@@ -23,7 +23,7 @@ SNIPPET = (
     '<fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>'
 )
 
-FORMATS = "EPUB 2/3, PDF, CBZ, CBR, CB7, MOBI, AZW3, FB2, TXT, HTML, Markdown, DOC, DOCX, ODT, RTF, HWP, HWPX, CHM, UMD, PalmDOC, TCR, Aozora Bunko"
+FORMATS = "EPUB 2/3, PDF, DjVu, CBZ, CBR, CB7, MOBI, AZW3, FB2, TXT, HTML, Markdown, DOC, DOCX, ODT, RTF, HWP, HWPX, CHM, UMD, PalmDOC, TCR, Aozora Bunko"
 
 # One entry per language: the file it is written to and its text.
 PAGES = json.loads((src / "content.json").read_text(encoding="utf-8"))

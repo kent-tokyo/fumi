@@ -407,6 +407,88 @@ dependencies = [
 ]
 
 [[package]]
+name = "djvu-bitmap"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43ea149f8b73da215d53657bcfe10a9df00c194f61b0bb5ab888e57c3719b20f"
+
+[[package]]
+name = "djvu-bzz"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28ebb9742630d251fb25d3be4e22c0ca86abf9e3adb81296e8d7b5b194f71f00"
+dependencies = [
+ "djvu-zp",
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-iff"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7a7c5ac7808a0047cbf8c6a313de05ca9bbd1bd0cb5815e5b500b5bd1bc5224"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-iw44"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd0f12d11394e8cbe078a59ac96a29b0ed343aca1fbd316a3324913e43ca893e"
+dependencies = [
+ "djvu-pixmap",
+ "djvu-zp",
+ "thiserror",
+ "wide",
+]
+
+[[package]]
+name = "djvu-jb2"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d282b43ce1d971e891f3e4a08abde08e5f39c1140b6f0dae288d903f6dc04288"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-zp",
+ "thiserror",
+]
+
+[[package]]
+name = "djvu-pixmap"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "908b80fb6970645ddb3aa45100af00ee65462e8637d54a13a9dab6cb597b0c44"
+
+[[package]]
+name = "djvu-rs"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beb3891301cbde65121d5e5042ba31f0f2a2655719e83d839a74a488bafe7eda"
+dependencies = [
+ "djvu-bitmap",
+ "djvu-bzz",
+ "djvu-iff",
+ "djvu-iw44",
+ "djvu-jb2",
+ "djvu-pixmap",
+ "djvu-zp",
+ "png",
+ "thiserror",
+ "wide",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "djvu-zp"
+version = "1.0.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a68c285d73415a84b5d0f33ca5180930c765caafb681b7c7770d58cbdf511da"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "ecb"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -458,6 +540,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "70ed8646f3993cad0585c6669ffba6f7e5440a0bfb0a1f16600cae33ce7cf307"
 
 [[package]]
+name = "fdeflate"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
+dependencies = [
+ "simd-adler32",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -470,7 +561,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "zlib-rs",
 ]
 
@@ -541,8 +632,25 @@ name = "fumi-core"
 version = "0.0.1"
 dependencies = [
  "criterion",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "quick-xml",
+]
+
+[[package]]
+name = "fumi-djvu"
+version = "0.0.1"
+dependencies = [
+ "djvu-rs",
+ "fumi-core",
+]
+
+[[package]]
+name = "fumi-djvu-wasm"
+version = "0.0.1"
+dependencies = [
+ "fumi-core",
+ "fumi-djvu",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -573,7 +681,7 @@ dependencies = [
  "fumi-text",
  "lzxc",
  "lzxd",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]
@@ -590,7 +698,7 @@ version = "0.0.1"
 dependencies = [
  "fumi-core",
  "fumi-epub",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]
@@ -600,7 +708,7 @@ dependencies = [
  "fumi-core",
  "fumi-epub",
  "fumi-text",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
 ]
 
 [[package]]
@@ -712,7 +820,7 @@ dependencies = [
  "getrandom",
  "jpeg-decoder",
  "lopdf",
- "miniz_oxide",
+ "miniz_oxide 0.9.1",
  "skrifa",
  "tiny-skia",
 ]
@@ -906,6 +1014,16 @@ dependencies = [
 
 [[package]]
 name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+ "simd-adler32",
+]
+
+[[package]]
+name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
@@ -955,6 +1073,19 @@ name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "png"
+version = "0.18.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+dependencies = [
+ "bitflags",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
 
 [[package]]
 name = "ppmd-rust"
@@ -1133,6 +1264,15 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "safe_arch"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42c6efa15875e6ecb39ca61fb0b0c1a40b84fac5a5ffe71eef7d1000c8eb3f5f"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "same-file"
@@ -1477,6 +1617,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
 
 [[package]]
+name = "wide"
+version = "1.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d920ac99c3c8edce110cb8d07dbb324d6d026011dce85b1e9355b70f0adacc4f"
+dependencies = [
+ "bytemuck",
+ "safe_arch",
+]
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1628,3 +1778,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15"
+dependencies = [
+ "zune-core",
+]

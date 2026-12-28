@@ -79,6 +79,9 @@ Supported now:
   `.hwpx`: outline headings, formatting, tables, pictures, footnotes, and
   equations shown as their script), by the same module. Encrypted and
   distribution-only documents are not opened
+- DjVu scans (`.djvu`): pages rendered in the browser with their outline,
+  text layer (search, selection, highlights) and links, by a module fetched
+  only when one is opened. They are read whole, not in parts
 - Older formats, converted by a module fetched only when one is opened:
   CHM (compiled HTML help: its pages, images and styles, in the order and
   with the contents of its table of contents, legacy encodings decoded), UMD
@@ -155,7 +158,7 @@ Cross-origin servers must allow the `Range` request header and expose
 
 ```js
 const reader = document.querySelector("fumi-reader");
-await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" }
+await reader.open(fileOrBlobOrUrlOrBytes);   // optional { format: "epub" | "fb2" | "mobi" | "doc" | "docx" | "odt" | "rtf" | "hwp" | "hwpx" | "chm" | "umd" | "palmdoc" | "tcr" | "aozora" | "text" | "html" | "markdown" | "comic" | "cbr" | "cb7" | "pdf" | "djvu" }
 await reader.open(input.files);              // a folder of images (<input webkitdirectory>)
 await reader.open(url, { partial: true });   // EPUB / CBZ / PDF in parts with range requests (default "auto": 16 MiB or more)
 reader.book;        // { title, author, language, direction, sections, toc, colophon, ... }

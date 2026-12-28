@@ -179,31 +179,7 @@ impl PdfBook {
     /// Boxes come from [`glyphRects`](Self::glyph_rects).
     #[wasm_bindgen(js_name = glyphsJson)]
     pub fn glyphs_json(&self, page: usize) -> String {
-        let glyphs = self.pdf.glyphs(page);
-        let mut out = String::from("{\"text\":[");
-        for (i, g) in glyphs.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            string(&mut out, &g.text);
-        }
-        out.push_str("],\"sep\":\"");
-        for g in glyphs {
-            out.push(match g.sep {
-                " " => ' ',
-                "\n" => 'n',
-                _ => '_',
-            });
-        }
-        out.push_str("\",\"vertical\":[");
-        for (i, g) in glyphs.iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push(if g.vertical { '1' } else { '0' });
-        }
-        out.push_str("]}");
-        out
+        fumi_core::glyph::json(self.pdf.glyphs(page))
     }
 
     /// Glyph boxes of a page as page fractions, flattened as

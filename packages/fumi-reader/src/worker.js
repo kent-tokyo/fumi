@@ -45,6 +45,18 @@ function loadPdf() {
 }
 
 /**
+ * DjVu, loaded only when a DjVu file is opened. Its `DjvuBook` answers the
+ * same calls as the PDF module's `PdfBook`, and is kept in `pdf`.
+ * @type {Promise<typeof import("./wasm/fumi_djvu_wasm.js")> | null}
+ */
+let djvuModule = null;
+
+function loadDjvu() {
+  djvuModule ??= loadModule(import("./wasm/fumi_djvu_wasm.js"), new URL("./wasm/fumi_djvu_wasm_bg.wasm", import.meta.url));
+  return djvuModule;
+}
+
+/**
  * CBR / CB7 decoders live in their own WASM module too: it repacks the pages
  * as a ZIP that the core opens like a CBZ.
  * @type {Promise<typeof import("./wasm/fumi_archive_wasm.js")> | null}
@@ -432,6 +444,7 @@ async function openBook(kind, data, name) {
  * @param {Uint8Array} data @returns {Promise<string>} "" when it is neither
  */
 async function sniff(data) {
+  if (isDjvu(data)) return "djvu";
   if (isHwpx(data)) return "hwpx";
   if (!COMPOUND.every((b, i) => data[i] === b)) return "";
   const m = await loadConvert();
@@ -439,6 +452,9 @@ async function sniff(data) {
 }
 
 const COMPOUND = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+/** @param {Uint8Array} data */
+const isDjvu = (data) => new TextDecoder("latin1").decode(data.subarray(0, 8)) === "AT&TFORM";
 
 /** A ZIP whose first entry, stored, is the HWPX `mimetype`. @param {Uint8Array} data */
 function isHwpx(data) {
@@ -597,6 +613,12 @@ const handlers = {
       pdf = m.PdfBook.open(data);
       for (const [family, bytes] of pdfFonts) pdf.setFont(family, bytes);
       return { id, ...pdfMetadata(pdf) };
+    }
+    if (kind === "djvu") {
+      const m = await loadDjvu();
+      const id = fingerprint(data);
+      pdf = /** @type {any} */ (m.DjvuBook.open(data));
+      return { id, ...pdfMetadata(pdf), format: "djvu" };
     }
     // A fingerprint of the original file keys saved positions and bookmarks,
     // also for books converted to EPUB. An EPUB or comic that is a plain ZIP

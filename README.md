@@ -36,7 +36,7 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 ## Goals
 
 - **Formats**: EPUB 2/3 (reflowable and fixed layout), FB2, MOBI / AZW3, CBZ / CBR / CB7 and image folders,
-  PDF (via [harumi](https://github.com/kent-tokyo/harumi)), Aozora Bunko
+  PDF (via [harumi](https://github.com/kent-tokyo/harumi)), DjVu, Aozora Bunko
   (青空文庫) text/XHTML, plain text, HTML and Markdown in any language
   (Project Gutenberg texts, Chinese GBK/Big5 novels…), Word (DOC and DOCX),
   OpenDocument (ODT), RTF and Hangul (HWP, HWPX) documents, and older formats: CHM, UMD,
@@ -101,6 +101,8 @@ Chromium, WebKit and Firefox, including touch tests for phones.
 | [`fumi-text`](crates/fumi-text) | Plain text (Project Gutenberg, Chinese `.txt`), Markdown and HTML to EPUB 3; language guessing |
 | [`fumi-pdf`](crates/fumi-pdf) | PDF page sizes, outline, text with glyph boxes, links and rendering (on harumi) |
 | [`fumi-wasm`](crates/fumi-wasm) | WebAssembly bindings |
+| [`fumi-djvu`](crates/fumi-djvu) | DjVu pages, outline, text layer, links and rendering (on djvu-rs) |
+| [`fumi-djvu-wasm`](crates/fumi-djvu-wasm) | WebAssembly bindings for DjVu, loaded only when one is opened |
 | [`fumi-pdf-wasm`](crates/fumi-pdf-wasm) | WebAssembly bindings for PDF, loaded only when a PDF is opened |
 | [`fumi-archive-wasm`](crates/fumi-archive-wasm) | WebAssembly bindings for CBR / CB7, loaded only when one is opened |
 | [`fumi-convert-wasm`](crates/fumi-convert-wasm) | WebAssembly FB2 / MOBI / AZW3 / DOC / DOCX / ODT / RTF / HWP / HWPX to EPUB converters, loaded only when one is opened |

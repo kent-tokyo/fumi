@@ -12,6 +12,9 @@ crate is at `0.0.1` in the repository.
 
 ### Added
 
+- DjVu scans, shown like a PDF: outline, search, selection, highlights and
+  links from the text layer. The DjVu module is fetched only when one is
+  opened.
 - Word 97-2003 (`.doc`) and Hangul (`.hwp` 5.0, `.hwpx`) documents, converted
   to EPUB by the module fetched for other documents. Headings, formatting,
   tables, pictures, footnotes and page breaks are kept.
