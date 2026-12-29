@@ -2190,6 +2190,95 @@ const settle = () => page.waitForTimeout(600);
   errors.push(...rest);
 }
 
+// The whole text with its places.
+{
+  const all = () => page.evaluate(async () => {
+    const out = [];
+    for await (const b of document.querySelector("fumi-reader").textBlocks()) out.push(b);
+    return out;
+  });
+  // What goTo(block) marks, and whether it is on screen.
+  const mark = (block) => page.evaluate(async (b) => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(b);
+    const win = r.iframe.contentWindow;
+    const [range] = win.CSS.highlights.get("fumi-target") ?? [];
+    const box = range?.getClientRects()[0];
+    return {
+      section: r.location.section,
+      text: range?.toString() ?? "",
+      visible: Boolean(box && box.left >= -1 && box.right <= win.innerWidth + 1 && box.top >= -1 && box.bottom <= win.innerHeight + 1),
+    };
+  }, block);
+
+  await open("sds.docx");
+  const docx = await all();
+  const at = (t) => docx.find((b) => b.text === t);
+  check("textBlocks: docx paragraphs and cells in order", docx.map((b) => b.text).join("|") === "3. 組成及び成分情報|成分名|CAS番号|濃度|エタノール|64-17-5|60%|水|7732-18-5|40%|以上", docx.map((b) => b.text).join("|"));
+  check("textBlocks: cells of a row stay together", JSON.stringify(at("64-17-5")?.table) === '{"id":0,"row":1,"column":1}' && at("エタノール")?.table.row === 1 && !at("以上").table, JSON.stringify(at("64-17-5")));
+  const cas = await mark(at("7732-18-5"));
+  check("goTo(block) marks it", cas.text === "7732-18-5" && cas.visible, JSON.stringify(cas));
+  const cleared = await page.evaluate(() => {
+    const r = document.querySelector("fumi-reader");
+    r.clearSearch();
+    return r.iframe.contentWindow.CSS.highlights.has("fumi-target");
+  });
+  check("clearSearch() removes the mark", !cleared);
+
+  const away = [];
+  const elsewhere = "http://book.invalid/**";
+  await page.route(elsewhere, (route) => {
+    away.push(route.request().url());
+    return route.abort();
+  });
+  const before = errors.length;
+  await page.goto(`${base}/demo/index.html`);
+  await page.evaluate(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    await customElements.whenDefined("fumi-reader");
+    r.setAttribute("remote-content", "block");
+    await r.open(src);
+  }, `${base}/test/fixtures/cells.html`);
+  const html = await all();
+  check("textBlocks: ruby readings left out, lines part at <br>", html[0]?.text === "硫酸を含む" && html[1]?.text === "二行目", JSON.stringify(html.slice(0, 2)));
+  const cells = Object.fromEntries(html.filter((b) => b.table).map((b) => [b.text, `${b.table.row},${b.table.column}`]));
+  check("textBlocks: rowspan and colspan counted", JSON.stringify(cells) === '{"甲":"0,0","乙":"0,1","丙":"1,1","丁":"1,2"}', JSON.stringify(cells));
+  const ruby = await mark(html[0]);
+  check("goTo(block) over ruby marks the whole line", ruby.text.startsWith("硫酸") && ruby.text.endsWith("を含む"), ruby.text);
+  check("textBlocks fetches nothing from outside", away.length === 0, away.join(" "));
+  await page.unroute(elsewhere);
+  const rest = errors.splice(before).filter((e) => !/Content Security Policy/.test(e));
+  errors.push(...rest);
+
+  // Every block of a book leads back to its own text, also in later
+  // sections, and in vertical writing.
+  for (const file of ["neko-sjis.txt", "vertical.epub"]) {
+    const { meta } = await open(file);
+    const blocks = await all();
+    const pick = [blocks[1], blocks[Math.floor(blocks.length / 2)], blocks.at(-1)];
+    const marks = [];
+    for (const b of pick) marks.push(await mark(b));
+    const plain = (s) => s.replace(/\s+/g, "");
+    check(`${file}: goTo(block) shows and marks each block`, blocks.length > 3 && marks.every((m, i) => m.section === pick[i].section && m.visible && plain(m.text).includes(plain(pick[i].text).slice(0, 2))), JSON.stringify({ n: blocks.length, sections: meta.sections.length, marks }));
+  }
+
+  await open("sample.pdf");
+  const lines = await all();
+  check("textBlocks: PDF lines with boxes", lines.length > 0 && lines.every((l) => l.text && l.rect.width > 0 && l.rect.x + l.rect.width <= 1.01) && lines.at(-1).section > 0, JSON.stringify(lines.slice(0, 2)));
+  const last = lines.at(-1);
+  const found = await page.evaluate(async (b) => {
+    const r = document.querySelector("fumi-reader");
+    await r.goTo(b);
+    const marks = r.shadowRoot.querySelectorAll(".found").length;
+    r.clearSearch();
+    return { section: r.location.section, shown: r.location.shown, marks, left: r.shadowRoot.querySelectorAll(".found").length };
+  }, last);
+  check("goTo(block) marks a PDF line", found.shown.includes(last.section) && found.marks === 1 && found.left === 0, JSON.stringify(found));
+
+  await open("manga.cbz");
+  check("textBlocks: comics have no text", (await all()).length === 0);
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

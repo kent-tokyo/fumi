@@ -81,6 +81,14 @@ async function main(file: File) {
   const hit = hits[0];
   if (hit) await reader.goTo(hit);
 
+  for await (const block of reader.textBlocks()) {
+    const cell: number | undefined = block.table?.column;
+    const width: number | undefined = block.rect?.width;
+    void cell, width, block.text.length;
+    await reader.goTo(block);
+    await reader.goTo({ section: block.section, start: block.start, end: block.end });
+  }
+
   const mark: Bookmark | null = await reader.addBookmark("栞");
   if (mark) await reader.goTo(mark.position);
   const now: boolean = await reader.toggleBookmark();

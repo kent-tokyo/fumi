@@ -618,6 +618,23 @@ with zipfile.ZipFile(out / "leaves.docx", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("word/footnotes.xml", f'<w:footnotes {W}><w:footnote w:id="1"><w:p><w:r><w:t>Leaves of grass.</w:t></w:r></w:p></w:footnote></w:footnotes>')
     z.writestr("word/media/grass.png", png(40, 40, (60, 160, 60)))
     z.writestr("docProps/core.xml", '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Leaves of Grass</dc:title><dc:creator>Walt Whitman</dc:creator></cp:coreProperties>')
+def tc(text, props=""):
+    return f'<w:tc><w:tcPr>{props}</w:tcPr>{wp(text)}</w:tc>'
+sds_body = (wp("3. 組成及び成分情報", "Heading1")
+            + "<w:tbl><w:tr>" + tc("成分名") + tc("CAS番号") + tc("濃度") + "</w:tr>"
+            + "<w:tr>" + tc("エタノール") + tc("64-17-5") + tc("60%") + "</w:tr>"
+            + "<w:tr>" + tc("水") + tc("7732-18-5") + tc("40%") + "</w:tr></w:tbl>"
+            + wp("以上"))
+with zipfile.ZipFile(out / "sds.docx", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+    z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    z.writestr("word/document.xml", f'<?xml version="1.0" encoding="UTF-8"?><w:document {W}><w:body>{sds_body}<w:sectPr/></w:body></w:document>')
+    z.writestr("word/styles.xml", f'<w:styles {W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>')
+# Cells that span, ruby, and pictures from outside.
+(out / "cells.html").write_text('<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>cells</title></head><body>'
+    '<p><ruby>硫酸<rp>（</rp><rt>りゅうさん</rt><rp>）</rp></ruby>を含む<br>二行目</p><img src="http://book.invalid/blocks.png">'
+    '<table><tr><th rowspan="2">甲</th><th colspan="2">乙</th></tr><tr><td>丙</td><td>丁</td></tr></table></body></html>', encoding="utf-8")
+
 odt_para = "<text:p>道可道，非常道；名可名，非常名。無名天地之始，有名萬物之母。這個們說國來時。</text:p>" * 10
 odt_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">

@@ -257,18 +257,36 @@ export interface Position {
   progress?: number;
 }
 
+/** A range within a section, its ends as a highlight's: from `textBlocks()`, to `goTo()`. */
+export interface TextRange {
+  section: number;
+  start: HighlightPoint;
+  end: HighlightPoint;
+}
+
+/** One block of the book's text, from `textBlocks()`. */
+export interface TextBlock extends TextRange {
+  /** The text without ruby readings, white space collapsed. */
+  text: string;
+  /** PDF and DjVu: the line's box as fractions of the page. */
+  rect?: Rect;
+  /** A table cell: the table (numbered through the book), and the row and column from 0, counting spans. */
+  table?: { id: number; row: number; column: number };
+}
+
 /** Targets of `goTo()`. */
 export type GoToTarget =
   | Position
   | { section: number; page?: number }
   | { cfi: string }
   | SearchHit
+  | TextRange
   | Bookmark
   | Highlight
   /** A TOC entry's href, a path inside the book, or `"epubcfi(…)"`. */
   | string;
 
-/** A box relative to the reader element, in CSS pixels. */
+/** A box: relative to the reader element in CSS pixels, unless said otherwise. */
 export interface Rect {
   x: number;
   y: number;
@@ -479,7 +497,15 @@ export class FumiReader extends HTMLElement {
   panels(index: number): Promise<Panel[]>;
 
   search(query: string, options?: { limit?: number }): Promise<SearchHit[]>;
+  /** Removes the search highlight and the mark on a text block. */
   clearSearch(): void;
+
+  /**
+   * The text of the whole book in reading order, one line (PDF, DjVu) or
+   * paragraph, heading or table cell at a time. `goTo(block)` shows and marks
+   * it. Fetches nothing but the book itself. Comics have no text.
+   */
+  textBlocks(): AsyncGenerator<TextBlock, void, void>;
 
   readonly bookmarks: Bookmark[];
   addBookmark(note?: string): Promise<Bookmark | null>;
