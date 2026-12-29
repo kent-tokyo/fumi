@@ -2279,6 +2279,33 @@ const settle = () => page.waitForTimeout(600);
   check("textBlocks: comics have no text", (await all()).length === 0);
 }
 
+// A worker or WASM file that cannot be loaded (a bundler left it out, the
+// server answers with its HTML fallback) rejects open() rather than hanging.
+{
+  const context = await browser.newContext();
+  const p = await context.newPage();
+  const attempt = (src) => p.evaluate(async (src) => {
+    const r = document.querySelector("fumi-reader");
+    let events = 0;
+    r.addEventListener("fumi-error", () => events++, { once: true });
+    const hung = new Promise((resolve) => setTimeout(() => resolve("still open after 8 s"), 8000));
+    const result = await Promise.race([r.open(src).then(() => "opened", (e) => e.message), hung]);
+    return { result, events };
+  }, src);
+  const book = `${base}/test/fixtures/neko-sjis.txt`;
+  for (const [name, pattern] of [["the worker", "**/dist/worker.js"], ["a worker module", "**/dist/decode.js"], ["the WASM file", "**/fumi_wasm_bg.wasm"]]) {
+    await context.route(pattern, (route) => route.fulfill({ contentType: "text/html", body: "<!DOCTYPE html>" }));
+    await p.goto(`${base}/demo/index.html`);
+    await p.evaluate(() => customElements.whenDefined("fumi-reader"));
+    const failed = await attempt(book);
+    check(`open() rejects when ${name} cannot be loaded`, failed.result.startsWith("cannot load") && failed.events === 1, JSON.stringify(failed));
+    await context.unroute(pattern);
+    const again = await attempt(book);
+    check(`and works once ${name} is there again`, again.result === "opened", JSON.stringify(again));
+  }
+  await context.close();
+}
+
 check("no page errors", errors.length === 0, errors.join(" | "));
 await browser.close();
 server.close();

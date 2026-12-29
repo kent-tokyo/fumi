@@ -109,6 +109,28 @@ Supported now:
   opened. For text in fonts the PDF does not embed, see
   [PDF fonts](#pdf-fonts).
 
+## Bundlers and Content-Security-Policy
+
+`import "fumi-reader"` works in an app built with Vite or webpack 5: the
+worker and the WASM files become part of the build. With Vite 7 or earlier,
+add `worker: { format: "es" }` to the Vite config. If the worker or a WASM
+file cannot be loaded, `open()` rejects and fires `fumi-error`.
+
+A page with a Content-Security-Policy needs at least:
+
+```
+script-src 'self' 'wasm-unsafe-eval';
+frame-src blob:;
+style-src 'self' blob: 'unsafe-inline';
+img-src 'self' blob:;
+font-src 'self' blob:;
+media-src 'self' blob:;
+```
+
+Books are shown in `blob:` frames with their own styles, images and fonts.
+From a CDN, also allow its origin in `script-src` and `connect-src`, and add
+`worker-src blob:` with that origin.
+
 ## Attributes
 
 | Attribute | Meaning |

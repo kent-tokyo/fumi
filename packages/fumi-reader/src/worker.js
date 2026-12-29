@@ -6,8 +6,18 @@ import init, { Book, detect, aozoraTextEntry, detectPanels, fingerprint, imageSi
 import { decodeText } from "./decode.js";
 import { PARTIAL_MIN, PROBE, fetchRange, fetchRanges, fetchRetry, contentRange, hasZipEnd, holdOnly, missingIn, setRemoteSize } from "./range.js";
 
+/** A module or WASM file that did not load: the next book gets a new worker. */
+class LoadError extends Error {
+  /** @param {string} file @param {unknown} cause */
+  constructor(file, cause) {
+    super(`cannot load ${file}: ${cause instanceof Error ? cause.message : cause}`);
+  }
+}
+
 /** @type {Promise<unknown>} */
-const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) });
+const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.meta.url) }).catch((err) => {
+  throw new LoadError("fumi_wasm", err);
+});
 // Met by whoever awaits it; opening a URL fetches before it does.
 ready.catch(() => {});
 
@@ -34,9 +44,13 @@ async function loadModule(glue, wasm) {
   const response = fetch(wasm);
   // Met by init() below; it may fail first while the glue still loads.
   response.catch(() => {});
-  const m = await glue;
-  await m.default({ module_or_path: response });
-  return m;
+  try {
+    const m = await glue;
+    await m.default({ module_or_path: response });
+    return m;
+  } catch (err) {
+    throw new LoadError(wasm.pathname.slice(wasm.pathname.lastIndexOf("/") + 1), err);
+  }
 }
 
 function loadPdf() {
@@ -821,7 +835,7 @@ self.onmessage = async (/** @type {MessageEvent} */ e) => {
     const transfer = value?.bytes instanceof ArrayBuffer ? [value.bytes] : value?.bitmap ? [value.bitmap] : [];
     self.postMessage({ id, ok: true, value }, { transfer });
   } catch (err) {
-    const fatal = err instanceof WebAssembly.RuntimeError || err instanceof RangeError;
+    const fatal = err instanceof WebAssembly.RuntimeError || err instanceof RangeError || err instanceof LoadError;
     self.postMessage({ id, ok: false, error: String(err instanceof Error ? err.message : err), fatal });
   }
 };

@@ -10,6 +10,15 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- Built into an app with a bundler (Vite, webpack), the worker and its WASM
+  files are now part of the build. They were missing, and `open()` never
+  settled. Vite 7 and earlier need `worker: { format: "es" }`.
+- `open()` rejects, and fires `fumi-error`, when the worker or a WASM file
+  cannot be loaded, or the page's Content-Security-Policy blocks the book's
+  frame.
+
 ### Added
 
 - `reader.textBlocks()` reads the text of the whole book in reading order, as

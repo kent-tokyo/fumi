@@ -57,7 +57,9 @@ export { glyphAt, spanRects, spanText, wordAt };
 const XHTML_NS = "http://www.w3.org/1999/xhtml";
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
-const WORKER_URL = new URL("./worker.js", import.meta.url);
+// Not `new URL("./worker.js", import.meta.url)`: bundlers would copy the
+// worker as a plain file, apart from the one they build for `createWorker`.
+const HERE = import.meta.url;
 
 let warmed = false;
 
@@ -135,10 +137,13 @@ function createWorker() {
   warmWorker();
   // Module workers must be same-origin. When this file is served from a CDN,
   // start the worker from a same-origin blob that imports the real module.
-  if (WORKER_URL.origin === location.origin) {
-    return new Worker(WORKER_URL, { type: "module" });
+  const url = new URL("./worker.js", HERE);
+  if (url.origin === location.origin) {
+    // Written out in full: bundlers (Vite, webpack) find the worker, its
+    // modules and its WASM files by this expression.
+    return new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   }
-  const boot = new Blob([`import ${JSON.stringify(WORKER_URL.href)};`], { type: "text/javascript" });
+  const boot = new Blob([`import ${JSON.stringify(url.href)};`], { type: "text/javascript" });
   return new Worker(URL.createObjectURL(boot), { type: "module" });
 }
 
@@ -151,7 +156,20 @@ class Rpc {
     this.pending = new Map();
     /** A trap inside WebAssembly leaves its memory unusable: the next book gets a new worker. */
     this.broken = false;
+    /** Why the worker cannot run, once known. @type {Error | null} */
+    this.failed = null;
+    let answered = false;
+    // A worker or one of its modules that cannot be loaded (a missing file,
+    // a server's HTML fallback, a content security policy) never answers.
+    worker.onerror = () => {
+      if (answered) return;
+      this.broken = true;
+      this.failed = new Error("cannot load the reader's worker: check that worker.js and the files next to it are served, and that the Content-Security-Policy allows them");
+      for (const p of this.pending.values()) p.reject(this.failed);
+      this.pending.clear();
+    };
     worker.onmessage = (e) => {
+      answered = true;
       const { id, ok, value, error, fatal } = e.data;
       if (fatal) this.broken = true;
       const p = this.pending.get(id);
@@ -163,6 +181,7 @@ class Rpc {
 
   /** @param {string} type @param {object} msg @param {Transferable[]} [transfer] */
   call(type, msg = {}, transfer = []) {
+    if (this.failed) return Promise.reject(this.failed);
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -1340,6 +1359,7 @@ export class FumiReader extends HTMLElement {
       if (this.#docUrl) URL.revokeObjectURL(this.#docUrl);
       this.#docUrl = url;
       if (token !== this.#token) return;
+      if (!this.iframe.contentDocument) throw new Error("cannot show the book: the page's Content-Security-Policy must allow blob: in frame-src");
       // Styled for pages before its first layout is used, so that the
       // section is not laid out twice.
       this.#layout();
