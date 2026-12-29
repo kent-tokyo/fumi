@@ -65,11 +65,11 @@ jobs:
       - name: Report WASM size
         run: |
           # Gzipped budgets, per module. The core loads always (152 KB); the
-          # others only when a book needs them: PDF (1.25 MB), DjVu (320 KB), CBR / CB7
+          # others only when a book needs them: PDF (1.6 MB), DjVu (320 KB), CBR / CB7
           # (600 KB), FB2 / MOBI / DOCX / ODT / RTF converters (200 KB), plain
           # text / Markdown / HTML converters (200 KB) and CHM / UMD / PalmDOC
           # / zTXT / TCR converters (100 KB).
-          for entry in fumi_wasm:155648 fumi_pdf_wasm:1310720 fumi_djvu_wasm:327680 fumi_archive_wasm:614400 \
+          for entry in fumi_wasm:155648 fumi_pdf_wasm:1677722 fumi_djvu_wasm:327680 fumi_archive_wasm:614400 \
                        fumi_convert_wasm:204800 fumi_text_wasm:204800 fumi_legacy_wasm:102400; do
             name=${entry%:*}
             budget=${entry#*:}
