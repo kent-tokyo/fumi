@@ -10,6 +10,14 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- harumi 1.33.4 and sevenz-rust2 0.30. PDFs whose CJK fonts use predefined
+  Unicode CMaps without `/ToUnicode` map to the right glyphs and text, more
+  text is found in others, and crafted PDFs can no longer exhaust memory. The
+  budget for the PDF module is now 1.6 MB gzipped (it is about 1.59 MB, up
+  from 1.27 MB, mostly for a new CJK table). It is still loaded only when a PDF is opened.
+
 ## [fumi-reader 0.1.12] - 2026-12-29
 
 ### Fixed
