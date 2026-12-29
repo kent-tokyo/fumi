@@ -48,6 +48,7 @@ import { ReadAloud } from "./read-aloud.js";
 import { Strip } from "./strip.js";
 import { epubCss } from "./epub-css.js";
 import { parsePanelData } from "./panel-data.js";
+import { textBlocks } from "./text-blocks.js";
 
 export { glyphAt, spanRects, spanText, wordAt };
 
@@ -74,6 +75,44 @@ function warmWorker() {
       .then((res) => res.arrayBuffer())
       .catch(() => {});
   }
+}
+
+/**
+ * A section's document with everything that could run removed.
+ * @param {string} html
+ */
+function parseContent(html) {
+  let type = "application/xhtml+xml";
+  let doc = new DOMParser().parseFromString(html, type);
+  // Not XML, or an <html> root in no namespace (HTML written without
+  // xmlns, which would show as bare text): read as HTML. SVG documents stay.
+  const bare = doc.documentElement.namespaceURI === null && doc.documentElement.localName.toLowerCase() === "html";
+  if (doc.getElementsByTagName("parsererror").length || bare) {
+    type = "text/html";
+    doc = new DOMParser().parseFromString(html, type);
+  }
+  // The book's own scripts never run. The section frame allows scripts
+  // only so that the reader's listeners fire in it (WebKit runs no event
+  // listeners at all in a frame sandboxed without allow-scripts, so taps,
+  // swipes and selection did nothing in Safari). Everything that could
+  // run is removed, and a content security policy blocks whatever is left.
+  sanitizeDocument(doc);
+  // Parsed here with scripting off, a <noscript> holds markup; the frame
+  // reads it as raw text, which its own contents could end early.
+  if (type === "text/html") emptyNoscripts(doc);
+  return { doc, type };
+}
+
+/**
+ * A section's document as the frame will read it, without its resources:
+ * nodes are where `#prepare` leaves them, and nothing is loaded.
+ * @param {string} html
+ */
+function shownDocument(html) {
+  const { doc, type } = parseContent(html);
+  addPolicy(doc, CSP);
+  const text = type === "text/html" ? serializeHtml(doc, CSP) : new XMLSerializer().serializeToString(doc);
+  return new DOMParser().parseFromString(text, type);
 }
 
 /** Whether a format is shown as rendered pages with a text layer. @param {string | undefined} format */
@@ -311,6 +350,13 @@ export class FumiReader extends HTMLElement {
   #saveTimer = 0;
   /** @type {{ query: string } | null} */
   #search = null;
+  /** How many times `open()` has been called. */
+  #opened = 0;
+  /**
+   * The range marked by the last `goTo()` of a text block.
+   * @type {{ section: number, start: { path: number[], offset: number }, end: { path: number[], offset: number } } | null}
+   */
+  #target = null;
   /** @type {Controls | null} */
   #controls = null;
   #touch = { x: 0, y: 0, t: 0, n: 0 };
@@ -623,9 +669,54 @@ export class FumiReader extends HTMLElement {
     return hits.map((/** @type {any} */ h) => ({ ...h, query }));
   }
 
-  /** Removes the search highlight. */
+  /**
+   * The text of the whole book in reading order, one block at a time: lines
+   * of a PDF or DjVu page, paragraphs, headings and table cells elsewhere.
+   * Ruby readings are left out. Each block can be passed to `goTo()` to
+   * show and mark it. Nothing is fetched but the book itself (the rest of
+   * one opened from a URL in parts). Ends early when another book opens.
+   * Comics have no text.
+   * @returns {AsyncGenerator<{ section: number, start: { path: number[], offset: number }, end: { path: number[], offset: number }, text: string, rect?: { x: number, y: number, width: number, height: number }, table?: { id: number, row: number, column: number } }, void, void>}
+   */
+  async *textBlocks() {
+    const book = this.#book;
+    if (!book || book.format === "comic") return;
+    // Another book may be opening before `this.book` changes.
+    const opened = this.#opened;
+    const stale = () => opened !== this.#opened;
+    const count = { tables: 0 };
+    for (let section = 0; section < book.sections.length; section++) {
+      if (stale()) return;
+      let blocks;
+      if (paged(book.format)) {
+        const glyphs = /** @type {PdfGlyphs} */ (await this.#call("glyphs", { index: section }));
+        blocks = [];
+        for (let from = 0, i = 1; i <= glyphs.text.length; i++) {
+          if (i < glyphs.text.length && glyphs.sep[i] !== "n") continue;
+          const text = spanText(glyphs, from, i - 1).trim();
+          const [box] = spanRects(glyphs, from, i - 1);
+          if (text && box) {
+            const [x, y, width, height] = box;
+            blocks.push({ start: { path: [], offset: from }, end: { path: [], offset: i }, text, rect: { x, y, width, height } });
+          }
+          from = i;
+        }
+      } else {
+        const { html } = await this.#call("section", { index: section });
+        if (stale()) return;
+        blocks = textBlocks(shownDocument(html), count);
+      }
+      for (const block of blocks) {
+        if (stale()) return;
+        yield { section, ...block };
+      }
+    }
+  }
+
+  /** Removes the search highlight and the mark on a text block. */
   clearSearch() {
     this.#search = null;
+    this.#unmark();
     this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-search");
     for (const el of /** @type {ShadowRoot} */ (this.shadowRoot).querySelectorAll(".hit")) el.remove();
   }
@@ -964,6 +1055,8 @@ export class FumiReader extends HTMLElement {
       this.#clearUrls();
       this.#bookmarks = [];
       this.#highlights = [];
+      this.#opened++;
+      this.#target = null;
       this.#shift = false;
       this.#selRange = null;
       this.#panels = new Map();
@@ -1144,6 +1237,17 @@ export class FumiReader extends HTMLElement {
   async goTo(target) {
     if (!this.#book) return;
     this.stopSpeaking();
+    this.#unmark();
+    // A text block (not a highlight, which is marked already).
+    if (typeof target === "object" && target && "start" in target && "end" in target && !("color" in target)) {
+      const { section, start, end } = /** @type {any} */ (target);
+      this.#target = { section, start, end };
+      if (this.#paged || paged(this.#book.format)) {
+        await this.#renderSpread(this.#spreadOf(section));
+        return this.#repaintPdf();
+      }
+      return this.#render(section, 0);
+    }
     if ((typeof target === "string" && target.trimStart().startsWith("epubcfi(")) || (typeof target === "object" && target && "cfi" in target && !("section" in target))) {
       const pos = this.#position(target);
       if (!pos) return;
@@ -1164,6 +1268,21 @@ export class FumiReader extends HTMLElement {
     if ("occurrence" in target && "query" in target) await this.#render(target.section, target);
     else if ("anchor" in target || "fraction" in target || "cfi" in target) await this.#render(target.section, target);
     else await this.#render(target.section, target.page ?? 0);
+  }
+
+  #unmark() {
+    this.#target = null;
+    this.iframe.contentWindow?.CSS?.highlights?.delete("fumi-target");
+    for (const el of /** @type {ShadowRoot} */ (this.shadowRoot).querySelectorAll(".found")) el.remove();
+  }
+
+  /** Paints the marked text block, if it is in this section, and returns its range. @param {Document} doc */
+  #paintTarget(doc) {
+    const win = /** @type {any} */ (doc.defaultView);
+    win?.CSS?.highlights?.delete("fumi-target");
+    const range = this.#target && this.#rangeOf(this.#target, doc);
+    if (range && win?.CSS?.highlights && win.Highlight) win.CSS.highlights.set("fumi-target", new win.Highlight(range));
+    return range || null;
   }
 
   /** @param {number} from @param {number} dir */
@@ -1239,6 +1358,9 @@ export class FumiReader extends HTMLElement {
     const r = hit && matches[/** @type {number} */ (hit.occurrence)]?.getClientRects()[0];
     if (r) p = this.#pageOfRect(r);
     this.#paintHighlights(doc);
+    const marked = this.#paintTarget(doc)?.getClientRects()[0];
+    // Only on the way there: page turns within the section keep their page.
+    if (marked && page === 0) p = this.#pageOfRect(marked);
     if (this.#selRange) {
       this.#selRange = null;
       this.dispatchEvent(new CustomEvent("fumi-selection", { detail: null }));
@@ -1389,24 +1511,7 @@ export class FumiReader extends HTMLElement {
    * @param {string} [layout] styles to start the layout style with
    */
   async #prepare(html, path, layout = "") {
-    let type = "application/xhtml+xml";
-    let doc = new DOMParser().parseFromString(html, type);
-    // Not XML, or an <html> root in no namespace (HTML written without
-    // xmlns, which would show as bare text): read as HTML. SVG documents stay.
-    const bare = doc.documentElement.namespaceURI === null && doc.documentElement.localName.toLowerCase() === "html";
-    if (doc.getElementsByTagName("parsererror").length || bare) {
-      type = "text/html";
-      doc = new DOMParser().parseFromString(html, type);
-    }
-    // The book's own scripts never run. The section frame allows scripts
-    // only so that the reader's listeners fire in it (WebKit runs no event
-    // listeners at all in a frame sandboxed without allow-scripts, so taps,
-    // swipes and selection did nothing in Safari). Everything that could
-    // run is removed, and a content security policy blocks whatever is left.
-    sanitizeDocument(doc);
-    // Parsed here with scripting off, a <noscript> holds markup; the frame
-    // reads it as raw text, which its own contents could end early.
-    if (type === "text/html") emptyNoscripts(doc);
+    const { doc, type } = parseContent(html);
     // Lazy images (saved web pages) would load only once scrolled into view,
     // which pages never are: their size is needed for the layout.
     for (const img of doc.querySelectorAll("img[loading], iframe[loading]")) img.removeAttribute("loading");
@@ -1534,7 +1639,7 @@ export class FumiReader extends HTMLElement {
     const size = this.getAttribute("font-size");
     if (size && CSS.supports("font-size", size)) css += `html { font-size: ${size} !important; }\n`;
     css += typographyCss(this);
-    css += "::highlight(fumi-search) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
+    css += "::highlight(fumi-search), ::highlight(fumi-target) { background-color: rgba(255, 196, 0, 0.55); color: inherit; }\n";
     css += "::highlight(fumi-speech) { background-color: rgba(96, 165, 250, 0.35); color: inherit; }\n";
     for (const [name, bg] of Object.entries(HIGHLIGHT_COLORS)) css += `::highlight(fumi-mark-${name}) { background-color: ${bg}; color: inherit; }\n`;
     css += "::highlight(fumi-note) { text-decoration: underline dotted 2px; text-underline-offset: 3px; }\n";
@@ -2685,6 +2790,15 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
         const el = document.createElement("div");
         el.className = h.note ? "mark noted" : "mark";
         el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${ht * 100}%;background:${HIGHLIGHT_COLORS[h.color] ?? HIGHLIGHT_COLORS.yellow}`;
+        boxes.push(el);
+      }
+    }
+    const t = this.#target;
+    if (t && t.section === index) {
+      for (const [x, y, w, ht] of spanRects(glyphs, t.start.offset, t.end.offset - 1)) {
+        const el = document.createElement("div");
+        el.className = "found";
+        el.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${ht * 100}%`;
         boxes.push(el);
       }
     }

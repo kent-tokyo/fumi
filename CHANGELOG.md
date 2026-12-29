@@ -10,6 +10,15 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- `reader.textBlocks()` reads the text of the whole book in reading order, as
+  lines (PDF, DjVu) or paragraphs, headings and table cells (everything else),
+  without ruby readings. Table cells come with their table, row and column, PDF
+  and DjVu lines with their box. `reader.goTo(block)` shows and marks a block
+  (not in fixed-layout EPUB pages, which are only shown). Nothing is fetched
+  but the book itself. Comics have no text.
+
 ## [fumi-reader 0.1.11] - 2026-12-28
 
 ### Added

@@ -30,7 +30,7 @@ iframe.back, iframe.kept { position: absolute; left: 0; top: 0; visibility: hidd
 .spread img { display: block; flex: none; }
 .pdf-page { position: relative; flex: none; background: #fff; }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
-.pdf-page .hit { position: absolute; background: rgba(255, 196, 0, 0.45); mix-blend-mode: multiply; pointer-events: none; }
+.pdf-page :is(.hit, .found) { position: absolute; background: rgba(255, 196, 0, 0.45); mix-blend-mode: multiply; pointer-events: none; }
 /* PDF pages follow the theme on the GPU, with no re-render: sepia tints the
    paper (white becomes the page colour, ink stays), dark inverts lightness
    and turns the hues back so colours keep their meaning. */
@@ -38,7 +38,7 @@ iframe.back, iframe.kept { position: absolute; left: 0; top: 0; visibility: hidd
 :host([data-theme="sepia"]:not([pdf-colors="original"])) .pdf-page canvas { mix-blend-mode: multiply; }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page { background: #000; }
 :host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page canvas { filter: var(--fumi-pdf-dark-filter, invert(0.9) hue-rotate(180deg)); }
-:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page .hit { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
+:host([data-theme="dark"]:not([pdf-colors="original"])) .pdf-page :is(.hit, .found) { mix-blend-mode: screen; background: rgba(255, 196, 0, 0.4); }
 .pdf-page { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pdf-page .marks { position: absolute; inset: 0; pointer-events: none; }
 .pdf-page .mark, .pdf-page .sel { position: absolute; mix-blend-mode: multiply; }

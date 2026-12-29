@@ -184,6 +184,13 @@ const hits = await reader.search("猫");      // [{ section, occurrence, before,
 await reader.goTo(hits[3]);                  // shows the page and highlights the matches
 reader.clearSearch();
 
+// The whole text in reading order, without ruby readings: lines of a PDF or
+// DjVu page (with `rect`, in page fractions), else paragraphs, headings and table cells
+for await (const block of reader.textBlocks()) {
+  // { section, start, end, text, rect?, table?: { id, row, column } }
+}
+await reader.goTo({ section, start, end }); // shows and marks a block; clearSearch() removes the mark
+
 // Bookmarks
 await reader.addBookmark("optional note"); // { id, position, label, note, created }
 await reader.toggleBookmark();               // add here, or remove the one on this page
