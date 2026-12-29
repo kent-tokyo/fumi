@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.12] - 2026-12-29
+
 ### Fixed
 
 - Built into an app with a bundler (Vite, webpack), the worker and its WASM
