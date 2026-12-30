@@ -2,7 +2,7 @@
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "fumi",
   "description": "Embeddable e-book and comic reader web component (EPUB, PDF, CBZ, MOBI, Aozora Bunko) with CJK typography, built with Rust and WebAssembly.",
-  "folders": ["packages/fumi-reader"],
+  "folders": ["packages/fumi-reader", "docs/guides"],
   "excludeFolders": ["packages/fumi-reader/test", "packages/fumi-reader/src"],
   "rules": [
     "The npm package is fumi-reader, not fumi.",

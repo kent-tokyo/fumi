@@ -27,6 +27,8 @@ npm install fumi-reader
 - 検索、しおり、ハイライト、メモ、読み上げ、テーマ、OPDS カタログ
 - フレームワーク不要、TypeScript の型定義つき
 - コアの WebAssembly は gzip で 152 KB 未満。ほかの形式は必要なときだけ読み込み
+- textBlocks() で本の全文テキストを取り出せます（検索や言語モデル向け）
+- Vite や webpack 5 でのバンドルに対応
 
 ## 対応形式
 
@@ -38,6 +40,14 @@ EPUB 2/3, PDF, DjVu, CBZ, CBR, CB7, CBT, LZH, MOBI, AZW3, AZW4, FB2, TXT, HTML, 
 - 本を表示する部品です。蔵書管理や編集の機能はありません。
 - ブラウザで動きます。サーバーサイドレンダリングではなくクライアント側で読み込んでください。
 - PDF に埋め込まれていないフォントの文字は、フォントを指定しないと表示されません。
+
+## ガイド
+
+- [Web アプリに EPUB / PDF ビューアを組み込む（HTML、Vite、React、Vue）](docs/guides/embed.ja.md)
+- [ルビつきの縦書きを表示する（EPUB・青空文庫）](docs/guides/japanese.ja.md)
+- [CBZ・漫画の Web ビューア（CBR、CB7 も対応）](docs/guides/comics.ja.md)
+- [ブラウザで EPUB や PDF などの本文テキストを取り出す](docs/guides/extract-text.ja.md)
+- [ブラウザ向け電子書籍ライブラリの選び方：fumi、Epub.js、foliate-js、PDF.js](docs/guides/choose.ja.md)
 
 ## FAQ
 

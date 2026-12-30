@@ -26,6 +26,8 @@ npm install fumi-reader
 - 검색, 책갈피, 하이라이트, 메모, 읽어주기, 테마, OPDS 카탈로그
 - 프레임워크 불필요, TypeScript 타입 포함
 - 핵심 WebAssembly 모듈은 gzip 152 KB 미만, 다른 형식은 필요할 때만 로드
+- textBlocks()로 책 전체 텍스트를 추출(검색이나 언어 모델용)
+- Vite·webpack 5 번들 지원
 
 ## 지원 형식
 
@@ -37,6 +39,14 @@ EPUB 2/3, PDF, DjVu, CBZ, CBR, CB7, CBT, LZH, MOBI, AZW3, AZW4, FB2, TXT, HTML, 
 - 리더 컴포넌트이며 서재 관리나 편집 도구가 아닙니다.
 - 브라우저에서 동작하므로 클라이언트에서 불러와야 합니다.
 - PDF에 내장되지 않은 글꼴의 글자는 글꼴을 지정해야 합니다.
+
+## 가이드(영어)
+
+- [Add an EPUB or PDF viewer to a web app (HTML, Vite, React, Vue)](docs/guides/embed.en.md)
+- [Show vertical Japanese text with ruby (EPUB and Aozora Bunko)](docs/guides/japanese.en.md)
+- [A web viewer for CBZ and manga (CBR, CB7 too)](docs/guides/comics.en.md)
+- [Extract text from EPUB, PDF and other books in the browser](docs/guides/extract-text.en.md)
+- [Choosing a browser e-book library: fumi, Epub.js, foliate-js, PDF.js](docs/guides/choose.en.md)
 
 ## FAQ
 

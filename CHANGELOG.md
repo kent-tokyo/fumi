@@ -10,6 +10,12 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Added
+
+- Guides (embedding, Japanese vertical text, comics, text extraction, choosing a
+  library) in English and Japanese; the site also has the API page and
+  `llms-full.txt`.
+
 ### Changed
 
 - harumi 1.33.4 and sevenz-rust2 0.30. PDFs whose CJK fonts use predefined

@@ -9,6 +9,9 @@ import html
 import json
 import pathlib
 import shutil
+import re
+
+import markdown
 
 root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "site"
@@ -44,6 +47,51 @@ def url(page):
 
 def esc(s):
     return html.escape(s, quote=True)
+
+
+GUIDES = ["embed", "japanese", "comics", "extract-text", "choose"]
+GUIDE_LANGS = ["en", "ja"]
+
+
+def title_of(text):
+    return text.split("\n", 1)[0].lstrip("# ")
+
+
+def guide_text(name, lang):
+    return (root / "docs/guides" / f"{name}.{lang}.md").read_text(encoding="utf-8")
+
+
+def guide_links(lang):
+    lang = lang if lang in GUIDE_LANGS else "en"
+    items = "".join(
+        f'<li><a href="{BASE}guides/{n}.{lang}.html">{esc(title_of(guide_text(n, lang)))}</a></li>' for n in GUIDES
+    )
+    return f"<ul>{items}</ul>"
+
+
+def md_page(path, lang, text, alternates=""):
+    """A Markdown document as a site page. Its links to other .md files go to GitHub."""
+    body = markdown.markdown(text, extensions=["tables", "fenced_code", "toc"])
+    body = re.sub(r'href="(?!https?:|#|\.\./)([^"]+)"', lambda m: f'href="{REPO}/blob/main/packages/fumi-reader/{m[1]}"', body)
+    first = re.sub(r"[`*]|\[|\]\([^)]*\)", "", " ".join(text.split("\n\n")[1].split()))
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{esc(title_of(text).replace("`", ""))} | fumi</title>
+<meta name="description" content="{esc(first[:200])}">
+<link rel="canonical" href="{BASE}{path}">
+{alternates}<style>{STYLE}</style>
+</head>
+<body>
+<nav><a href="{BASE}">fumi</a> · <a href="{BASE}demo.html">Demo</a> · <a href="{BASE}api.html">API</a> · <a href="{REPO}">GitHub</a></nav>
+<main>
+{body}
+</main>
+</body>
+</html>
+"""
 
 
 def render(page):
@@ -92,7 +140,7 @@ def render(page):
 <main>
 <h1>{esc(t["h1"])}</h1>
 <p>{esc(t["intro"])}</p>
-<p><a href="{BASE}demo.html">{esc(t["demo"])}</a> · <a href="{REPO}">GitHub</a> · <a href="{NPM}">npm</a> · <a href="{REPO}/blob/main/packages/fumi-reader/README.md">{esc(t["docs"])}</a></p>
+<p><a href="{BASE}demo.html">{esc(t["demo"])}</a> · <a href="{REPO}">GitHub</a> · <a href="{NPM}">npm</a> · <a href="{BASE}api.html">{esc(t["docs"])}</a></p>
 <h2>{esc(t["quickstart"])}</h2>
 <pre><code>{esc(SNIPPET)}</code></pre>
 <pre><code>npm install fumi-reader</code></pre>
@@ -102,6 +150,8 @@ def render(page):
 <p>{FORMATS}</p>
 <h2>{esc(t["limits_title"])}</h2>
 {bullets(t["limits"])}
+<h2>{esc(t["guides_title"])}</h2>
+{guide_links(t["lang"])}
 <h2>FAQ</h2>
 {faq}</main>
 </body>
@@ -132,9 +182,39 @@ demo = demo.replace("if (src) reader.open(src);", 'if (src) reader.open(src, src
 (out / "demo.html").write_text(demo, encoding="utf-8")
 shutil.copy(src / "sample-ja.txt", out / "sample-ja.txt")
 
+(out / "guides").mkdir()
+extra = []
+for name in GUIDES:
+    for lang in GUIDE_LANGS:
+        path = f"guides/{name}.{lang}.html"
+        alternates = "".join(
+            f'<link rel="alternate" hreflang="{l}" href="{BASE}guides/{name}.{l}.html">\n' for l in GUIDE_LANGS
+        )
+        (out / path).write_text(md_page(path, lang, guide_text(name, lang), alternates), encoding="utf-8")
+        extra.append(path)
+api = (root / "packages/fumi-reader/README.md").read_text(encoding="utf-8")
+(out / "api.html").write_text(md_page("api.html", "en", api), encoding="utf-8")
+extra.append("api.html")
+
+# The files that state the version must agree with the package.
 llms = (root / "llms.txt").read_text(encoding="utf-8")
+readmes = ["README.md", "README.ja.md", "README.zh-Hans.md", "README.zh-Hant.md", "README.ko.md", "packages/fumi-reader/README.md"]
+versioned = [root / f for f in readmes] + [root / "llms.txt"] + sorted((root / "docs/guides").glob("*.md"))
+for f in versioned:
+    old = set(re.findall(r"fumi-reader@(\d+\.\d+\.\d+)", f.read_text(encoding="utf-8"))) - {VERSION}
+    if old:
+        raise SystemExit(f"{f.relative_to(root)} names fumi-reader {old}, package.json is {VERSION}")
+# And the format lists must name what FORMATS names.
+for f in ["llms.txt"] + readmes[1:5]:
+    text = (root / f).read_text(encoding="utf-8")
+    missing = [x for x in FORMATS.split(", ") if x.split()[0] not in text]
+    if missing:
+        raise SystemExit(f"{f} does not list {missing}")
+
 (out / "llms.txt").write_text(llms, encoding="utf-8")
-urls = [url(p) for p in PAGES] + [BASE + "demo.html"]
+full = [llms, api] + [guide_text(n, "en") for n in GUIDES]
+(out / "llms-full.txt").write_text("\n\n---\n\n".join(full), encoding="utf-8")
+urls = [url(p) for p in PAGES] + [BASE + "demo.html"] + [BASE + e for e in extra]
 (out / "sitemap.xml").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
     + "".join(f"<url><loc>{u}</loc></url>\n" for u in urls)

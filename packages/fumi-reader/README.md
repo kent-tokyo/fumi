@@ -9,6 +9,12 @@ crates and the changelog: [github.com/kent-tokyo/fumi](https://github.com/kent-t
 [简体中文](https://kent-tokyo.github.io/fumi/zh-hans.html) · [繁體中文](https://kent-tokyo.github.io/fumi/zh-hant.html) ·
 [한국어](https://kent-tokyo.github.io/fumi/ko.html)
 
+Guides: [embedding](https://kent-tokyo.github.io/fumi/guides/embed.en.html) ·
+[Japanese vertical text](https://kent-tokyo.github.io/fumi/guides/japanese.en.html) ·
+[comics](https://kent-tokyo.github.io/fumi/guides/comics.en.html) ·
+[text extraction](https://kent-tokyo.github.io/fumi/guides/extract-text.en.html) ·
+[choosing a library](https://kent-tokyo.github.io/fumi/guides/choose.en.html)
+
 Use it when a web page needs to show a book file (EPUB, PDF, CBZ, MOBI,
 Aozora Bunko and more) without converting it on a server. It does not open
 DRM-protected books, and it must be imported on the client.
