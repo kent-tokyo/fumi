@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "llms.txt", "packages/fumi-reader/demo/index.html", "packages/fumi-reader/package.json", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/guides/**", "llms.txt", "packages/fumi-reader/README.md", "packages/fumi-reader/demo/index.html", "packages/fumi-reader/package.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: pip install markdown==3.10
       - run: python3 site/build.py
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

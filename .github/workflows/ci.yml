@@ -38,7 +38,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      # Fast failures first.
+      # Fast failures first. The site build checks that versions and format
+      # lists in the docs agree.
+      - run: pip install markdown==3.10 && python3 site/build.py
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-audit

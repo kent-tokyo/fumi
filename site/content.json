@@ -19,7 +19,9 @@
    "Aozora Bunko text and ZIP files",
    "Search, bookmarks, highlights, notes, read-aloud, themes and OPDS catalogs",
    "No framework dependency; TypeScript types included",
-   "Core WebAssembly module under 152 KB gzipped; other formats load only when needed"
+   "Core WebAssembly module under 152 KB gzipped; other formats load only when needed",
+   "Text extraction of the whole book with textBlocks(), for search indexes or language models",
+   "Works when bundled with Vite or webpack 5"
   ],
   "formats_title": "Supported formats",
   "limits_title": "What fumi does not do",
@@ -55,7 +57,8 @@
     "MIT or Apache-2.0, at your option."
    ]
   ],
-  "keywords": "EPUB reader, web component, PDF viewer, CBZ, manga reader, vertical writing, ruby, CJK"
+  "keywords": "EPUB reader, web component, PDF viewer, CBZ, manga reader, vertical writing, ruby, CJK",
+  "guides_title": "Guides"
  },
  {
   "path": "ja.html",
@@ -77,7 +80,9 @@
    "青空文庫のテキストと ZIP",
    "検索、しおり、ハイライト、メモ、読み上げ、テーマ、OPDS カタログ",
    "フレームワーク不要、TypeScript の型定義つき",
-   "コアの WebAssembly は gzip で 152 KB 未満。ほかの形式は必要なときだけ読み込み"
+   "コアの WebAssembly は gzip で 152 KB 未満。ほかの形式は必要なときだけ読み込み",
+   "textBlocks() で本の全文テキストを取り出せます（検索や言語モデル向け）",
+   "Vite や webpack 5 でのバンドルに対応"
   ],
   "formats_title": "対応形式",
   "limits_title": "できないこと",
@@ -113,7 +118,8 @@
     "MIT と Apache-2.0 のどちらかを選べます。"
    ]
   ],
-  "keywords": "EPUB ビューア, 電子書籍リーダー, 縦書き, ルビ, 青空文庫, 漫画ビューア, PDF ビューア"
+  "keywords": "EPUB ビューア, 電子書籍リーダー, 縦書き, ルビ, 青空文庫, 漫画ビューア, PDF ビューア",
+  "guides_title": "ガイド"
  },
  {
   "path": "zh-hans.html",
@@ -135,7 +141,9 @@
    "按章节标题切分中文 TXT 小说（第…回、第…章、卷…）",
    "搜索、书签、高亮、笔记、朗读、主题、OPDS 目录",
    "不依赖框架，附带 TypeScript 类型",
-   "核心 WebAssembly 模块 gzip 后小于 152 KB，其他格式按需加载"
+   "核心 WebAssembly 模块 gzip 后小于 152 KB，其他格式按需加载",
+   "用 textBlocks() 提取全书文本（用于搜索或语言模型）",
+   "支持用 Vite 或 webpack 5 打包"
   ],
   "formats_title": "支持的格式",
   "limits_title": "不支持的内容",
@@ -163,7 +171,8 @@
     "MIT 或 Apache-2.0，任选其一。"
    ]
   ],
-  "keywords": "EPUB 阅读器, 竖排, 注音, 电子书, 漫画阅读器, PDF 阅读器"
+  "keywords": "EPUB 阅读器, 竖排, 注音, 电子书, 漫画阅读器, PDF 阅读器",
+  "guides_title": "指南（英文）"
  },
  {
   "path": "zh-hant.html",
@@ -185,7 +194,9 @@
    "依章節標題分割中文 TXT 小說",
    "搜尋、書籤、螢光標示、筆記、朗讀、主題、OPDS 目錄",
    "不依賴框架，附 TypeScript 型別",
-   "核心 WebAssembly 模組 gzip 後小於 152 KB，其他格式按需載入"
+   "核心 WebAssembly 模組 gzip 後小於 152 KB，其他格式按需載入",
+   "用 textBlocks() 擷取全書文字（供搜尋或語言模型使用）",
+   "支援以 Vite 或 webpack 5 打包"
   ],
   "formats_title": "支援格式",
   "limits_title": "不支援的項目",
@@ -213,7 +224,8 @@
     "MIT 或 Apache-2.0，任選其一。"
    ]
   ],
-  "keywords": "EPUB 閱讀器, 直排, 注音, 電子書, 漫畫閱讀器, PDF 閱讀器"
+  "keywords": "EPUB 閱讀器, 直排, 注音, 電子書, 漫畫閱讀器, PDF 閱讀器",
+  "guides_title": "指南（英文）"
  },
  {
   "path": "ko.html",
@@ -234,7 +246,9 @@
    "EUC-KR, Shift_JIS, GB18030, Big5 등 인코딩",
    "검색, 책갈피, 하이라이트, 메모, 읽어주기, 테마, OPDS 카탈로그",
    "프레임워크 불필요, TypeScript 타입 포함",
-   "핵심 WebAssembly 모듈은 gzip 152 KB 미만, 다른 형식은 필요할 때만 로드"
+   "핵심 WebAssembly 모듈은 gzip 152 KB 미만, 다른 형식은 필요할 때만 로드",
+   "textBlocks()로 책 전체 텍스트를 추출(검색이나 언어 모델용)",
+   "Vite·webpack 5 번들 지원"
   ],
   "formats_title": "지원 형식",
   "limits_title": "지원하지 않는 것",
@@ -258,6 +272,7 @@
     "MIT 또는 Apache-2.0 중에서 선택합니다."
    ]
   ],
-  "keywords": "EPUB 뷰어, 전자책 리더, 세로쓰기, 루비, 만화 뷰어, PDF 뷰어"
+  "keywords": "EPUB 뷰어, 전자책 리더, 세로쓰기, 루비, 만화 뷰어, PDF 뷰어",
+  "guides_title": "가이드(영어)"
  }
 ]

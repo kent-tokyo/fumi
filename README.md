@@ -56,6 +56,14 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 Attributes, the JavaScript API, events, PDF fonts and styling are documented
 in the [`fumi-reader` README](packages/fumi-reader/README.md).
 
+## Guides
+
+- [Add an EPUB or PDF viewer to a web app (HTML, Vite, React, Vue)](docs/guides/embed.en.md)
+- [Show vertical Japanese text with ruby (EPUB and Aozora Bunko)](docs/guides/japanese.en.md)
+- [A web viewer for CBZ and manga (CBR, CB7 too)](docs/guides/comics.en.md)
+- [Extract text from EPUB, PDF and other books in the browser](docs/guides/extract-text.en.md)
+- [Choosing a browser e-book library: fumi, Epub.js, foliate-js, PDF.js](docs/guides/choose.en.md)
+
 ## What fumi does not do
 
 - It does not open DRM-protected books (including Adobe DRM, LCP and Kindle DRM).
