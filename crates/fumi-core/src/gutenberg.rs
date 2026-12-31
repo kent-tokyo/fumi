@@ -106,3 +106,51 @@ pub fn header_fields(header: &str) -> (String, String, String) {
     }
     (title, author, lang)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn languages_and_long_fields() {
+        for (name, code) in [
+            ("english", "en"),
+            ("chinese", "zh"),
+            ("japanese", "ja"),
+            ("korean", "ko"),
+            ("french", "fr"),
+            ("german", "de"),
+            ("spanish", "es"),
+            ("italian", "it"),
+            ("portuguese", "pt"),
+            ("dutch", "nl"),
+            ("russian", "ru"),
+            ("latin", "la"),
+            ("finnish", "fi"),
+            ("swedish", "sv"),
+            ("danish", "da"),
+            ("norwegian", "no"),
+            ("greek", "el"),
+            ("polish", "pl"),
+            ("hungarian", "hu"),
+            ("czech", "cs"),
+            ("esperanto", "eo"),
+            ("tagalog", "tl"),
+            ("catalan", "ca"),
+            ("welsh", "cy"),
+            ("hebrew", "he"),
+            ("arabic", "ar"),
+            ("sanskrit", "sa"),
+        ] {
+            assert_eq!(language_code(name), Some(code));
+        }
+        assert_eq!(language_code("Chinese; English"), Some("zh"));
+        assert_eq!(language_code("Klingon"), None);
+        let (title, author, lang) =
+            header_fields("Title: A very\n    long one\nAuthor: B\n    C\nLanguage: Korean\n");
+        assert_eq!(
+            (title.as_str(), author.as_str(), lang.as_str()),
+            ("A very long one", "B C", "ko")
+        );
+    }
+}

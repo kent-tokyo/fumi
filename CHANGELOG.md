@@ -24,6 +24,10 @@ crate is at `0.0.1` in the repository.
   budget for the PDF module is now 1.6 MB gzipped (it is about 1.59 MB, up
   from 1.27 MB, mostly for a new CJK table). It is still loaded only when a PDF is opened.
 
+### Fixed
+
+- DOCX: a content control after a list no longer moves ahead of the list.
+
 ## [fumi-reader 0.1.12] - 2026-12-29
 
 ### Fixed

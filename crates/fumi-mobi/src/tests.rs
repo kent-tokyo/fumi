@@ -343,3 +343,188 @@ fn contents_depth_is_limited() {
     assert!(depth <= 34, "{depth}");
     assert_eq!(count, 10_000);
 }
+
+/// A HUFF record with 8-bit codes (byte `0xFF - n` is dictionary entry `n`)
+/// and a CDIC record holding `entries` (bytes, already expanded).
+fn huffman(entries: &[(&[u8], bool)]) -> (Vec<u8>, Vec<u8>) {
+    let mut huff = b"HUFF\0\0\0\x18".to_vec();
+    huff.extend_from_slice(&16u32.to_be_bytes());
+    huff.extend_from_slice(&(16 + 1024u32).to_be_bytes());
+    for i in 0..256u32 {
+        // Byte 0xFD goes through the longer-code search: 7 bits, not final.
+        let v: u32 = if i == 0xFD { 7 } else { (255 << 8) | 0x80 | 8 };
+        huff.extend_from_slice(&v.to_be_bytes());
+    }
+    for len in 1..=32u32 {
+        let (lo, hi): (u32, u32) = match len {
+            7 => (0x7Fu32, 0),
+            8 => (0, 255),
+            _ => (0, 0),
+        };
+        huff.extend_from_slice(&lo.to_be_bytes());
+        huff.extend_from_slice(&hi.to_be_bytes());
+    }
+    let mut cdic = b"CDIC\0\0\0\x10".to_vec();
+    cdic.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+    cdic.extend_from_slice(&8u32.to_be_bytes());
+    let mut at = 2 * entries.len();
+    for (e, _) in entries {
+        cdic.extend_from_slice(&(at as u16).to_be_bytes());
+        at += 2 + e.len();
+    }
+    for (e, done) in entries {
+        let flag = if *done { 0x8000 } else { 0 };
+        cdic.extend_from_slice(&(e.len() as u16 | flag).to_be_bytes());
+        cdic.extend_from_slice(e);
+    }
+    (huff, cdic)
+}
+
+#[test]
+fn huffman_dictionary() {
+    let (h, c) = huffman(&[
+        (b"ab", true),
+        (&[0xFF, 0xFF], false),
+        (&[0xFD], false),
+        (b"z", true),
+    ]);
+    let mut huff = text::Huff::new(&h, &[&c]).unwrap();
+    let mut out = Vec::new();
+    // Entry 1 expands to entry 0 twice; the second use is cached.
+    huff.unpack(&[0xFE, 0xFE, 0xFC], &mut out, 0).unwrap();
+    assert_eq!(out, b"ababababz");
+    // Entry 2 refers to itself, entry 255 does not exist.
+    assert_eq!(
+        huff.unpack(&[0xFD], &mut out, 0),
+        Err(Error::Malformed("HUFF loop"))
+    );
+    assert_eq!(
+        huff.unpack(&[0x00], &mut out, 0),
+        Err(Error::Malformed("HUFF code out of range"))
+    );
+    assert_eq!(
+        huff.unpack(&[0xFF], &mut out, 33),
+        Err(Error::Malformed("HUFF recursion"))
+    );
+}
+
+#[test]
+fn damaged_huffman_records() {
+    let (h, c) = huffman(&[(b"ab", true)]);
+    let new = |h: &[u8], c: &[u8]| text::Huff::new(h, &[c]).err();
+    assert_eq!(new(b"nope", &c), Some(Error::Malformed("bad HUFF record")));
+    assert_eq!(
+        new(&h[..20], &c),
+        Some(Error::Malformed("truncated HUFF record"))
+    );
+    let mut zero = h.clone();
+    put32(&mut zero, 16, 0);
+    assert_eq!(
+        new(&zero, &c),
+        Some(Error::Malformed("bad HUFF code length"))
+    );
+    assert_eq!(new(&h, b"nope"), Some(Error::Malformed("bad CDIC record")));
+    assert_eq!(new(&h, &c[..17]), Some(Error::Malformed("CDIC")));
+    assert_eq!(new(&h, &c[..c.len() - 1]), Some(Error::Malformed("CDIC")));
+}
+
+#[test]
+fn huffman_book() {
+    let (huff, cdic) = huffman(&[(b"<body>", true), (b"hello", true), (b"</body>", true)]);
+    let mut h = header(18, 1, 6, NULL, &[], [NULL, 0, NULL, NULL, NULL, 0]);
+    h[0..2].copy_from_slice(&17480u16.to_be_bytes());
+    put32(&mut h, 0x70, 2);
+    put32(&mut h, 0x74, 2);
+    // Byte 0xFD (entry 2) takes the longer-code path.
+    let recs = [h.clone(), vec![0xFF, 0xFE, 0xFD], huff, cdic];
+    let epub = to_epub(&palmdb(b"BOOKMOBI", &recs)).unwrap();
+    let book = fumi_epub::Epub::open(epub).unwrap();
+    let p = String::from_utf8(book.read_spine(0).unwrap().into_owned()).unwrap();
+    assert!(p.contains("hello"), "{p}");
+
+    put32(&mut h, 0x70, 9);
+    let file = palmdb(b"BOOKMOBI", &[h.clone(), Vec::new()]);
+    assert_eq!(to_epub(&file), Err(Error::Malformed("no HUFF record")));
+    h[0..2].copy_from_slice(&3u16.to_be_bytes());
+    let file = palmdb(b"BOOKMOBI", &[h, Vec::new()]);
+    assert_eq!(to_epub(&file), Err(Error::UnsupportedCompression(3)));
+}
+
+#[test]
+fn image_and_font_records() {
+    let font = |flags: u32, key: &[u8], body: &[u8]| {
+        let mut r = vec![0u8; 24];
+        r[..4].copy_from_slice(b"FONT");
+        put32(&mut r, 8, flags);
+        put32(&mut r, 12, 24 + key.len() as u32);
+        put32(&mut r, 16, key.len() as u32);
+        put32(&mut r, 20, 24);
+        r.extend_from_slice(key);
+        let xored = body.iter().enumerate().map(|(i, b)| {
+            if key.is_empty() {
+                *b
+            } else {
+                b ^ key[i % key.len()]
+            }
+        });
+        r.extend(xored);
+        r
+    };
+    let zipped = miniz_oxide::deflate::compress_to_vec_zlib(b"wOFFdata", 6);
+    let recs = [
+        b"GIF89a".to_vec(),
+        b"BM0123456789abcdef".to_vec(),
+        b"\xFF\xD8\xFF\xE0".to_vec(),
+        font(2, b"key", b"OTTOdata"),
+        font(1, b"", &zipped),
+        font(0, b"", b"\0\x01\0\0data"),
+        font(1, b"", b"not zlib"),
+        b"other".to_vec(),
+    ];
+    let recs: Vec<&[u8]> = recs.iter().map(Vec::as_slice).collect();
+    let res = resources(&recs, 0, recs.len());
+    let names: Vec<&str> = res.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "res-00001.gif",
+            "res-00002.bmp",
+            "res-00003.jpg",
+            "res-00004.otf",
+            "res-00005.woff",
+            "res-00006.ttf",
+        ]
+    );
+    assert_eq!(res[3].data, b"OTTOdata");
+    assert_eq!(res[4].data, b"wOFFdata");
+}
+
+#[test]
+fn print_replica_pdf() {
+    let pdf = b"%PDF-1.7 body %%EOF";
+    let mut text = b"%MOP table ".to_vec();
+    text.extend_from_slice(pdf);
+    text.extend_from_slice(b" tail");
+    let h = header(text.len(), 1, 6, NULL, &[], [NULL, 0, NULL, NULL, NULL, 0]);
+    let file = palmdb(b"BOOKMOBI", &[h.clone(), text]);
+    assert_eq!(print_replica(&file).unwrap(), pdf);
+    let file = palmdb(b"BOOKMOBI", &[h, b"<body>".to_vec()]);
+    assert!(print_replica(&file).is_none());
+}
+
+#[test]
+fn errors_and_text_helpers() {
+    for (e, s) in [
+        (Error::NotMobi, "not a MOBI / AZW3 book"),
+        (Error::Encrypted, "the book is protected by DRM"),
+        (
+            Error::UnsupportedCompression(7),
+            "unsupported text compression 7",
+        ),
+        (Error::Malformed("x"), "malformed MOBI: x"),
+    ] {
+        assert_eq!(e.to_string(), s);
+    }
+    assert_eq!(decode(b"\x93q\x94\xe9", false), "“q”é");
+    assert_eq!(palmdoc_decompress(b"abc"), b"abc");
+}
