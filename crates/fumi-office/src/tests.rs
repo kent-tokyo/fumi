@@ -337,3 +337,73 @@ fn damaged_compound_files_do_not_panic() {
         }
     }
 }
+
+#[test]
+fn rtf_symbols_and_formats() {
+    let rtf = br#"{\rtf1\ansi{\fonttbl{\f0 A;}{\f1\cpg932 B;}}
+\qc a\tab b\emdash c\endash d\lquote e\rquote f\ldblquote g\rdblquote h\bullet i\emspace j\enspace k\par
+\pard \ul u\ulnone n\strike s\strike0 \super p\nosupersub \sub q\plain r\par
+x\~y\-z\_w\\ \{ \}\
+\uc2 \u12354 \'82\'a0 end \uc1\u-3840 ? z{\*\unknown hidden}{\f1 \'82\'a0}\par}"#;
+    let decode = |label: &str, _: &[u8]| {
+        assert_eq!(label, "shift_jis");
+        "あ".to_owned()
+    };
+    let (text, _) = body(rtf_to_epub(rtf, &decode));
+    for want in [
+        "class=\"center\"",
+        "a\u{2003}b—c–d‘e’f“g”h•i\u{2003}j\u{2002}k",
+        "<u>u</u>n<s>s</s><sup>p</sup><sub>q</sub>r",
+        "x\u{a0}y\u{ad}z\u{2011}w\\ { }",
+        "あ end",
+        "\u{f100} z",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    assert!(!text.contains("hidden"));
+}
+
+#[test]
+fn docx_formats_notes_and_lists() {
+    let body_xml = r#"
+<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>Chapter</w:t></w:r></w:p>
+<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>under</w:t></w:r><w:r><w:rPr><w:dstrike/></w:rPr><w:t>gone</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>up</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>down</w:t></w:r></w:p>
+<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:tab/><w:t>a</w:t><w:noBreakHyphen/><w:softHyphen/><w:sym w:char="F041"/><w:sym w:char="3042"/></w:r></w:p>
+<w:p><w:hyperlink><w:r><w:t>nolink</w:t></w:r></w:hyperlink><w:ins><w:r><w:t> inserted</w:t></w:r></w:ins><w:oMath><w:r><w:t>x</w:t></w:r></w:oMath><w:ruby><w:rt><w:r><w:t>じ</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>字</w:t></w:r></w:rubyBase></w:ruby><w:r><w:endnoteReference w:id="2"/></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>deep</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>top</w:t></w:r></w:p>
+<w:sdt><w:sdtContent><w:p><w:r><w:t>in control</w:t></w:r></w:p></w:sdtContent></w:sdt>
+<w:tbl><w:tr><w:tc><w:p><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>cell item</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>next page</w:t></w:r></w:p>
+<w:sectPr/>"#;
+    let numbering = format!(
+        r#"<w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>"#
+    );
+    let endnotes = format!(
+        r#"<w:endnotes {W}><w:endnote w:id="2"><w:p><w:r><w:t>End note.</w:t></w:r></w:p></w:endnote></w:endnotes>"#
+    );
+    let bytes = docx(
+        body_xml,
+        STYLES,
+        &[
+            ("word/numbering.xml", numbering.as_bytes()),
+            ("word/endnotes.xml", endnotes.as_bytes()),
+        ],
+    );
+    let (text, _) = body(docx_to_epub(&bytes).unwrap());
+    for want in [
+        "Chapter</h1>",
+        "<p class=\"center\"><u>under</u><s>gone</s><sup>up</sup><sub>down</sub></p>",
+        "<p class=\"right\">\u{2003}a\u{2011}\u{ad}Aあ</p>",
+        "nolink insertedx<ruby>字<rt>じ</rt></ruby><sup>",
+        "End note.",
+        "<ol><ul><li>deep</li></ul><li>top</li></ol>",
+        "<p>in control</p>",
+        "<td><ol><li>cell item</li></ol></td>",
+        "next page",
+    ] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    let at = |needle: &str| text.find(needle).unwrap();
+    assert!(at("<li>top</li></ol>") < at("in control"), "{text}");
+}

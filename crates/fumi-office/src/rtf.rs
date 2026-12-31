@@ -757,3 +757,64 @@ pub fn rtf_to_epub(bytes: &[u8], decode: &dyn Fn(&str, &[u8]) -> String) -> Vec<
     }
     b.finish().to_epub()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_pages_and_languages() {
+        for (charset, label) in [
+            (128, "shift_jis"),
+            (129, "euc-kr"),
+            (134, "gbk"),
+            (136, "big5"),
+            (161, "windows-1253"),
+            (162, "windows-1254"),
+            (177, "windows-1255"),
+            (178, "windows-1256"),
+            (186, "windows-1257"),
+            (204, "windows-1251"),
+            (222, "windows-874"),
+            (238, "windows-1250"),
+        ] {
+            assert_eq!(codepage_label(charset_codepage(charset).unwrap()), label);
+        }
+        assert_eq!(charset_codepage(1), None);
+        for (cp, label) in [
+            (1258, "windows-1258"),
+            (10000, "macintosh"),
+            (65001, "utf-8"),
+            (437, "windows-1252"),
+        ] {
+            assert_eq!(codepage_label(cp), label);
+        }
+        for (lcid, tag) in [
+            (1033, "en-US"),
+            (2057, "en-GB"),
+            (3081, "en-AU"),
+            (4105, "en-CA"),
+            (2052, "zh-CN"),
+            (1028, "zh-TW"),
+            (3076, "zh-HK"),
+            (4100, "zh-SG"),
+            (1041, "ja"),
+            (1042, "ko"),
+            (1036, "fr"),
+            (1031, "de"),
+            (1034, "es"),
+            (1040, "it"),
+            (2070, "pt-PT"),
+            (1046, "pt-BR"),
+            (1043, "nl"),
+            (1049, "ru"),
+            (1045, "pl"),
+            (1053, "sv"),
+            (1035, "fi"),
+            (1032, "el"),
+            (0, ""),
+        ] {
+            assert_eq!(lcid_tag(lcid), tag);
+        }
+    }
+}

@@ -382,6 +382,11 @@ impl Ctx<'_> {
                     }
                 }
                 "sdt" | "sdtContent" | "customXml" | "ins" => {
+                    // The nested call writes its own blocks, so write ours first.
+                    if top && !html.is_empty() {
+                        close_lists(list, &mut html);
+                        b.block(&std::mem::take(&mut html));
+                    }
                     if let Some(content) = e.child("sdtContent") {
                         html.push_str(&self.blocks(b, content, list, top));
                     } else {
