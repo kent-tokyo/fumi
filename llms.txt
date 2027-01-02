@@ -5,7 +5,7 @@
 Use it when a web page needs to display a book file without server-side conversion, especially Japanese, Chinese or Korean books. It does not open DRM-protected books, and it must be imported on the client (it defines a custom element).
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>
 ```
 
@@ -14,7 +14,7 @@ Install: `npm install fumi-reader`. The element needs an explicit height.
 ## Docs
 
 - [API: attributes, methods, events, PDF fonts, styling](https://raw.githubusercontent.com/kent-tokyo/fumi/main/packages/fumi-reader/README.md)
-- [TypeScript types](https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.d.ts)
+- [TypeScript types](https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.d.ts)
 - [Overview and workspace](https://raw.githubusercontent.com/kent-tokyo/fumi/main/README.md)
 - [Changelog](https://raw.githubusercontent.com/kent-tokyo/fumi/main/CHANGELOG.md)
 - [W3C EPUB test results](https://raw.githubusercontent.com/kent-tokyo/fumi/main/packages/fumi-reader/test/w3c/RESULTS.md)

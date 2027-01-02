@@ -6,7 +6,7 @@
 ## HTML だけで使う（CDN）
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>
 ```
 

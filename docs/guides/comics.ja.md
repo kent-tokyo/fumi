@@ -1,7 +1,7 @@
 # CBZ・漫画の Web ビューア（CBR、CB7 も対応）
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.js"></script>
 <fumi-reader src="/comics/vol1.cbz" controls direction="rtl" style="height: 80vh"></fumi-reader>
 ```
 
