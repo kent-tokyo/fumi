@@ -820,9 +820,9 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.33.4"
+version = "1.37.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21476156f830dce3a7d23b0b2208d7cdc8a59ee8ccbf9ad485e8668eee471dfe"
+checksum = "a0479fb855d32c7fce89610da4a6371ff6847e36d6d69f02aefb04306668298e"
 dependencies = [
  "aes",
  "encoding_rs",
@@ -835,6 +835,7 @@ dependencies = [
  "rayon",
  "skrifa",
  "tiny-skia",
+ "unicode-normalization",
 ]
 
 [[package]]
