@@ -9,7 +9,7 @@ fumi（npm 包名 fumi-reader）是开源的 Web 组件，供开发者在自己�
 ## 快速开始
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/sample.epub" controls style="height: 80vh"></fumi-reader>
 ```
 

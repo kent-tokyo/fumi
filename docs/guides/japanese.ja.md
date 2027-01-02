@@ -4,7 +4,7 @@ fumi は本が指定する組み方向とページ方向に従うので、縦書
 表示できます。ルビ、縦中横、傍点に対応しています。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.12/dist/fumi-reader.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/fumi-reader@0.1.13/dist/fumi-reader.js"></script>
 <fumi-reader src="/books/neko.zip" controls ui-lang="ja" style="height: 80vh"></fumi-reader>
 ```
 

@@ -10,6 +10,8 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+## [fumi-reader 0.1.13] - 2027-01-02
+
 ### Added
 
 - Guides (embedding, Japanese vertical text, comics, text extraction, choosing a
