@@ -46,8 +46,6 @@ import { safeBlob, sanitizeDocument, emptyNoscripts, addPolicy, serializeHtml } 
 import { isNoteref, noteOf, sanitizeNote } from "./footnotes.js";
 import { ReadAloud } from "./read-aloud.js";
 import { Strip } from "./strip.js";
-import { epubCss } from "./epub-css.js";
-import { parsePanelData } from "./panel-data.js";
 import { textBlocks } from "./text-blocks.js";
 
 export { glyphAt, spanRects, spanText, wordAt };
@@ -71,7 +69,7 @@ let warmed = false;
 function warmWorker() {
   if (warmed) return;
   warmed = true;
-  for (const file of ["./decode.js", "./range.js", "./wasm/fumi_wasm.js", "./wasm/fumi_wasm_bg.wasm"]) {
+  for (const file of ["./range.js", "./wasm/fumi_wasm.js", "./wasm/fumi_wasm_bg.wasm"]) {
     // Read to the end, so that the response is kept.
     fetch(new URL(file, import.meta.url))
       .then((res) => res.arrayBuffer())
@@ -239,6 +237,8 @@ const CSP_LOCAL = "default-src blob: data:; style-src blob: data: 'unsafe-inline
 /** Links in a section, SVG `xlink:href` ones included. */
 const LINKS = "a[*|href], area[href]";
 const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i;
+/** Declarations that the worker gives a standard form. */
+const EPUB_CSS = /-(?:epub|webkit)-/i;
 const CSS_URL = /url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s'"()]+))\s*\)|@import\s+(['"])([^'"\n]+)\4/g;
 
 export class FumiReader extends HTMLElement {
@@ -305,6 +305,8 @@ export class FumiReader extends HTMLElement {
   #userPanelData = /** @type {unknown} */ (null);
   /** Author-defined panels per page, validated, or null to detect them. */
   #authorPanels = /** @type {Map<number, {x: number, y: number, w: number, h: number}[]> | null} */ (null);
+  /** Settled once `#authorPanels` is up to date. */
+  #panelsRead = Promise.resolve();
   /** Active pointers on the spread, for drag and pinch. @type {Map<number, { x: number, y: number }>} */
   #pointers = new Map();
   #gesture = { zoom: 1, dist: 0, moved: false };
@@ -1557,10 +1559,10 @@ export class FumiReader extends HTMLElement {
       if (el.hasAttributeNS(XLINK_NS, "href")) rewrite(el, "href", XLINK_NS);
       else rewrite(el, "href");
     }
-    for (const el of doc.querySelectorAll("[style]")) {
-      const css = el.getAttribute("style") || "";
-      const fixed = epubCss(css);
-      if (fixed !== css) el.setAttribute("style", fixed);
+    const styled = [...doc.querySelectorAll("[style]")].filter((el) => EPUB_CSS.test(el.getAttribute("style") || ""));
+    if (styled.length) {
+      const css = styled.map((el) => el.getAttribute("style") || "");
+      jobs.push(this.#call("css", { css }).then((/** @type {string[]} */ fixed) => styled.forEach((el, i) => el.setAttribute("style", fixed[i]))));
     }
     for (const el of doc.getElementsByTagName("style")) {
       const css = el.textContent || "";
@@ -1619,7 +1621,7 @@ export class FumiReader extends HTMLElement {
 
   /** @param {string} css @param {string} base */
   async #rewriteCss(css, base) {
-    css = epubCss(css);
+    if (EPUB_CSS.test(css)) [css] = await this.#call("css", { css: [css] });
     /** @type {Map<string, string>} */
     const found = new Map();
     for (const m of css.matchAll(CSS_URL)) {
@@ -2190,7 +2192,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   /**
    * Author-defined panels for panel view: fumi's panel metadata, as an
    * object or JSON text (`{ "fumiPanels": 1, "pages": [{ "page": 0,
-   * "panels": [{ "x", "y", "w", "h" }…] }…] }`, see panel-data.js), or null.
+   * "panels": [{ "x", "y", "w", "h" }…] }…] }`, see `panel_data.rs` in fumi-core), or null.
    * Listed panels are visited in their order instead of the detected ones;
    * pages without valid entries keep detection. Setting it overrides the
    * book's own `fumi-panels.json` until another book is opened; null goes
@@ -2214,13 +2216,34 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
   }
 
   #applyPanelData() {
-    const paths = (this.#book?.sections ?? []).map((/** @type {{ path: string }} */ s) => s.path);
-    // Data the page set that is unusable gives way to the book's own.
-    const user = this.#userPanelData == null ? null : parsePanelData(this.#userPanelData, paths);
-    this.#authorPanels = user ?? (this.#bookPanelData == null ? null : parsePanelData(this.#bookPanelData, paths));
+    this.#authorPanels = null;
     this.#panels = new Map();
     if (this.#panel >= 0) this.#setZoom(1);
     this.#panel = -1;
+    this.#panelsRead = this.#readPanelData();
+  }
+
+  async #readPanelData() {
+    const book = this.#book;
+    const user = this.#userPanelData;
+    const own = this.#bookPanelData;
+    if (!book || (user == null && own == null)) return;
+    const paths = book.sections.map((/** @type {{ path: string }} */ s) => s.path);
+    // Data the page set that is unusable gives way to the book's own.
+    for (const data of [user, own]) {
+      if (data == null) continue;
+      let found = null;
+      try {
+        found = await this.#rpc.call("panelData", { json: typeof data === "string" ? data : JSON.stringify(data), paths });
+      } catch {
+        // No JSON, or the book was closed.
+      }
+      if (book !== this.#book || user !== this.#userPanelData || own !== this.#bookPanelData) return;
+      if (found) {
+        this.#authorPanels = found;
+        return;
+      }
+    }
   }
 
   /** Whether panel view applies to the book shown (image pages, not a strip). */
@@ -2236,6 +2259,7 @@ img, svg, video { max-width: ${W}px; max-height: ${H}px; object-fit: contain; }\
    * @param {number} index
    */
   async panels(index) {
+    await this.#panelsRead;
     const authored = this.#authorPanels?.get(index);
     if (authored) return authored.map((r) => ({ ...r }));
     const known = this.#panels.get(index);

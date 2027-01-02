@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod chapters;
+mod css;
 mod nav;
 mod obfuscation;
 mod opf;
@@ -27,6 +28,7 @@ use std::fmt;
 use fumi_core::PageProgression;
 use fumi_core::zip::{ZipArchive, ZipError};
 
+pub use css::standardize_css;
 pub use obfuscation::Algorithm as Obfuscation;
 pub use path::resolve;
 

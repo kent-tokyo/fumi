@@ -2,7 +2,7 @@
 
 [English](README.md) · 日本語 · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · [한국어](README.ko.md)
 
-fumi（npm パッケージ名は fumi-reader）は、自分のサイトに本を表示したい開発者向けのオープンソース Web コンポーネントです。HTML タグ 1 つで EPUB、PDF、コミックなどを開けます。解析は Rust を WebAssembly にしてブラウザ内で行うため、サーバー側の変換は不要です。
+fumi（npm パッケージ名は fumi-reader）は、自分のサイトに本を表示したい開発者向けのオープンソース Web コンポーネントです。HTML タグ 1 つで EPUB、PDF、コミックなどを開けます。解析は pure Rust のコードを WebAssembly にしてブラウザ内で行うため、サーバー側の変換は不要です。
 
 [動くデモ](https://kent-tokyo.github.io/fumi/demo.html) · [API ドキュメント（英語）](packages/fumi-reader/README.md) · [npm](https://www.npmjs.com/package/fumi-reader) · [Web](https://kent-tokyo.github.io/fumi/ja.html)
 
@@ -26,7 +26,8 @@ npm install fumi-reader
 - 青空文庫のテキストと ZIP
 - 検索、しおり、ハイライト、メモ、読み上げ、テーマ、OPDS カタログ
 - フレームワーク不要、TypeScript の型定義つき
-- コアの WebAssembly は gzip で 152 KB 未満。ほかの形式は必要なときだけ読み込み
+- pure Rust：解析・変換・描画の処理は、依存ライブラリまで含めてすべて Rust。C / C++ は使っていません
+- コアの WebAssembly は gzip で 172 KB 未満。ほかの形式は必要なときだけ読み込み
 - textBlocks() で本の全文テキストを取り出せます（検索や言語モデル向け）
 - Vite や webpack 5 でのバンドルに対応
 

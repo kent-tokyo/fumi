@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md) · 한국어
 
-fumi(npm 패키지 fumi-reader)는 자신의 사이트에 책을 보여 주려는 개발자를 위한 오픈소스 웹 컴포넌트입니다. HTML 태그 하나로 EPUB, PDF, 만화 압축 파일 등을 엽니다. Rust를 WebAssembly로 컴파일해 브라우저에서 해석하므로 서버 변환이 필요 없습니다.
+fumi(npm 패키지 fumi-reader)는 자신의 사이트에 책을 보여 주려는 개발자를 위한 오픈소스 웹 컴포넌트입니다. HTML 태그 하나로 EPUB, PDF, 만화 압축 파일 등을 엽니다. 순수 Rust를 WebAssembly로 컴파일해 브라우저에서 해석하므로 서버 변환이 필요 없습니다.
 
 [데모](https://kent-tokyo.github.io/fumi/demo.html) · [API 문서(영어)](packages/fumi-reader/README.md) · [npm](https://www.npmjs.com/package/fumi-reader) · [Web](https://kent-tokyo.github.io/fumi/ko.html)
 
@@ -25,7 +25,8 @@ npm install fumi-reader
 - EUC-KR, Shift_JIS, GB18030, Big5 등 인코딩
 - 검색, 책갈피, 하이라이트, 메모, 읽어주기, 테마, OPDS 카탈로그
 - 프레임워크 불필요, TypeScript 타입 포함
-- 핵심 WebAssembly 모듈은 gzip 152 KB 미만, 다른 형식은 필요할 때만 로드
+- 순수 Rust: 해석, 변환, 렌더링을 의존 라이브러리까지 모두 Rust로 작성했으며 C / C++를 쓰지 않습니다
+- 핵심 WebAssembly 모듈은 gzip 172 KB 미만, 다른 형식은 필요할 때만 로드
 - textBlocks()로 책 전체 텍스트를 추출(검색이나 언어 모델용)
 - Vite·webpack 5 번들 지원
 

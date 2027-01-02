@@ -2,8 +2,9 @@
 
 `<fumi-reader>`: a fast, embeddable e-book reader web component with
 first-class CJK typography (vertical writing, ruby, right-to-left books).
-Parsing runs in Rust compiled to WebAssembly, in a worker. Source, the Rust
-crates and the changelog: [github.com/kent-tokyo/fumi](https://github.com/kent-tokyo/fumi).
+Parsing runs in pure Rust (no C or C++, dependencies included) compiled to
+WebAssembly, in a worker. Source, the Rust crates and the changelog:
+[github.com/kent-tokyo/fumi](https://github.com/kent-tokyo/fumi).
 
 [Live demo](https://kent-tokyo.github.io/fumi/demo.html) · [日本語](https://kent-tokyo.github.io/fumi/ja.html) ·
 [简体中文](https://kent-tokyo.github.io/fumi/zh-hans.html) · [繁體中文](https://kent-tokyo.github.io/fumi/zh-hant.html) ·

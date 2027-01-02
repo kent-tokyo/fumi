@@ -16,7 +16,7 @@ categories.workspace = true
 default = ["sjis"]
 # Shift_JIS decoding with encoding_rs. Disable on the web and use the
 # browser's TextDecoder instead to keep the WASM module small.
-sjis = ["dep:encoding_rs"]
+sjis = ["dep:encoding_rs", "fumi-core/encoding"]
 
 [lints]
 workspace = true

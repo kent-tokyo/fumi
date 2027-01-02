@@ -16,11 +16,13 @@
 //! and side lines (傍点・傍線 and their variants), headings (大・中・小見出し),
 //! 縦中横, bold/italic, indentation (字下げ, including ranges and hanging
 //! indents), bottom alignment (地付き・地からN字上げ), page breaks, inserted
-//! images (挿絵) and Unicode-coded gaiji (`※［＃「…」、U+5D5C、…］`).
+//! images (挿絵) and Unicode-coded gaiji (`※［＃「…」、U+5D5C、…］`); gaiji by
+//! their JIS X 0213 position and accented letters with [`gaiji::replace_notes`].
 //! Unknown annotations are dropped and reported in [`AozoraBook::warnings`].
 
 #![forbid(unsafe_code)]
 
+pub mod gaiji;
 mod inline;
 mod xhtml;
 
@@ -200,7 +202,8 @@ pub fn decode(bytes: &[u8]) -> Result<Cow<'_, str>, Error> {
 }
 
 /// Reads an Aozora Bunko ZIP distribution: finds the first `.txt` entry,
-/// decodes it and converts it.
+/// decodes it and converts it. With the `sjis` feature, notes on characters
+/// become the characters ([`gaiji::replace_notes`]).
 pub fn parse_zip(data: &[u8]) -> Result<AozoraBook, Error> {
     let archive = ZipArchive::new(data)?;
     let entry = archive
@@ -210,6 +213,11 @@ pub fn parse_zip(data: &[u8]) -> Result<AozoraBook, Error> {
         .ok_or(Error::NoText)?;
     let bytes = archive.read_entry(entry)?;
     let text = decode(&bytes)?;
+    #[cfg(feature = "sjis")]
+    if gaiji::has_notes(&text) {
+        let text = gaiji::replace_notes(&text, &fumi_core::charset::decode_label);
+        return Ok(parse_text(&text));
+    }
     Ok(parse_text(&text))
 }
 

@@ -18,12 +18,17 @@ workspace = true
 [features]
 # The element tree used by the FB2 and Office converters.
 xml-tree = ["dep:quick-xml"]
+# Decoding legacy encodings with encoding_rs. Not for the web, where the
+# browser's TextDecoder keeps the WASM modules small.
+encoding = ["dep:encoding_rs"]
 
 [dependencies]
+encoding_rs = { version = "0.8", optional = true }
 quick-xml = { version = "0.42", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 
 [dev-dependencies]
+fumi-core = { path = ".", features = ["encoding"] }
 criterion = { version = "0.7", default-features = false }
 
 [[bench]]

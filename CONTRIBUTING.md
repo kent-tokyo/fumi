@@ -8,7 +8,7 @@ code. Issues and pull requests are written in English.
 
 - **Speed first.** Parsing, conversion and rendering belong in Rust and run
   off the main thread. Prefer zero-copy and lazy work; keep the WASM modules
-  within their size budgets (checked in CI: 152 KB gzipped for `fumi_wasm`,
+  within their size budgets (checked in CI: 172 KB gzipped for `fumi_wasm`,
   1 MB for `fumi_pdf_wasm`).
 - **Pure Rust.** No crate may compile or link C, C++ or assembly files, not
   even for tests or benchmarks (`scripts/check-pure-rust.sh`, run in CI).

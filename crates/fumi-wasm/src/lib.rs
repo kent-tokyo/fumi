@@ -34,16 +34,123 @@ pub fn sort_natural(names: Vec<String>) -> Vec<String> {
     names
 }
 
-/// Guesses the language of a text (`"ja"`, `"zh-Hans"`, `"zh-Hant"`,
-/// `"ko"`, `"en"`…, or `""`), to tell Japanese text (opened as Aozora Bunko
-/// text) from other plain text.
-#[wasm_bindgen(js_name = textLanguage)]
-pub fn text_language(text: &str) -> String {
-    fumi_text::guess_language(text).into()
+#[wasm_bindgen]
+extern "C" {
+    /// `globalThis.fumiTryDecode(label, bytes)`: decodes text with
+    /// `TextDecoder`; `undefined` for an unknown label. Set by the worker.
+    #[wasm_bindgen(js_namespace = globalThis, js_name = fumiTryDecode)]
+    fn try_decode(label: &str, bytes: &[u8]) -> Option<String>;
+}
+
+/// The text of a file, kept in WASM memory so that opening it as a book
+/// copies it no more than needed.
+#[wasm_bindgen]
+pub struct Text(String);
+
+#[wasm_bindgen]
+impl Text {
+    /// Decodes a file: by its byte order mark, the encoding it declares, if
+    /// any, or else the one it seems to be in.
+    pub fn decode(bytes: &[u8], declared: Option<String>) -> Text {
+        Text(fumi_core::charset::decode_text_with(
+            bytes,
+            declared.as_deref(),
+            &try_decode,
+        ))
+    }
+
+    /// Whether the text is Japanese, to be opened as Aozora Bunko text.
+    #[wasm_bindgen(getter)]
+    pub fn japanese(&self) -> bool {
+        is_japanese(&self.0)
+    }
+
+    /// Whether it has notes that name characters (see `fumi-gaiji-wasm`).
+    #[wasm_bindgen(getter, js_name = hasNotes)]
+    pub fn has_notes(&self) -> bool {
+        fumi_aozora::gaiji::has_notes(&self.0)
+    }
+
+    /// The text, which is given away.
+    #[wasm_bindgen(js_name = intoString)]
+    pub fn into_string(self) -> String {
+        self.0
+    }
+
+    /// Opens the text as an Aozora Bunko book (see `Book.openAozora`).
+    pub fn open(self, zip: Option<Box<[u8]>>) -> Result<Book, JsError> {
+        Book::open_aozora(&self.0, zip)
+    }
+}
+
+/// The start of `text`, at most `chars` characters.
+fn head(text: &str, chars: usize) -> &str {
+    text.char_indices()
+        .nth(chars)
+        .map_or(text, |(i, _)| &text[..i])
+}
+
+/// Whether text is Japanese: Aozora Bunko annotations, or the language of
+/// its characters. A Project Gutenberg text takes the Aozora path only with
+/// Aozora notation (ruby in 《》); hard-wrapped Japanese without it reads
+/// better as plain text, whose converter joins the lines (and sets Japanese
+/// vertically).
+fn is_japanese(text: &str) -> bool {
+    if text.contains("［＃") {
+        return true;
+    }
+    let start = head(text, 32_768);
+    if fumi_core::gutenberg::split(start).is_some() {
+        return start
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .any(|(k, v)| {
+                k.eq_ignore_ascii_case("language")
+                    && fumi_core::gutenberg::language_code(v) == Some("ja")
+            })
+            && has_kana_ruby(text);
+    }
+    fumi_text::guess_language(head(text, 65_536)) == "ja"
+}
+
+/// Whether the text has ruby: kana in 《》 after a kana or kanji.
+fn has_kana_ruby(text: &str) -> bool {
+    let kana = |c: char| ('\u{3041}'..='\u{30ff}').contains(&c);
+    text.match_indices('《').any(|(i, open)| {
+        let base = text[..i].chars().next_back();
+        let ruby = &text[i + open.len()..];
+        let n = ruby.chars().take(21).take_while(|&c| kana(c)).count();
+        base.is_some_and(|c| kana(c) || ('\u{4e00}'..='\u{9fff}').contains(&c))
+            && (1..=20).contains(&n)
+            && ruby.chars().nth(n) == Some('》')
+    })
+}
+
+/// Style sheets or `style` attributes with the standard form added after each
+/// prefixed EPUB declaration.
+#[wasm_bindgen(js_name = standardizeCss)]
+pub fn standardize_css(css: Vec<String>) -> Vec<String> {
+    css.iter()
+        .map(|c| fumi_epub::standardize_css(c).into_owned())
+        .collect()
+}
+
+/// Author-defined comic panels (`fumi-panels.json`) for the pages at `paths`:
+/// for each page given, its index, the number of its panels and x, y, width
+/// and height of each. `undefined` when the data is unusable as a whole.
+#[wasm_bindgen(js_name = parsePanelData)]
+pub fn parse_panel_data(json: &str, paths: Vec<String>) -> Option<Vec<f64>> {
+    let pages = fumi_core::panel_data::parse(json, &paths)?;
+    let mut out = Vec::new();
+    for (index, panels) in pages {
+        out.extend([index as f64, panels.len() as f64]);
+        out.extend(panels.iter().flatten());
+    }
+    Some(out)
 }
 
 /// Returns the raw bytes of the first `.txt` entry of an Aozora Bunko ZIP,
-/// for decoding with `TextDecoder` (UTF-8 or Shift_JIS) on the JS side.
+/// for `Text.decode`.
 #[wasm_bindgen(js_name = aozoraTextEntry)]
 pub fn aozora_text_entry(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
     let zip = ZipArchive::new(bytes).map_err(js)?;
@@ -786,7 +893,7 @@ mod tests {
         assert_eq!(detect(&pdb), "mobi");
         pdb[60..68].copy_from_slice(b"zTXTGPlm");
         assert_eq!(detect(&pdb), "palmdoc");
-        assert_eq!(text_language("這個們說"), "");
+        assert!(!is_japanese("這個們說"));
         assert_eq!(detect(b"%PDF-1.7\n"), "pdf");
         assert_eq!(detect(b"Rar!\x1a\x07\x01\x00"), "cbr");
         assert_eq!(detect(b"7z\xbc\xaf\x27\x1c\x00\x04"), "cb7");
@@ -797,6 +904,29 @@ mod tests {
         let path = book.resolve(&base, "fig.png");
         assert_eq!(book.resource(&path).unwrap(), b"PNG");
         assert_eq!(book.media_type(&path), "image/png");
+    }
+
+    #[test]
+    fn japanese_texts() {
+        assert!(is_japanese("吾輩は猫である。名前はまだ無い。"));
+        assert!(is_japanese("English［＃改ページ］"));
+        assert!(!is_japanese("It was a dark and stormy night."));
+        let gutenberg = |body: &str| {
+            format!("Language: Japanese\n\n*** START OF THE PROJECT GUTENBERG EBOOK X ***\n{body}")
+        };
+        assert!(is_japanese(&gutenberg("吾輩《わがはい》は猫である。")));
+        assert!(!is_japanese(&gutenberg("吾輩は猫である。《題》")));
+    }
+
+    #[test]
+    fn panel_data_is_flat() {
+        let json = r#"{"fumiPanels":1,"pages":[{"page":1,"panels":[{"x":0,"y":0,"w":1,"h":0.5}]},{"page":0,"panels":[]}]}"#;
+        let pages = vec!["1.png".into(), "2.png".into()];
+        assert_eq!(
+            parse_panel_data(json, pages),
+            Some(vec![1.0, 1.0, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0])
+        );
+        assert_eq!(parse_panel_data("{", vec![]), None);
     }
 
     /// A small vertical Chinese EPUB, for the detection tests.

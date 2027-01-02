@@ -8,7 +8,7 @@
 | [PDF.js](https://github.com/mozilla/pdf.js) | PDF 専用。Web 標準で作られた、Mozilla が支援するビューア。 |
 | [Epub.js](https://github.com/futurepress/epub.js) | JavaScript による EPUB の表示、ページ分割、状態保存。BSD ライセンス。 |
 | [foliate-js](https://github.com/johnfactotum/foliate-js) | 純 JavaScript のモジュール構成：EPUB、MOBI、KF8、FB2、CBZ、実験的な PDF（PDF.js が必要）。README によると API は未安定で、リリースはまだありません。 |
-| [fumi](https://github.com/kent-tokyo/fumi) | 多形式（EPUB、PDF、DjVu、コミック、MOBI、FB2、Office 文書、青空文庫など）を 1 つの Web コンポーネントで扱います。Rust + WebAssembly、CJK 組版。MIT / Apache-2.0。開発初期で API は変わります。 |
+| [fumi](https://github.com/kent-tokyo/fumi) | 多形式（EPUB、PDF、DjVu、コミック、MOBI、FB2、Office 文書、青空文庫など）を 1 つの Web コンポーネントで扱います。pure Rust + WebAssembly、CJK 組版。MIT / Apache-2.0。開発初期で API は変わります。 |
 
 ## PDF.js が向く場合
 
