@@ -41,7 +41,7 @@ jobs:
       # Fast failures first. The site build checks that versions and format
       # lists in the docs agree.
       - run: pip install markdown==3.10 && python3 site/build.py
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
           tool: cargo-audit
       - run: cargo audit
@@ -50,7 +50,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       # Tests run once, instrumented, for the Codecov report. Doctests
       # need nightly under llvm-cov, so they run separately.
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
           tool: cargo-llvm-cov
       - run: cargo llvm-cov --workspace --lcov --output-path lcov.info
@@ -87,7 +87,7 @@ jobs:
         run: |
           v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
           echo "WASM_BINDGEN_VERSION=$v" >> "$GITHUB_ENV"
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
