@@ -386,9 +386,9 @@ dependencies = [
 
 [[package]]
 name = "delharc"
-version = "0.6.2"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3658b90877f637514897c3dcbd628e0d290bcc7fee551a398b3994ebdc62d51e"
+checksum = "f6ee75307fe4eff2a741648a26b78e7a76745454be115ccff570705edc240433"
 dependencies = [
  "bitflags",
  "chrono",
@@ -820,9 +820,9 @@ dependencies = [
 
 [[package]]
 name = "harumi"
-version = "1.33.4"
+version = "1.37.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21476156f830dce3a7d23b0b2208d7cdc8a59ee8ccbf9ad485e8668eee471dfe"
+checksum = "a0479fb855d32c7fce89610da4a6371ff6847e36d6d69f02aefb04306668298e"
 dependencies = [
  "aes",
  "encoding_rs",
@@ -835,6 +835,7 @@ dependencies = [
  "rayon",
  "skrifa",
  "tiny-skia",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1133,9 +1134,9 @@ checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "quick-xml"
-version = "0.42.0"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
 ]

@@ -10,6 +10,13 @@ crate is at `0.0.1` in the repository.
 
 ## [Unreleased]
 
+### Changed
+
+- harumi 1.37.1, quick-xml 0.43 and delharc 0.6.3. In PDFs, words in justified
+  or letter-spaced lines are no longer split, text in GBK, Symbol and Type 3
+  fonts is read correctly, and hostile images can no longer force huge
+  allocations.
+
 ## [fumi-reader 0.1.13] - 2027-01-02
 
 ### Added
