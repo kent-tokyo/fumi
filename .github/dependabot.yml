@@ -15,3 +15,7 @@ updates:
     groups:
       crates:
         update-types: [minor, patch]
+    ignore:
+      # From 0.8 criterion builds C code (alloca); fumi is pure Rust.
+      - dependency-name: criterion
+        versions: [">=0.8"]
