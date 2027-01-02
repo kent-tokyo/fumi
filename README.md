@@ -10,7 +10,7 @@ English · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [�
 [`fumi-reader`](https://www.npmjs.com/package/fumi-reader)) that opens EPUB,
 PDF, comic archives and many other e-book formats in the browser, with
 **first-class CJK typography**. No server-side conversion is needed: books are
-parsed in the browser by Rust compiled to WebAssembly.
+parsed in the browser by **pure Rust** compiled to WebAssembly.
 
 [Live demo](https://kent-tokyo.github.io/fumi/demo.html) · [Website](https://kent-tokyo.github.io/fumi/) ·
 [API](packages/fumi-reader/README.md) · [llms.txt](llms.txt)
@@ -32,6 +32,19 @@ built to get Chinese, Japanese and Korean right, where most readers fall short:
 > [`fumi-reader`](https://www.npmjs.com/package/fumi-reader); the crates are
 > not on crates.io yet. Changes are listed in
 > [CHANGELOG.md](CHANGELOG.md).
+
+## Pure Rust
+
+Everything that reads, converts or renders a book is Rust, down to the last
+dependency: PDF ([harumi](https://github.com/kent-tokyo/harumi)), DjVu, RAR,
+7z, LZH and the rest. No crate compiles or links C, C++ or assembly files,
+not even for tests or benchmarks, and
+[CI checks it](scripts/check-pure-rust.sh). The crates are `unsafe`-free
+themselves and build for native targets and `wasm32-unknown-unknown` alike.
+
+What is not Rust is the user interface: a thin, framework-free JavaScript
+layer over the browser, which also lays out the text, decodes images and
+supplies the tables of legacy encodings (`TextDecoder`).
 
 ## Goals
 
@@ -115,6 +128,7 @@ Chromium, WebKit and Firefox, including touch tests for phones.
 | [`fumi-archive-wasm`](crates/fumi-archive-wasm) | WebAssembly bindings for CBR / CB7, loaded only when one is opened |
 | [`fumi-convert-wasm`](crates/fumi-convert-wasm) | WebAssembly FB2 / MOBI / AZW3 / DOC / DOCX / ODT / RTF / HWP / HWPX to EPUB converters, loaded only when one is opened |
 | [`fumi-text-wasm`](crates/fumi-text-wasm) | WebAssembly plain text / Markdown / HTML to EPUB converters, loaded only when one is opened |
+| [`fumi-gaiji-wasm`](crates/fumi-gaiji-wasm) | WebAssembly table of JIS X 0213 characters (外字), loaded only for an Aozora Bunko text that needs it |
 | [`fumi-legacy-wasm`](crates/fumi-legacy-wasm) | WebAssembly CHM / UMD / PalmDOC / zTXT / TCR converters, loaded only when one is opened |
 | [`packages/fumi-reader`](packages/fumi-reader) | `<fumi-reader>` web component (npm: `fumi-reader`) |
 

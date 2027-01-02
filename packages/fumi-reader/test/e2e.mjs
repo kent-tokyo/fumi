@@ -2293,7 +2293,7 @@ const settle = () => page.waitForTimeout(600);
     return { result, events };
   }, src);
   const book = `${base}/test/fixtures/neko-sjis.txt`;
-  for (const [name, pattern] of [["the worker", "**/dist/worker.js"], ["a worker module", "**/dist/decode.js"], ["the WASM file", "**/fumi_wasm_bg.wasm"]]) {
+  for (const [name, pattern] of [["the worker", "**/dist/worker.js"], ["a worker module", "**/wasm/fumi_wasm.js"], ["the WASM file", "**/fumi_wasm_bg.wasm"]]) {
     await context.route(pattern, (route) => route.fulfill({ contentType: "text/html", body: "<!DOCTYPE html>" }));
     await p.goto(`${base}/demo/index.html`);
     await p.evaluate(() => customElements.whenDefined("fumi-reader"));

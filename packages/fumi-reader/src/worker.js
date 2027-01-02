@@ -2,8 +2,7 @@
 // Runs the Rust/WASM core off the main thread. Every message is answered
 // with { id, ok, value } or { id, ok: false, error }.
 
-import init, { Book, detect, aozoraTextEntry, detectPanels, fingerprint, imageSize, pairSpreads, sortNatural, textLanguage } from "./wasm/fumi_wasm.js";
-import { decodeText } from "./decode.js";
+import init, { Book, Text, detect, aozoraTextEntry, detectPanels, fingerprint, imageSize, pairSpreads, parsePanelData, sortNatural, standardizeCss } from "./wasm/fumi_wasm.js";
 import { PARTIAL_MIN, PROBE, fetchRange, fetchRanges, fetchRetry, contentRange, hasZipEnd, holdOnly, missingIn, setRemoteSize } from "./range.js";
 
 /** A module or WASM file that did not load: the next book gets a new worker. */
@@ -20,6 +19,21 @@ const ready = init({ module_or_path: new URL("./wasm/fumi_wasm_bg.wasm", import.
 });
 // Met by whoever awaits it; opening a URL fetches before it does.
 ready.catch(() => {});
+
+/**
+ * Lets the Rust code decode text with the browser's tables (undefined for an
+ * unknown label). @param {string} label @param {Uint8Array} bytes
+ */
+/** @type {any} */ (globalThis).fumiTryDecode = (/** @type {string} */ label, /** @type {Uint8Array} */ bytes) => {
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return undefined;
+  }
+};
+
+/** @param {Uint8Array} bytes @param {string} [declared] the encoding the text says it is in */
+const decodeText = (bytes, declared) => Text.decode(bytes, declared).intoString();
 
 /** @type {Book | null} */
 let book = null;
@@ -109,6 +123,18 @@ let legacyModule = null;
 function loadLegacy() {
   legacyModule ??= loadModule(import("./wasm/fumi_legacy_wasm.js"), new URL("./wasm/fumi_legacy_wasm_bg.wasm", import.meta.url));
   return legacyModule;
+}
+
+/**
+ * The characters that Aozora Bunko texts give as notes, in their own WASM
+ * module: the table of them is large.
+ * @type {Promise<typeof import("./wasm/fumi_gaiji_wasm.js")> | null}
+ */
+let gaijiModule = null;
+
+function loadGaiji() {
+  gaijiModule ??= loadModule(import("./wasm/fumi_gaiji_wasm.js"), new URL("./wasm/fumi_gaiji_wasm_bg.wasm", import.meta.url));
+  return gaijiModule;
 }
 
 /** Lets the converters decode text in legacy code pages (GBK, Big5, Shift_JIS…). */
@@ -229,24 +255,12 @@ function pdfMetadata(p) {
 /**
  * Opens Aozora Bunko text, first turning 外字 and accent notes into their
  * characters; the table for those is loaded only for a text that has them.
- * @param {string} text @param {Uint8Array} [zip] the archive holding its images
+ * @param {Text} text @param {Uint8Array} [zip] the archive holding its images
  */
 async function openAozora(text, zip) {
-  if (/※［＃[^［］]{0,200}[12]-\d|〔/.test(text)) text = (await import("./gaiji.js")).replaceNotes(text);
-  return Book.openAozora(text, zip);
-}
-
-/** Whether decoded text is Japanese (opened as Aozora Bunko text). @param {string} text */
-function isJapanese(text) {
-  if (text.includes("［＃")) return true;
-  // A Project Gutenberg text: Aozora notation (ruby in 《》) takes the Aozora
-  // path; hard-wrapped Japanese without it reads better as plain text, whose
-  // converter joins the lines (and sets Japanese vertically).
-  const head = text.slice(0, 32768);
-  if (/^\*{3} ?START OF (THE|THIS) PROJECT GUTENBERG/im.test(head)) {
-    return /^Language:\s*Japanese/im.test(head) && /[\u3041-\u30ff\u4e00-\u9fff]《[\u3041-\u30ff]{1,20}》/.test(text);
-  }
-  return textLanguage(text.slice(0, 65536)) === "ja";
+  if (!text.hasNotes) return text.open(zip);
+  const m = await loadGaiji();
+  return Book.openAozora(m.replaceNotes(text.intoString()), zip);
 }
 
 const MARKDOWN_NAME = /\.(md|markdown|mkd|mdown|mdwn)$/i;
@@ -340,11 +354,11 @@ async function openBook(kind, data, name) {
       return;
     }
     case "aozora":
-      book = await openAozora(decodeText(data));
+      book = await openAozora(Text.decode(data));
       return;
     case "aozora-zip": {
-      const text = decodeText(aozoraTextEntry(data));
-      if (isJapanese(text)) {
+      const text = Text.decode(aozoraTextEntry(data));
+      if (text.japanese) {
         book = await openAozora(text, data);
         return;
       }
@@ -354,8 +368,8 @@ async function openBook(kind, data, name) {
     }
     case "text": {
       if (MARKDOWN_NAME.test(name.split(/[?#]/)[0])) return openBook("markdown", data, name);
-      const text = decodeText(data);
-      if (isJapanese(text)) {
+      const text = Text.decode(data);
+      if (text.japanese) {
         book = await openAozora(text);
         return;
       }
@@ -441,8 +455,8 @@ async function openBook(kind, data, name) {
     case "tcr": {
       // Plain text in a Palm database or TCR file: read like a text file.
       const legacy = await loadLegacy();
-      const text = decodeText(legacy.legacyText(data));
-      if (isJapanese(text)) {
+      const text = Text.decode(legacy.legacyText(data));
+      if (text.japanese) {
         book = await openAozora(text);
         return kind;
       }
@@ -491,10 +505,10 @@ function isHwpx(data) {
   return head.startsWith("mimetype") && head.includes("application/hwp+zip");
 }
 
-/** @param {string} text @param {string} name */
+/** @param {Text} text @param {string} name */
 async function openPlainText(text, name) {
   const m = await loadText();
-  book = Book.openEpub(m.textToEpub(text, name));
+  book = Book.openEpub(m.textToEpub(text.intoString(), name));
 }
 
 /** The file name of a URL, percent-decoded where that is possible. @param {string} url */
@@ -529,6 +543,29 @@ const handlers = {
     const flat = pairSpreads(new Uint8Array(slots), rtl, cover);
     const out = [];
     for (let i = 0; i < flat.length; i += 2) out.push(flat[i + 1] >= 0 ? [flat[i], flat[i + 1]] : [flat[i]]);
+    return out;
+  },
+
+  /** The standard form of prefixed EPUB declarations. @param {{ css: string[] }} msg */
+  css({ css }) {
+    return standardizeCss(css);
+  },
+
+  /**
+   * Author-defined panels by page index, or null for unusable data.
+   * @param {{ json: string, paths: string[] }} msg
+   */
+  panelData({ json, paths }) {
+    const flat = parsePanelData(json, paths);
+    if (!flat) return null;
+    /** @type {Map<number, { x: number, y: number, w: number, h: number }[]>} */
+    const out = new Map();
+    for (let i = 0; i < flat.length; ) {
+      const [index, count] = flat.subarray(i, (i += 2));
+      const panels = [];
+      for (const end = i + 4 * count; i < end; i += 4) panels.push({ x: flat[i], y: flat[i + 1], w: flat[i + 2], h: flat[i + 3] });
+      out.set(index, panels);
+    }
     return out;
   },
 

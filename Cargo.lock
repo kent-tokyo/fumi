@@ -633,6 +633,8 @@ name = "fumi-core"
 version = "0.0.1"
 dependencies = [
  "criterion",
+ "encoding_rs",
+ "fumi-core",
  "miniz_oxide 0.9.1",
  "quick-xml",
 ]
@@ -670,6 +672,14 @@ dependencies = [
  "fumi-core",
  "fumi-epub",
  "quick-xml",
+]
+
+[[package]]
+name = "fumi-gaiji-wasm"
+version = "0.0.1"
+dependencies = [
+ "fumi-aozora",
+ "wasm-bindgen",
 ]
 
 [[package]]

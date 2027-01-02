@@ -2,7 +2,7 @@
 
 [English](README.md) · [日本語](README.ja.md) · 简体中文 · [繁體中文](README.zh-Hant.md) · [한국어](README.ko.md)
 
-fumi（npm 包名 fumi-reader）是开源的 Web 组件，供开发者在自己的网站中展示书籍。一个 HTML 标签即可打开 EPUB、PDF、漫画压缩包等。解析在浏览器内由 Rust 编译的 WebAssembly 完成，无需服务器端转换。
+fumi（npm 包名 fumi-reader）是开源的 Web 组件，供开发者在自己的网站中展示书籍。一个 HTML 标签即可打开 EPUB、PDF、漫画压缩包等。解析在浏览器内由纯 Rust 编译的 WebAssembly 完成，无需服务器端转换。
 
 [在线演示](https://kent-tokyo.github.io/fumi/demo.html) · [API 文档（英文）](packages/fumi-reader/README.md) · [npm](https://www.npmjs.com/package/fumi-reader) · [Web](https://kent-tokyo.github.io/fumi/zh-hans.html)
 
@@ -26,7 +26,8 @@ npm install fumi-reader
 - 按章节标题切分中文 TXT 小说（第…回、第…章、卷…）
 - 搜索、书签、高亮、笔记、朗读、主题、OPDS 目录
 - 不依赖框架，附带 TypeScript 类型
-- 核心 WebAssembly 模块 gzip 后小于 152 KB，其他格式按需加载
+- 纯 Rust：解析、转换和渲染（包括所有依赖库）全部用 Rust 编写，不含 C / C++
+- 核心 WebAssembly 模块 gzip 后小于 172 KB，其他格式按需加载
 - 用 textBlocks() 提取全书文本（用于搜索或语言模型）
 - 支持用 Vite 或 webpack 5 打包
 

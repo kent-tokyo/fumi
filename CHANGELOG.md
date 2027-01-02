@@ -18,6 +18,12 @@ crate is at `0.0.1` in the repository.
 
 ### Changed
 
+- The text processing that was still JavaScript is now Rust: detecting a
+  text's encoding, Aozora Bunko 外字 and accent notes, the standard form of
+  prefixed EPUB CSS, and `fumi-panels.json`. The `fumi-core`, `fumi-aozora` and
+  `fumi-epub` crates offer them to native code too. The core module's budget
+  goes from 152 KB to 172 KB gzipped; the characters for 外字 are in a module
+  of their own, `fumi_gaiji_wasm`, loaded only for a text that needs it.
 - harumi 1.33.4 and sevenz-rust2 0.30. PDFs whose CJK fonts use predefined
   Unicode CMaps without `/ToUnicode` map to the right glyphs and text, more
   text is found in others, and crafted PDFs can no longer exhaust memory. The
