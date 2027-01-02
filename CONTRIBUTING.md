@@ -10,6 +10,8 @@ code. Issues and pull requests are written in English.
   off the main thread. Prefer zero-copy and lazy work; keep the WASM modules
   within their size budgets (checked in CI: 152 KB gzipped for `fumi_wasm`,
   1 MB for `fumi_pdf_wasm`).
+- **Pure Rust.** No crate may compile or link C, C++ or assembly files, not
+  even for tests or benchmarks (`scripts/check-pure-rust.sh`, run in CI).
 - **Thin UI.** `packages/fumi-reader` is framework-free JavaScript with no
   runtime dependencies. The built-in controls (`src/ui.js`) use only the
   element's public API.
@@ -29,6 +31,7 @@ code. Issues and pull requests are written in English.
 CI runs these; please run them before opening a pull request:
 
 ```sh
+scripts/check-pure-rust.sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
